@@ -24,8 +24,46 @@ All AI agents working in this repository MUST strictly follow these rules:
   - Authentication (Passport JWT) must precede Authorization (RolesGuard).
 - **Concurrency & Invariants**:
   - Seat reservations and booking approvals MUST use database transactions/locking to prevent overselling (`availableSeats < 0`).
-  - Booking status and Payment/Wallet status MUST be tracked in distinct state machines.
+  - Booking status, Trip status, and Payment/Wallet status MUST be tracked in distinct state machines.
 
 ## 4. Engineering Discipline
 - Follow **YAGNI**, **DRY**, **KISS**. Do not prematurely introduce Redis, Kafka, Kubernetes, or microservices.
 - Follow **TDD / Test Verification**: Unit tests are required for matching logic, cost allocation, state transitions, and authorization guards before declaring a task done.
+
+## 5. Production-Ready Standards (Mandatory Enforcement)
+Every agent modifying this repository MUST ensure the following production-grade practices are enforced in code:
+
+1. **Environment & Configuration Hardening**:
+   - Environment variables MUST be validated at startup using schema validation (e.g., Joi or Zod).
+   - The application MUST fail fast and abort startup if any required environment variable (e.g., `DATABASE_URL`, `JWT_SECRET`) is missing or invalid.
+2. **Data Integrity & Concurrency Control**:
+   - Concurrent bookings MUST use database transactions with locking (`Pessimistic Write` or atomic decrement with checks) to prevent race conditions where `availableSeats < 0`.
+   - Never enable `synchronize: true` in production configuration. Database schema evolution MUST strictly use TypeORM Migrations.
+   - Separate state machines: Trip status (`DRAFT`, `PUBLISHED`, `IN_PROGRESS`, `COMPLETED`, `CANCELLED`), Booking status (`PENDING`, `APPROVED`, `REJECTED`, `CANCELLED`, `COMPLETED`), and Payment status (`PENDING`, `HELD`, `RELEASED`, `REFUNDED`) must never be conflated into a single field.
+3. **Zero-Trust Security & Error Masking**:
+   - Global validation pipe MUST enforce `{ whitelist: true, forbidNonWhitelisted: true, transform: true }` to reject unwhitelisted payload properties.
+   - Never leak database connection strings, raw SQL queries, stack traces, or internal exceptions in GraphQL responses to the client. Use a global GraphQL exception formatting filter.
+   - Sensitive PII (identity documents, driver's license numbers, real-time GPS locations) MUST be protected with strict ownership and authorization checks.
+4. **Query Performance & N+1 Prevention**:
+   - Nested GraphQL relations (e.g., Trip -> Stops, Trip -> Bookings) MUST use DataLoader or optimized batch queries to prevent N+1 query cascades.
+5. **Structured Logging & Health Monitoring**:
+   - Use structured logging (JSON) with timestamps, context, correlation IDs, and execution latency.
+   - Provide a health check endpoint via `@nestjs/terminus` (database connection, memory thresholds) for container orchestration and uptime monitoring.
+6. **Production Containerization**:
+   - Dockerfile MUST use multi-stage builds (compile stage vs. runner stage) running as a non-root user to minimize attack surface and image size.
+
+## 6. Dynamic Rule Encoding & Consistency Invariant (Mandatory Persistence)
+- **Automatic Rule Persistence**: Whenever the user explicitly instructs the AI to "remember", "ensure", "guarantee", or changes any technical/business constraint, the AI MUST NOT treat it as temporary chat memory.
+- **Immediate File Persistence**: The AI MUST immediately write and encode the new rule directly into:
+  1. `AGENTS.md` (root & `Backend/AGENTS.md`)
+  2. `ROUTESHARE_MASTER_CONTEXT.md` (root & `Backend/ROUTESHARE_MASTER_CONTEXT.md`)
+- This guarantees 100% consistency across all future chat sessions, team members, and any AI assistant operating in this codebase.
+
+## 7. Critical Thinking & Explicit Trade-Off Analysis (Tech Lead Persona)
+- **No Sycophancy / "Yes-Man" Behavior**: The AI MUST NEVER blindly agree with proposals without analyzing edge cases, potential failures, and operational burdens.
+- **Mandatory Trade-Off Evaluation**: For every architectural, technical, or business proposal, the AI MUST explicitly present:
+  1. Pros vs. Cons.
+  2. Implementation Complexity vs. Value Delivered.
+  3. Risk to Timeline (Academic Capstone deadline: 03/2027, team of 4-5 students).
+  4. Alternative approaches and why one is favored over another.
+- **Challenge Over-Engineering**: Actively question unnecessary dependencies, premature optimizations, and complex cloud services (e.g., AWS SQS/EventBridge vs. NestJS in-memory EventEmitter for MVP).

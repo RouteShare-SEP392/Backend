@@ -1,0 +1,77 @@
+import { Injectable, UnauthorizedException } from '@nestjs/common';
+import { JwtService } from '@nestjs/jwt';
+import * as bcrypt from 'bcrypt';
+import { UsersService } from '../users/users.service';
+import { User } from '../users/entities/user.entity';
+import { SignUpInput } from './dto/sign-up.input';
+import { SignInInput } from './dto/sign-in.input';
+import { AuthResponse } from './dto/auth-response.dto';
+
+@Injectable()
+export class AuthService {
+  constructor(
+    private readonly usersService: UsersService,
+    private readonly jwtService: JwtService,
+  ) {}
+
+  async hashPassword(password: string): Promise<string> {
+    const saltRounds = 10;
+    return bcrypt.hash(password, saltRounds);
+  }
+
+  async validateLocalUser(emailOrPhone: string, pass: string): Promise<User | null> {
+    const user = await this.usersService.findByEmailOrPhone(emailOrPhone);
+    if (!user) {
+      return null;
+    }
+
+    const isMatch = await bcrypt.compare(pass, user.passwordHash);
+    if (!isMatch) {
+      return null;
+    }
+
+    return user;
+  }
+
+  async signUp(input: SignUpInput): Promise<AuthResponse> {
+    const passwordHash = await this.hashPassword(input.password);
+
+    const user = await this.usersService.create({
+      phoneNumber: input.phoneNumber,
+      email: input.email,
+      passwordHash,
+      fullName: input.fullName,
+      role: input.role,
+    });
+
+    const accessToken = this.generateToken(user);
+
+    return {
+      accessToken,
+      user,
+    };
+  }
+
+  async signIn(input: SignInInput): Promise<AuthResponse> {
+    const user = await this.validateLocalUser(input.emailOrPhone, input.password);
+    if (!user) {
+      throw new UnauthorizedException('Số điện thoại/email hoặc mật khẩu không chính xác.');
+    }
+
+    const accessToken = this.generateToken(user);
+
+    return {
+      accessToken,
+      user,
+    };
+  }
+
+  generateToken(user: User): string {
+    const payload = {
+      sub: user.id,
+      role: user.role,
+      phoneNumber: user.phoneNumber,
+    };
+    return this.jwtService.sign(payload);
+  }
+}

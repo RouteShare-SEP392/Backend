@@ -1,0 +1,38 @@
+import { Module } from '@nestjs/common';
+import { GraphQLModule as NestGraphQLModule } from '@nestjs/graphql';
+import { ApolloDriver, ApolloDriverConfig } from '@nestjs/apollo';
+import { ConfigModule, ConfigService } from '@nestjs/config';
+import { join } from 'path';
+
+@Module({
+  imports: [
+    NestGraphQLModule.forRootAsync<ApolloDriverConfig>({
+      driver: ApolloDriver,
+      imports: [ConfigModule],
+      inject: [ConfigService],
+      useFactory: (configService: ConfigService) => {
+        const isDev = configService.get<string>('NODE_ENV') === 'development';
+        return {
+          autoSchemaFile: join(process.cwd(), 'src/schema.gql'),
+          sortSchema: true,
+          playground: isDev,
+          introspection: true,
+          context: ({ req, res }) => ({ req, res }),
+          formatError: (error) => {
+            // Production Error Masking: Hide internal database and runtime details
+            if (!isDev && error.extensions?.code === 'INTERNAL_SERVER_ERROR') {
+              return {
+                message: 'An unexpected internal error occurred. Please try again later.',
+                extensions: {
+                  code: 'INTERNAL_SERVER_ERROR',
+                },
+              };
+            }
+            return error;
+          },
+        };
+      },
+    }),
+  ],
+})
+export class AppGraphQLModule {}

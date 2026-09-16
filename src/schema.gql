@@ -1,0 +1,75 @@
+# ------------------------------------------------------
+# THIS FILE WAS AUTOMATICALLY GENERATED (DO NOT MODIFY)
+# ------------------------------------------------------
+
+type AuthResponse {
+  accessToken: String!
+  user: User!
+}
+
+"""
+A date-time string at UTC, such as 2019-12-03T09:54:33Z, compliant with the date-time format.
+"""
+scalar DateTime
+
+type Mutation {
+  """Đăng nhập bằng số điện thoại/email và mật khẩu"""
+  signIn(input: SignInInput!): AuthResponse!
+
+  """Đăng ký tài khoản mới (Hành khách hoặc Tài xế)"""
+  signUp(input: SignUpInput!): AuthResponse!
+}
+
+type Profile {
+  avatarUrl: String
+  bio: String
+  createdAt: DateTime!
+  dateOfBirth: DateTime
+  fullName: String!
+  gender: String
+  id: ID!
+  updatedAt: DateTime!
+}
+
+type Query {
+  """Lấy thông tin tài khoản hiện tại từ JWT"""
+  me: User!
+}
+
+input SignInInput {
+  emailOrPhone: String!
+  password: String!
+}
+
+input SignUpInput {
+  email: String
+  fullName: String!
+  password: String!
+  phoneNumber: String!
+  role: UserRole! = PASSENGER
+}
+
+type User {
+  createdAt: DateTime!
+  email: String
+  id: ID!
+  phoneNumber: String!
+  profile: Profile
+  role: UserRole!
+  status: UserStatus!
+  updatedAt: DateTime!
+}
+
+"""Role of the user in RouteShare platform"""
+enum UserRole {
+  ADMIN
+  DRIVER
+  PASSENGER
+}
+
+"""Account status of the user"""
+enum UserStatus {
+  ACTIVE
+  PENDING_VERIFICATION
+  SUSPENDED
+}
