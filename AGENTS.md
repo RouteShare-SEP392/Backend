@@ -14,8 +14,8 @@ All AI agents working in this repository MUST strictly follow these rules:
 - **Platform Fee**: Platform fee is charged to the Driver during settlement deduction.
 
 ## 3. Architectural Invariants
-- **Modular Monolith**: The backend is a Modular Monolith built with NestJS + GraphQL (Code-First) + TypeORM + PostgreSQL (AWS RDS).
-- **NO Microservices**: Do NOT split the backend into independent microservices.
+- **Modular Monolith + Event-Driven**: The backend is a Modular Monolith with an Event-Driven internal architecture built with NestJS + GraphQL (Code-First) + TypeORM + PostgreSQL (AWS RDS). Domain/application events (e.g., BookingApproved, PaymentReleased, SosTriggered) are emitted for asynchronous side effects (notifications, audit, wallet) without splitting into microservices.
+- **NO Microservices**: Do NOT split the backend into independent microservices simply because the architecture is event-driven.
 - **GraphQL Layering**:
   - Resolvers ONLY handle request translation, context extraction, and calling services.
   - Business logic MUST live in Services or dedicated Domain Engines (`CostSharingEngine`, `RouteMatchingEngine`).
