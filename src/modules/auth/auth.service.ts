@@ -28,7 +28,7 @@ export class AuthService {
     }
   }
 
-  async syncClerkUser(token: string): Promise<User> {
+  async syncClerkUser(token: string, password?: string): Promise<User> {
     const secretKey = this.configService.get<string>('CLERK_SECRET_KEY');
     if (!secretKey || !this.clerkClient) {
       throw new UnauthorizedException('Chưa cấu hình CLERK_SECRET_KEY trên backend server.');
@@ -56,13 +56,20 @@ export class AuthService {
         'Người dùng RouteShare';
       const avatarUrl = clerkUser.imageUrl;
 
-      // 3. Upsert into database
+      // 3. Optional password hash if provided (e.g. from password reset or signup)
+      let passwordHash: string | undefined;
+      if (password && password.trim().length >= 8) {
+        passwordHash = await this.hashPassword(password.trim());
+      }
+
+      // 4. Upsert into database
       return await this.usersService.upsertClerkUser({
         clerkId: clerkUserId,
         email,
         fullName,
         avatarUrl,
         phoneNumber,
+        passwordHash,
       });
     } catch (error: any) {
       console.error('[Clerk Sync Error]:', error);

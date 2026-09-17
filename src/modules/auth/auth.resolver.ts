@@ -26,6 +26,7 @@ export class AuthResolver {
   async syncCurrentUser(
     @Context() context: any,
     @Args('token', { nullable: true }) tokenArg?: string,
+    @Args('password', { nullable: true }) password?: string,
   ): Promise<User> {
     const req = context.req;
     const authHeader = req?.headers?.authorization || '';
@@ -33,7 +34,7 @@ export class AuthResolver {
     if (!token) {
       throw new UnauthorizedException('Thiếu Authorization Bearer token từ Clerk.');
     }
-    return this.authService.syncClerkUser(token);
+    return this.authService.syncClerkUser(token, password);
   }
 
   @Query(() => User)

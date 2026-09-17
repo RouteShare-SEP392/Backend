@@ -108,6 +108,7 @@ export class UsersService {
     fullName: string;
     avatarUrl?: string;
     phoneNumber?: string;
+    passwordHash?: string;
   }): Promise<User> {
     // 1. Find by clerkId
     let user = await this.findByClerkId(data.clerkId);
@@ -120,6 +121,9 @@ export class UsersService {
         if (data.phoneNumber && !user.phoneNumber) {
           user.phoneNumber = data.phoneNumber;
         }
+        if (data.passwordHash) {
+          user.passwordHash = data.passwordHash;
+        }
         await this.userRepository.save(user);
       }
     }
@@ -130,6 +134,7 @@ export class UsersService {
         clerkId: data.clerkId,
         email: data.email,
         phoneNumber: data.phoneNumber,
+        passwordHash: data.passwordHash,
         role: UserRole.PASSENGER,
         status: UserStatus.ACTIVE,
       });
@@ -142,6 +147,19 @@ export class UsersService {
       });
       await this.profileRepository.save(newProfile);
     } else {
+      let needsSave = false;
+      if (data.passwordHash && user.passwordHash !== data.passwordHash) {
+        user.passwordHash = data.passwordHash;
+        needsSave = true;
+      }
+      if (data.phoneNumber && !user.phoneNumber) {
+        user.phoneNumber = data.phoneNumber;
+        needsSave = true;
+      }
+      if (needsSave) {
+        await this.userRepository.save(user);
+      }
+
       // Update existing profile details if changed
       let profile = user.profile;
       if (!profile) {

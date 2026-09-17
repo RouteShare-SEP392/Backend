@@ -15,7 +15,7 @@ scalar DateTime
 type Mutation {
   signIn(input: SignInInput!): AuthResponse!
   signUp(input: SignUpInput!): AuthResponse!
-  syncCurrentUser(token: String): User!
+  syncCurrentUser(password: String, token: String): User!
 }
 
 type Profile {
