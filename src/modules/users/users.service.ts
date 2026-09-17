@@ -107,8 +107,12 @@ export class UsersService {
     email?: string;
     fullName: string;
     avatarUrl?: string;
+    shouldClearAvatar?: boolean;
     phoneNumber?: string;
     passwordHash?: string;
+    gender?: string;
+    dateOfBirth?: Date;
+    bio?: string;
   }): Promise<User> {
     // 1. Find by clerkId
     let user = await this.findByClerkId(data.clerkId);
@@ -144,6 +148,9 @@ export class UsersService {
         userId: user.id,
         fullName: data.fullName || 'Người dùng RouteShare',
         avatarUrl: data.avatarUrl,
+        gender: data.gender,
+        dateOfBirth: data.dateOfBirth,
+        bio: data.bio,
       });
       await this.profileRepository.save(newProfile);
     } else {
@@ -167,6 +174,9 @@ export class UsersService {
           userId: user.id,
           fullName: data.fullName || 'Người dùng RouteShare',
           avatarUrl: data.avatarUrl,
+          gender: data.gender,
+          dateOfBirth: data.dateOfBirth,
+          bio: data.bio,
         });
       } else {
         if (data.fullName && profile.fullName !== data.fullName) {
@@ -174,6 +184,18 @@ export class UsersService {
         }
         if (data.avatarUrl && profile.avatarUrl !== data.avatarUrl) {
           profile.avatarUrl = data.avatarUrl;
+        } else if (data.shouldClearAvatar && profile.avatarUrl && profile.avatarUrl.includes('img.clerk.com')) {
+          // Clean up old placeholder Clerk avatar URL
+          profile.avatarUrl = undefined;
+        }
+        if (data.gender && profile.gender !== data.gender) {
+          profile.gender = data.gender;
+        }
+        if (data.dateOfBirth && profile.dateOfBirth !== data.dateOfBirth) {
+          profile.dateOfBirth = data.dateOfBirth;
+        }
+        if (data.bio && profile.bio !== data.bio) {
+          profile.bio = data.bio;
         }
       }
       await this.profileRepository.save(profile);

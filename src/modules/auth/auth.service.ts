@@ -49,12 +49,56 @@ export class AuthService {
       const clerkUser = await this.clerkClient.users.getUser(clerkUserId);
       const email = clerkUser.emailAddresses?.[0]?.emailAddress;
       const phoneNumber = clerkUser.phoneNumbers?.[0]?.phoneNumber;
+
+      // Extract Google OAuth account if linked
+      const googleAccount: any = clerkUser.externalAccounts?.find(
+        (acc: any) =>
+          acc.provider === 'google' ||
+          acc.provider === 'oauth_google' ||
+          acc.verification?.strategy === 'oauth_google',
+      );
+
+      // Name resolution priority: Clerk name -> Google account name -> Metadata -> Username -> Formatted email
+      const formatNameFromEmail = (emailStr?: string): string => {
+        if (!emailStr) return 'Người dùng RouteShare';
+        const namePart = emailStr.split('@')[0].replace(/[._-]/g, ' ');
+        return (
+          namePart
+            .split(' ')
+            .filter(Boolean)
+            .map((w) => w.charAt(0).toUpperCase() + w.slice(1).toLowerCase())
+            .join(' ') || 'Người dùng RouteShare'
+        );
+      };
+
+      const metadata = {
+        ...(clerkUser.publicMetadata || {}),
+        ...(clerkUser.unsafeMetadata || {}),
+      } as Record<string, any>;
+
       const fullName =
         [clerkUser.firstName, clerkUser.lastName].filter(Boolean).join(' ') ||
+        [googleAccount?.firstName, googleAccount?.lastName].filter(Boolean).join(' ') ||
+        metadata.fullName ||
         clerkUser.username ||
-        email?.split('@')[0] ||
-        'Người dùng RouteShare';
-      const avatarUrl = clerkUser.imageUrl;
+        formatNameFromEmail(email);
+
+      // Only assign avatarUrl if user actually has a real photo (uploaded or from Google OAuth)
+      const hasRealImage = Boolean(clerkUser.hasImage);
+      const avatarUrl = hasRealImage
+        ? googleAccount?.avatarUrl || clerkUser.imageUrl || undefined
+        : undefined;
+
+      // Extract gender, bio, dateOfBirth from metadata if provided
+      const gender = metadata.gender || undefined;
+      const bio = metadata.bio || undefined;
+      let dateOfBirth: Date | undefined;
+      if (metadata.dateOfBirth) {
+        const parsedDate = new Date(metadata.dateOfBirth);
+        if (!isNaN(parsedDate.getTime())) {
+          dateOfBirth = parsedDate;
+        }
+      }
 
       // 3. Optional password hash if provided (e.g. from password reset or signup)
       let passwordHash: string | undefined;
@@ -68,8 +112,12 @@ export class AuthService {
         email,
         fullName,
         avatarUrl,
+        shouldClearAvatar: !hasRealImage,
         phoneNumber,
         passwordHash,
+        gender,
+        dateOfBirth,
+        bio,
       });
     } catch (error: any) {
       console.error('[Clerk Sync Error]:', error);
