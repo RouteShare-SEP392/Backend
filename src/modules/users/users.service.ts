@@ -94,4 +94,73 @@ export class UsersService {
       })
       .getOne();
   }
+
+  async findByClerkId(clerkId: string): Promise<User | null> {
+    return this.userRepository.findOne({
+      where: { clerkId },
+      relations: ['profile'],
+    });
+  }
+
+  async upsertClerkUser(data: {
+    clerkId: string;
+    email?: string;
+    fullName: string;
+    avatarUrl?: string;
+    phoneNumber?: string;
+  }): Promise<User> {
+    // 1. Find by clerkId
+    let user = await this.findByClerkId(data.clerkId);
+
+    // 2. If not found by clerkId, try finding by email to link account
+    if (!user && data.email) {
+      user = await this.findByEmail(data.email);
+      if (user) {
+        user.clerkId = data.clerkId;
+        if (data.phoneNumber && !user.phoneNumber) {
+          user.phoneNumber = data.phoneNumber;
+        }
+        await this.userRepository.save(user);
+      }
+    }
+
+    // 3. If still not found, create new user and profile
+    if (!user) {
+      const newUser = this.userRepository.create({
+        clerkId: data.clerkId,
+        email: data.email,
+        phoneNumber: data.phoneNumber,
+        role: UserRole.PASSENGER,
+        status: UserStatus.ACTIVE,
+      });
+      user = await this.userRepository.save(newUser);
+
+      const newProfile = this.profileRepository.create({
+        userId: user.id,
+        fullName: data.fullName || 'Người dùng RouteShare',
+        avatarUrl: data.avatarUrl,
+      });
+      await this.profileRepository.save(newProfile);
+    } else {
+      // Update existing profile details if changed
+      let profile = user.profile;
+      if (!profile) {
+        profile = this.profileRepository.create({
+          userId: user.id,
+          fullName: data.fullName || 'Người dùng RouteShare',
+          avatarUrl: data.avatarUrl,
+        });
+      } else {
+        if (data.fullName && profile.fullName !== data.fullName) {
+          profile.fullName = data.fullName;
+        }
+        if (data.avatarUrl && profile.avatarUrl !== data.avatarUrl) {
+          profile.avatarUrl = data.avatarUrl;
+        }
+      }
+      await this.profileRepository.save(profile);
+    }
+
+    return this.findById(user.id);
+  }
 }

@@ -3,6 +3,7 @@ import { GraphQLModule as NestGraphQLModule } from '@nestjs/graphql';
 import { ApolloDriver, ApolloDriverConfig } from '@nestjs/apollo';
 import { ConfigModule, ConfigService } from '@nestjs/config';
 import { join } from 'path';
+import { ApolloServerPluginLandingPageLocalDefault } from '@apollo/server/plugin/landingPage/default';
 
 @Module({
   imports: [
@@ -15,7 +16,15 @@ import { join } from 'path';
         return {
           autoSchemaFile: join(process.cwd(), 'src/schema.gql'),
           sortSchema: true,
-          playground: isDev,
+          playground: false,
+          plugins: isDev
+            ? [
+                ApolloServerPluginLandingPageLocalDefault({
+                  embed: true,
+                  includeCookies: true,
+                }),
+              ]
+            : [],
           introspection: true,
           context: ({ req, res }) => ({ req, res }),
           formatError: (error) => {

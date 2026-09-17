@@ -585,66 +585,652 @@ Example:
 For large nested lists, consider DataLoader to avoid N+1 queries.
 
 ================================================================================
-13. ORM / DATABASE
+13. ORM / DATABASE & MASTER DATABASE SCHEMA
 ================================================================================
 
 Database:
-
-    PostgreSQL
+    PostgreSQL with PostGIS extension enabled
 
 Hosting:
-
     AWS RDS PostgreSQL
 
 ORM:
+    TypeORM (Code-First database evolution via Migrations)
 
-    TypeORM is part of the current backend direction.
+Architecture Pattern:
+    BlaBlaCar-Standard Stop-Based Carpooling Domain Model.
+    - Manages seat availability per route leg (trip_legs) instead of a flat trip integer.
+    - Pre-computed sub-trip pricing matrix (trip_pricing) for instant search queries.
+    - Explicit link between bookings and consumed legs (booking_segments).
+    - Unified User model with travel preferences (chattiness, luggage, smoking, pets).
+    - Separation of booking payment (payments), provider integration (payment_transactions),
+      and driver distribution (settlements).
 
-The relational model should be used because RouteShare contains many
-relationships:
+--------------------------------------------------------------------------------
+FORMAL DATABASE SCHEMA DEFINITION (DBML)
+--------------------------------------------------------------------------------
 
-    User
-      ↓
-    Vehicle
-      ↓
-    Trip
-      ↓
-    Stops
-      ↓
-    Booking
-      ↓
-    Payment / Settlement
+```dbml
+// =====================================================
+// 1. ENUMS (HỆ THỐNG DANH MỤC TRẠNG THÁI)
+// =====================================================
 
-Potential domain entities include:
+Enum user_role {
+  ADMIN
+  USER
+}
 
-    User
-    Profile
-    Vehicle
-    DriverVerification
-    IdentityVerification
-    Trip
-    TripStop
-    Route
-    Booking
-    BookingSegment
-    CostCalculation
-    Payment
-    Wallet
-    WalletTransaction
-    Settlement
-    Rating
-    Chat / Message
-    EmergencyContact
-    TripLocation
-    Report
-    Notification
+Enum user_status {
+  ACTIVE
+  SUSPENDED
+  DEACTIVATED
+}
 
-The exact entity list should be finalized from actual requirements and should
-not be created blindly.
+Enum gender {
+  MALE
+  FEMALE
+  OTHER
+}
 
-Use normalized relational modeling where appropriate.
+Enum chattiness_level {
+  QUIET         // "Bla" - Thích yên tĩnh
+  TALKATIVE     // "BlaBla" - Trò chuyện vừa phải
+  VERY_CHATTY   // "BlaBlaBla" - Thích nói chuyện suốt chuyến
+}
 
-Do not create redundant tables without a domain reason.
+Enum luggage_capacity {
+  NO_LUGGAGE
+  SMALL
+  MEDIUM
+  LARGE
+}
+
+Enum vehicle_type {
+  CAR_4_SEATS
+  CAR_7_SEATS
+  MOTORBIKE
+}
+
+Enum verification_type {
+  IDENTITY_CARD
+  DRIVER_LICENSE
+  VEHICLE_REGISTRATION
+}
+
+Enum verification_status {
+  NOT_SUBMITTED
+  PENDING
+  APPROVED
+  REJECTED
+}
+
+Enum trip_status {
+  DRAFT
+  PUBLISHED
+  IN_PROGRESS
+  COMPLETED
+  CANCELLED
+}
+
+Enum stop_type {
+  ORIGIN
+  INTERMEDIATE_STOP
+  DESTINATION
+}
+
+Enum booking_status {
+  PENDING
+  CONFIRMED
+  REJECTED
+  CANCELLED
+  COMPLETED
+  EXPIRED
+}
+
+Enum payment_status {
+  PENDING
+  HELD
+  RELEASED
+  REFUNDED
+  FAILED
+  CANCELLED
+}
+
+Enum payment_method {
+  MOMO
+  VNPAY
+  VIETQR
+  CASH
+}
+
+Enum payment_provider {
+  MOMO
+  VNPAY
+  MANUAL
+}
+
+Enum payment_transaction_type {
+  PAYMENT_CAPTURE
+  REFUND
+}
+
+Enum payment_transaction_status {
+  PENDING
+  SUCCESS
+  FAILED
+}
+
+Enum settlement_status {
+  PENDING
+  PROCESSING
+  COMPLETED
+  FAILED
+}
+
+Enum review_role {
+  AS_DRIVER
+  AS_PASSENGER
+}
+
+Enum report_status {
+  OPEN
+  UNDER_REVIEW
+  RESOLVED
+  REJECTED
+}
+
+
+// =====================================================
+// 2. USER & PREFERENCES
+// =====================================================
+
+Table users {
+  id uuid [pk]
+
+  phone varchar [unique, not null]
+  email varchar [unique]
+  password_hash varchar [not null]
+
+  full_name varchar [not null]
+  avatar_url varchar
+  bio text
+  date_of_birth date
+  gender gender
+
+  role user_role [not null, default: 'USER']
+  status user_status [not null, default: 'ACTIVE']
+
+  // Trust statistics
+  rating_as_driver decimal(3,2) [default: 5.00]
+  rating_as_passenger decimal(3,2) [default: 5.00]
+  total_rides_as_driver int [default: 0]
+  total_rides_as_passenger int [default: 0]
+
+  // Verification flags
+  is_phone_verified boolean [default: false]
+  is_identity_verified boolean [default: false]
+  is_driver_verified boolean [default: false]
+
+  created_at timestamp [default: `now()`]
+  updated_at timestamp [default: `now()`]
+}
+
+Table user_preferences {
+  id uuid [pk]
+  user_id uuid [unique, not null]
+
+  chattiness chattiness_level [default: 'TALKATIVE']
+  music_preference text
+  smoking_allowed boolean [default: false]
+  pets_allowed boolean [default: false]
+
+  updated_at timestamp [default: `now()`]
+}
+
+
+// =====================================================
+// 3. VEHICLE & VERIFICATION
+// =====================================================
+
+Table vehicles {
+  id uuid [pk]
+  owner_id uuid [not null]
+
+  make varchar [not null]
+  model varchar [not null]
+  color varchar [not null]
+  plate_number varchar [unique, not null]
+
+  vehicle_type vehicle_type [not null, default: 'CAR_4_SEATS']
+  seat_capacity int [not null]
+  photo_url varchar
+
+  verification_status verification_status [default: 'PENDING']
+
+  created_at timestamp [default: `now()`]
+  updated_at timestamp [default: `now()`]
+}
+
+Table verifications {
+  id uuid [pk]
+  user_id uuid [not null]
+  vehicle_id uuid
+
+  type verification_type [not null]
+  document_number varchar [not null]
+  front_photo_url varchar [not null]
+  back_photo_url varchar
+  expiry_date date
+
+  status verification_status [default: 'PENDING']
+  reject_reason text
+
+  reviewed_by uuid
+  reviewed_at timestamp
+
+  created_at timestamp [default: `now()`]
+  updated_at timestamp [default: `now()`]
+}
+
+
+// =====================================================
+// 4. TRIPS, STOPS & ROUTE (POSTGIS NATIVE)
+// =====================================================
+
+Table trips {
+  id uuid [pk]
+  driver_id uuid [not null]
+  vehicle_id uuid [not null]
+
+  departure_time timestamp [not null]
+  estimated_arrival_time timestamp [not null]
+
+  total_seats_offered int [not null]
+  max_two_in_back boolean [default: true, note: 'Tối đa 2 người ở hàng ghế sau']
+  luggage_allowed luggage_capacity [default: 'MEDIUM']
+  is_instant_booking boolean [default: false]
+
+  // PostGIS Spatial Route LineString
+  route_geometry "geometry(LineString, 4326)"
+
+  total_distance_km decimal(6,2) [not null]
+  total_duration_minutes int [not null]
+
+  status trip_status [default: 'PUBLISHED']
+  driver_notes text
+
+  created_at timestamp [default: `now()`]
+  updated_at timestamp [default: `now()`]
+}
+
+Table trip_stops {
+  id uuid [pk]
+  trip_id uuid [not null]
+  sequence_order int [not null]
+
+  stop_name varchar [not null]
+  stop_address text [not null]
+  stop_type stop_type [not null]
+
+  // PostGIS Point GiST
+  location "geometry(Point, 4326)" [not null]
+
+  planned_arrival_time timestamp [not null]
+  planned_departure_time timestamp [not null]
+
+  indexes {
+    (trip_id, sequence_order) [unique]
+  }
+}
+
+// Quản lý ghế theo từng mắt xích phân đoạn liên tiếp
+Table trip_legs {
+  id uuid [pk]
+  trip_id uuid [not null]
+  from_stop_id uuid [not null]
+  to_stop_id uuid [not null]
+  sequence int [not null]
+
+  distance_km decimal(5,2) [not null]
+  available_seats int [not null]
+
+  indexes {
+    (trip_id, sequence) [unique]
+  }
+}
+
+// Ma trận giá tra cứu tức thì cho mọi chặng con
+Table trip_pricing {
+  id uuid [pk]
+  trip_id uuid [not null]
+  from_stop_id uuid [not null]
+  to_stop_id uuid [not null]
+
+  distance_km decimal(6,2) [not null]
+  price_per_seat decimal(10,2) [not null]
+  recommended_price decimal(10,2) [not null]
+
+  indexes {
+    (trip_id, from_stop_id, to_stop_id) [unique]
+  }
+}
+
+
+// =====================================================
+// 5. BOOKINGS & SEGMENT ALLOCATION
+// =====================================================
+
+Table bookings {
+  id uuid [pk]
+  booking_code varchar [unique, not null]
+
+  trip_id uuid [not null]
+  passenger_id uuid [not null]
+  pickup_stop_id uuid [not null]
+  dropoff_stop_id uuid [not null]
+
+  seats_booked int [not null, default: 1]
+
+  total_amount decimal(12,2) [not null]
+  platform_fee decimal(10,2) [not null]
+  driver_earnings decimal(12,2) [not null]
+
+  status booking_status [default: 'PENDING']
+  cancellation_reason text
+  cancelled_by uuid
+
+  requested_at timestamp [default: `now()`]
+  confirmed_at timestamp
+  cancelled_at timestamp
+  completed_at timestamp
+  expires_at timestamp
+
+  indexes {
+    trip_id
+    passenger_id
+    status
+  }
+}
+
+Table booking_segments {
+  id uuid [pk]
+  booking_id uuid [not null]
+  trip_leg_id uuid [not null]
+
+  seats_booked int [not null]
+  segment_amount decimal(12,2) [not null]
+
+  indexes {
+    (booking_id, trip_leg_id) [unique]
+  }
+}
+
+
+// =====================================================
+// 6. PAYMENT, GATEWAY & SETTLEMENTS
+// =====================================================
+
+Table payments {
+  id uuid [pk]
+  booking_id uuid [unique, not null]
+  payer_id uuid [not null]
+  payee_id uuid [not null]
+
+  amount decimal(12,2) [not null]
+  platform_fee decimal(12,2) [not null, default: 0.00]
+  net_amount decimal(12,2) [not null]
+
+  method payment_method [not null, default: 'MOMO']
+  status payment_status [not null, default: 'PENDING']
+
+  transaction_reference varchar
+
+  paid_at timestamp
+  failed_at timestamp
+  refunded_at timestamp
+
+  created_at timestamp [default: `now()`]
+  updated_at timestamp [default: `now()`]
+
+  indexes {
+    booking_id
+    payer_id
+    payee_id
+    status
+    transaction_reference
+  }
+}
+
+Table payment_transactions {
+  id uuid [pk]
+  payment_id uuid [not null]
+
+  provider payment_provider [not null, default: 'MOMO']
+  type payment_transaction_type [not null]
+  status payment_transaction_status [not null]
+
+  amount decimal(12,2) [not null]
+
+  partner_code varchar
+  order_id varchar
+  request_id varchar
+  transaction_id varchar
+
+  result_code int
+  response_message text
+  signature_verified boolean [not null, default: false]
+
+  created_at timestamp [default: `now()`]
+  completed_at timestamp
+
+  indexes {
+    payment_id
+    provider
+    order_id
+    transaction_id
+  }
+}
+
+Table settlements {
+  id uuid [pk]
+  payment_id uuid [not null]
+  driver_id uuid [not null]
+
+  gross_amount decimal(12,2) [not null]
+  platform_fee decimal(12,2) [not null]
+  net_amount decimal(12,2) [not null]
+
+  status settlement_status [not null, default: 'PENDING']
+  provider_transaction_id varchar
+
+  settled_at timestamp
+
+  created_at timestamp [default: `now()`]
+  updated_at timestamp [default: `now()`]
+
+  indexes {
+    payment_id
+    driver_id
+    status
+  }
+}
+
+Table driver_payout_accounts {
+  id uuid [pk]
+  driver_id uuid [unique, not null]
+
+  bank_name varchar [not null]
+  account_number varchar [not null]
+  account_holder_name varchar [not null]
+  is_verified boolean [default: false]
+
+  created_at timestamp [default: `now()`]
+  updated_at timestamp [default: `now()`]
+}
+
+
+// =====================================================
+// 7. TRUST, CHAT, SAFETY & ADMIN
+// =====================================================
+
+Table reviews {
+  id uuid [pk]
+  trip_id uuid [not null]
+  booking_id uuid [not null]
+  reviewer_id uuid [not null]
+  reviewee_id uuid [not null]
+
+  role review_role [not null]
+  rating int [not null]
+  comment text
+  driving_safety_score int
+
+  created_at timestamp [default: `now()`]
+
+  indexes {
+    (booking_id, reviewer_id) [unique]
+  }
+}
+
+Table trip_conversations {
+  id uuid [pk]
+  trip_id uuid [not null]
+  participant_one_id uuid [not null]
+  participant_two_id uuid [not null]
+  created_at timestamp [default: `now()`]
+}
+
+Table trip_messages {
+  id uuid [pk]
+  conversation_id uuid [not null]
+  sender_id uuid [not null]
+  content text [not null]
+  is_read boolean [default: false]
+  created_at timestamp [default: `now()`]
+
+  indexes {
+    conversation_id
+    sender_id
+    created_at
+  }
+}
+
+Table emergency_contacts {
+  id uuid [pk]
+  user_id uuid [not null]
+  name varchar [not null]
+  phone varchar [not null]
+  relationship varchar
+  is_active boolean [default: true]
+
+  created_at timestamp [default: `now()`]
+  updated_at timestamp [default: `now()`]
+}
+
+Table sos_events {
+  id uuid [pk]
+  trip_id uuid [not null]
+  user_id uuid [not null]
+  current_location "geometry(Point, 4326)" [not null]
+  triggered_at timestamp [default: `now()`]
+  resolved_at timestamp
+  notes text
+}
+
+Table reports {
+  id uuid [pk]
+  reporter_id uuid [not null]
+  reported_user_id uuid
+  trip_id uuid
+  booking_id uuid
+
+  type varchar [not null]
+  description text [not null]
+  status report_status [not null, default: 'OPEN']
+
+  resolved_by uuid
+  resolved_at timestamp
+
+  created_at timestamp [default: `now()`]
+  updated_at timestamp [default: `now()`]
+}
+
+Table system_settings {
+  id uuid [pk]
+  setting_key varchar [unique, not null]
+  setting_value text [not null]
+  description text
+  updated_by uuid
+
+  created_at timestamp [default: `now()`]
+  updated_at timestamp [default: `now()`]
+}
+
+
+// =====================================================
+// 8. RELATIONSHIPS (KHÓA NGOẠI HOÀN CHỈNH)
+// =====================================================
+
+// Users
+Ref: user_preferences.user_id - users.id
+Ref: vehicles.owner_id > users.id
+Ref: verifications.user_id > users.id
+Ref: verifications.vehicle_id > vehicles.id
+Ref: verifications.reviewed_by > users.id
+Ref: driver_payout_accounts.driver_id - users.id
+
+// Trips
+Ref: trips.driver_id > users.id
+Ref: trips.vehicle_id > vehicles.id
+Ref: trip_stops.trip_id > trips.id
+Ref: trip_legs.trip_id > trips.id
+Ref: trip_legs.from_stop_id > trip_stops.id
+Ref: trip_legs.to_stop_id > trip_stops.id
+Ref: trip_pricing.trip_id > trips.id
+Ref: trip_pricing.from_stop_id > trip_stops.id
+Ref: trip_pricing.to_stop_id > trip_stops.id
+
+// Bookings
+Ref: bookings.trip_id > trips.id
+Ref: bookings.passenger_id > users.id
+Ref: bookings.pickup_stop_id > trip_stops.id
+Ref: bookings.dropoff_stop_id > trip_stops.id
+Ref: bookings.cancelled_by > users.id
+Ref: booking_segments.booking_id > bookings.id
+Ref: booking_segments.trip_leg_id > trip_legs.id
+
+// Payments & Settlements
+Ref: payments.booking_id - bookings.id
+Ref: payments.payer_id > users.id
+Ref: payments.payee_id > users.id
+Ref: payment_transactions.payment_id > payments.id
+Ref: settlements.payment_id > payments.id
+Ref: settlements.driver_id > users.id
+
+// Reviews & Chat
+Ref: reviews.trip_id > trips.id
+Ref: reviews.booking_id > bookings.id
+Ref: reviews.reviewer_id > users.id
+Ref: reviews.reviewee_id > users.id
+Ref: trip_conversations.trip_id > trips.id
+Ref: trip_conversations.participant_one_id > users.id
+Ref: trip_conversations.participant_two_id > users.id
+Ref: trip_messages.conversation_id > trip_conversations.id
+Ref: trip_messages.sender_id > users.id
+
+// Safety & Reports
+Ref: emergency_contacts.user_id > users.id
+Ref: sos_events.trip_id > trips.id
+Ref: sos_events.user_id > users.id
+Ref: reports.reporter_id > users.id
+Ref: reports.reported_user_id > users.id
+Ref: reports.trip_id > trips.id
+Ref: reports.booking_id > bookings.id
+Ref: reports.resolved_by > users.id
+
+// Settings
+Ref: system_settings.updated_by > users.id
+```
 
 ================================================================================
 14. TYPESCRIPT PARTIAL<T> CONVENTION
@@ -717,6 +1303,42 @@ Potential strategies:
 At minimum:
 
     Local + JWT
+
+Clerk OAuth & PostgreSQL Data Synchronization Architecture:
+-----------------------------------------------------------
+RouteShare uses a hybrid identity approach:
+1. Client-Side Authentication via Clerk:
+   - Supports Google OAuth, Apple, Email/Password, and OTP.
+   - Manages MFA, session lifecycle, and token rotation.
+2. Authoritative Database in PostgreSQL (AWS RDS):
+   - All domain entities (Users, Profiles, Vehicles, Trips, Bookings, Wallets)
+     reside in PostgreSQL.
+3. Zero-Trust Synchronization Flow (syncCurrentUser Mutation):
+   - Upon successful client login, Apollo Client attaches the Clerk session
+     token in `Authorization: Bearer <token>`.
+   - The client invokes `syncCurrentUser(token?: String)` GraphQL mutation.
+   - Backend `AuthService.syncClerkUser` verifies the token with Clerk
+     (`verifyToken(token, { secretKey })`).
+   - Backend fetches verified user profile from Clerk API (`clerkClient.users.getUser`).
+   - Backend performs UPSERT into PostgreSQL:
+     * Finds user by `clerk_id`.
+     * If not found, links existing user with matching `email` and assigns `clerk_id`.
+     * If not found, creates new `User` with `role: PASSENGER`, `status: ACTIVE`.
+     * Creates or updates `Profile` with `fullName` and `avatarUrl`.
+4. Schema Flexibility for OAuth Users:
+   - `users.phone_number` is nullable (collected later via profile / verification).
+   - `users.password_hash` is nullable (no password stored for OAuth users).
+   - `users.clerk_id` is unique and indexed.
+5. 100% Vietnamese UI & Error Translation Invariant:
+   - Every text element, placeholder, label, and error banner MUST be in Vietnamese.
+   - Raw English errors from Clerk, AWS, or database MUST be caught and mapped
+     via translateClerkError into polite, friendly Vietnamese.
+   - For Google OAuth accounts without passwords attempting password login
+     (strategy_for_user_invalid), the system explicitly informs:
+     "Email này đã được đăng ký bằng tài khoản Google. Vui lòng nhấn nút 'Tiếp tục với Google' ở trên để đăng nhập."
+6. Password Policy Invariant:
+   - Password policy strictly requires a minimum of 8 characters (length >= 8).
+   - No mandatory requirement for uppercase, lowercase, numbers, or special characters. Any 8+ character password is accepted.
 
 ================================================================================
 16. LOGIN FLOW
@@ -1970,10 +2592,14 @@ Decision principle:
     SQS:
         durable queue / worker processing / retry / backpressure
 
-For simple internal NestJS events, NestJS EventEmitter/EventBus can also be
-used without involving AWS.
-
-Use the lightest mechanism appropriate to the requirement.
+For internal NestJS events in the Modular Monolith, the Event Bus Abstraction
+pattern has been implemented at `src/core/events/`:
+- `IEventBus`: Core abstraction interface for publishing domain events.
+- `InMemoryEventBusAdapter`: Default active implementation powered by `@nestjs/event-emitter`.
+- `DomainEvent`: Abstract base class providing automatic `eventId` (UUID) and `occurredAt` timestamp.
+- `EventsModule`: Global NestJS module providing `EVENT_BUS_TOKEN`.
+- Pluggability: An `AwsEventBridgeBusAdapter` can be plugged in later without modifying business logic.
+- Scope Enforcement: Domain events are strictly for asynchronous side-effects (notifications, audit, wallet). Never emit events for pure synchronous CRUD or queries.
 
 ================================================================================
 51. MONOLITHIC ARCHITECTURE — WHY
@@ -3580,7 +4206,8 @@ FINAL CURRENT STACK:
         AWS SQS where queue semantics are required
 
     Authentication:
-        JWT + Passport
+        Mobile: Clerk (@clerk/clerk-expo + expo-secure-store: Google OAuth, Phone SMS OTP, Email OTP)
+        Backend: JWT + Passport (Clerk JWT token verification / Hybrid User Sync with PostgreSQL)
 
     Authorization:
         NestJS Guards + RolesGuard

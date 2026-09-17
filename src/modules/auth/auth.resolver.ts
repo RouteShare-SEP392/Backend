@@ -1,5 +1,5 @@
-import { Resolver, Mutation, Query, Args } from '@nestjs/graphql';
-import { UseGuards } from '@nestjs/common';
+import { Resolver, Mutation, Query, Args, Context } from '@nestjs/graphql';
+import { UseGuards, UnauthorizedException } from '@nestjs/common';
 import { AuthService } from './auth.service';
 import { SignUpInput } from './dto/sign-up.input';
 import { SignInInput } from './dto/sign-in.input';
@@ -12,17 +12,31 @@ import { CurrentUser } from '../../common/decorators/current-user.decorator';
 export class AuthResolver {
   constructor(private readonly authService: AuthService) {}
 
-  @Mutation(() => AuthResponse, { description: 'Đăng ký tài khoản mới (Hành khách hoặc Tài xế)' })
+  @Mutation(() => AuthResponse)
   async signUp(@Args('input') input: SignUpInput): Promise<AuthResponse> {
     return this.authService.signUp(input);
   }
 
-  @Mutation(() => AuthResponse, { description: 'Đăng nhập bằng số điện thoại/email và mật khẩu' })
+  @Mutation(() => AuthResponse)
   async signIn(@Args('input') input: SignInInput): Promise<AuthResponse> {
     return this.authService.signIn(input);
   }
 
-  @Query(() => User, { description: 'Lấy thông tin tài khoản hiện tại từ JWT' })
+  @Mutation(() => User)
+  async syncCurrentUser(
+    @Context() context: any,
+    @Args('token', { nullable: true }) tokenArg?: string,
+  ): Promise<User> {
+    const req = context.req;
+    const authHeader = req?.headers?.authorization || '';
+    const token = tokenArg || authHeader.replace(/^Bearer\s+/i, '').trim();
+    if (!token) {
+      throw new UnauthorizedException('Thiếu Authorization Bearer token từ Clerk.');
+    }
+    return this.authService.syncClerkUser(token);
+  }
+
+  @Query(() => User)
   @UseGuards(GqlJwtGuard)
   async me(@CurrentUser() user: User): Promise<User> {
     return user;

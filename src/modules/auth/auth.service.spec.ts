@@ -1,5 +1,6 @@
 import { Test, TestingModule } from '@nestjs/testing';
 import { JwtService } from '@nestjs/jwt';
+import { ConfigService } from '@nestjs/config';
 import { UnauthorizedException } from '@nestjs/common';
 import * as bcrypt from 'bcrypt';
 import { AuthService } from './auth.service';
@@ -11,6 +12,7 @@ describe('AuthService', () => {
   let service: AuthService;
   let usersService: Partial<UsersService>;
   let jwtService: Partial<JwtService>;
+  let configService: Partial<ConfigService>;
 
   const mockUser = {
     id: 'uuid-1234',
@@ -37,11 +39,16 @@ describe('AuthService', () => {
       sign: jest.fn().mockReturnValue('mock.jwt.token'),
     };
 
+    configService = {
+      get: jest.fn().mockReturnValue('mock-secret-key'),
+    };
+
     const module: TestingModule = await Test.createTestingModule({
       providers: [
         AuthService,
         { provide: UsersService, useValue: usersService },
         { provide: JwtService, useValue: jwtService },
+        { provide: ConfigService, useValue: configService },
       ],
     }).compile();
 
@@ -100,6 +107,18 @@ describe('AuthService', () => {
           password: 'WrongPassword!',
         }),
       ).rejects.toThrow(UnauthorizedException);
+    });
+
+    it('should throw UnauthorizedException if user has no passwordHash (Google OAuth account)', async () => {
+      const oauthUser = { ...mockUser, passwordHash: null as any };
+      (usersService.findByEmailOrPhone as jest.Mock).mockResolvedValue(oauthUser);
+
+      await expect(
+        service.signIn({
+          emailOrPhone: 'oauth@gmail.com',
+          password: 'AnyPassword123',
+        }),
+      ).rejects.toThrow('Email này đã được đăng ký bằng tài khoản Google. Vui lòng đăng nhập bằng Google.');
     });
   });
 });

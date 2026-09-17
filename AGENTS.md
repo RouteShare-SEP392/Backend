@@ -16,12 +16,26 @@ All AI agents working in this repository MUST strictly follow these rules:
 ## 3. Architectural Invariants
 - **Modular Monolith + Event-Driven**: The backend is a Modular Monolith with an Event-Driven internal architecture built with NestJS + GraphQL (Code-First) + TypeORM + PostgreSQL (AWS RDS). Domain/application events (e.g., BookingApproved, PaymentReleased, SosTriggered) are emitted for asynchronous side effects (notifications, audit, wallet) without splitting into microservices.
 - **NO Microservices**: Do NOT split the backend into independent microservices simply because the architecture is event-driven.
+- **Event-Driven Scope (NO Events for Pure CRUD)**: Domain events MUST ONLY be used for meaningful business milestones and asynchronous side effects (e.g., notifications, audit logs, wallet transactions, emergency alerts). Never emit events for simple synchronous CRUD operations or queries (e.g., fetching a user, updating basic profile fields, simple reads/writes). Basic CRUD remains strictly synchronous.
 - **GraphQL Layering**:
   - Resolvers ONLY handle request translation, context extraction, and calling services.
   - Business logic MUST live in Services or dedicated Domain Engines (`CostSharingEngine`, `RouteMatchingEngine`).
 - **Security & Authorization**:
-  - Never trust client-supplied `userId` for user-owned mutations/queries; always derive user from `@CurrentUser()` via JWT context.
-  - Authentication (Passport JWT) must precede Authorization (RolesGuard).
+  - Never trust client-supplied `userId` for user-owned mutations/queries; always derive user from `@CurrentUser()` via JWT context or verified Clerk Bearer token.
+  - Authentication (Passport JWT / Clerk SDK) must precede Authorization (RolesGuard).
+- **Clerk OAuth & PostgreSQL Data Synchronization Invariant**:
+  - Identity authentication is handled via Clerk (Google OAuth, Apple, Email/Password, OTP).
+  - PostgreSQL RDS is the authoritative single source of truth for all business entities (trips, bookings, profiles, wallets).
+  - Clients automatically call `syncCurrentUser` GraphQL mutation with Clerk Bearer token upon login.
+  - The Backend verifies the token using `@clerk/backend` (`verifyToken`) and UPSERTs into PostgreSQL `users` and `profiles` tables.
+  - OAuth users have nullable `phone_number` and `password_hash`. Existing email accounts are linked automatically via `clerk_id`.
+- **UI Localization & Error Message Invariant**:
+  - 100% of UI strings, labels, placeholders, and error messages MUST be in Vietnamese.
+  - Raw English errors from third-party services (Clerk, AWS, Apollo GraphQL, TypeORM) MUST NEVER be surfaced directly to the user. They MUST pass through a translation layer (`translateClerkError`) to present clear, polite, and actionable Vietnamese.
+  - For Google OAuth accounts without passwords attempting password login, the system MUST guide: `"Email này đã được đăng ký bằng tài khoản Google. Vui lòng nhấn nút 'Tiếp tục với Google' ở trên để đăng nhập."`
+- **Password Policy Invariant**:
+  - Password policy requires a minimum of 8 characters (`minLength >= 8`).
+  - Do NOT enforce arbitrary complexity (no mandatory uppercase, lowercase, numbers, or special characters). Any 8+ character string is valid.
 - **Concurrency & Invariants**:
   - Seat reservations and booking approvals MUST use database transactions/locking to prevent overselling (`availableSeats < 0`).
   - Booking status, Trip status, and Payment/Wallet status MUST be tracked in distinct state machines.

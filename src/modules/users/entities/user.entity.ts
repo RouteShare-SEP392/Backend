@@ -19,10 +19,15 @@ export class User {
   @PrimaryGeneratedColumn('uuid')
   id: string;
 
-  @Field()
+  @Field({ nullable: true })
   @Index({ unique: true })
-  @Column({ name: 'phone_number', unique: true })
-  phoneNumber: string;
+  @Column({ name: 'clerk_id', unique: true, nullable: true })
+  clerkId?: string;
+
+  @Field({ nullable: true })
+  @Index({ unique: true })
+  @Column({ name: 'phone_number', unique: true, nullable: true })
+  phoneNumber?: string;
 
   @Field({ nullable: true })
   @Index({ unique: true })
@@ -30,8 +35,8 @@ export class User {
   email?: string;
 
   // passwordHash is hidden from GraphQL API by omitting @Field
-  @Column({ name: 'password_hash' })
-  passwordHash: string;
+  @Column({ name: 'password_hash', nullable: true })
+  passwordHash?: string;
 
   @Field(() => UserRole)
   @Column({
