@@ -8,6 +8,8 @@ import { AuthResolver } from './auth.resolver';
 import { JwtStrategy } from './strategies/jwt.strategy';
 import { LocalStrategy } from './strategies/local.strategy';
 
+import { GqlJwtGuard } from '../../common/guards/gql-jwt.guard';
+
 @Module({
   imports: [
     UsersModule,
@@ -23,7 +25,7 @@ import { LocalStrategy } from './strategies/local.strategy';
       }),
     }),
   ],
-  providers: [AuthService, AuthResolver, JwtStrategy, LocalStrategy],
-  exports: [AuthService, JwtModule, PassportModule],
+  providers: [AuthService, AuthResolver, JwtStrategy, LocalStrategy, GqlJwtGuard],
+  exports: [AuthService, JwtModule, PassportModule, GqlJwtGuard],
 })
 export class AuthModule {}
