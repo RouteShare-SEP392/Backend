@@ -81,3 +81,8 @@ Every agent modifying this repository MUST ensure the following production-grade
   3. Risk to Timeline (Academic Capstone deadline: 03/2027, team of 4-5 students).
   4. Alternative approaches and why one is favored over another.
 - **Challenge Over-Engineering**: Actively question unnecessary dependencies, premature optimizations, and complex cloud services (e.g., AWS SQS/EventBridge vs. NestJS in-memory EventEmitter for MVP).
+
+## 8. High-Velocity Pair-Programming Invariants (Speed & Lean Execution)
+- **Immediate Direct Response (No Wandering)**: Focus directly on the user's core intent. Read only the specific target file(s) needed for modification instead of scanning the entire codebase.
+- **Inline Execution Only (Zero Subagent Overhead)**: Do NOT spawn background subagents for normal interactive tasks. Always execute edits, creations, and commands directly (Inline) within the current conversation session for instant feedback.
+- **Lean Test Discipline (No Heavy Suite Spams)**: Do NOT run full Jest test suites touching remote AWS RDS for minor logic tweaks, single-file fixes, or UI changes. Only run full test suites during major workflow completions, core domain engine refactors, or before production commits.
