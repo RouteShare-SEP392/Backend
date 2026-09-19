@@ -21,27 +21,27 @@ All AI agents working in this repository MUST strictly follow these rules:
   - Resolvers ONLY handle request translation, context extraction, and calling services.
   - Business logic MUST live in Services or dedicated Domain Engines (`CostSharingEngine`, `RouteMatchingEngine`).
 - **Security & Authorization**:
-  - Never trust client-supplied `userId` for user-owned mutations/queries; always derive user from `@CurrentUser()` via JWT context or verified Clerk Bearer token.
-  - Authentication (Passport JWT / Clerk SDK) must precede Authorization (RolesGuard).
-- **Clerk OAuth & PostgreSQL Data Synchronization Invariant**:
-  - Identity authentication is handled via Clerk (Google OAuth, Apple, Email/Password, OTP).
-  - PostgreSQL RDS is the authoritative single source of truth for all business entities (trips, bookings, profiles, wallets).
-  - Clients automatically call `syncCurrentUser` GraphQL mutation with Clerk Bearer token upon login.
-  - The Backend verifies the token using `@clerk/backend` (`verifyToken`) and UPSERTs into PostgreSQL `users` and `profiles` tables.
-  - OAuth users have nullable `phone_number` and `password_hash`. Existing email accounts are linked automatically via `clerk_id`.
+  - Never trust client-supplied `userId` for user-owned mutations/queries; always derive user from `@CurrentUser()` via verified JWT Bearer token context.
+  - Authentication (Passport JWT Guard) must precede Authorization (RolesGuard: `ADMIN`, `USER`).
+- **Native Phone & Password Authentication Invariant**:
+  - Independent NestJS + Passport JWT authentication system (NO Clerk dependency).
+  - Primary identifier is `phone` (unique, not null). Registration and password reset use SMS OTP stored in Redis (5-minute TTL).
+  - Passwords hashed with bcrypt with minimum 8 characters (`minLength >= 8`).
+  - System roles are strictly `ADMIN` and `USER`. Driver eligibility is derived from `driver_profiles` and approved verifications.
 - **UI Localization & Error Message Invariant**:
   - 100% of UI strings, labels, placeholders, and error messages MUST be in Vietnamese.
-  - Raw English errors from third-party services (Clerk, AWS, Apollo GraphQL, TypeORM) MUST NEVER be surfaced directly to the user. They MUST pass through a translation layer (`translateClerkError`) to present clear, polite, and actionable Vietnamese.
-  - For Google OAuth accounts without passwords attempting password login, the system MUST guide: `"Email này đã được đăng ký bằng tài khoản Google. Vui lòng nhấn nút 'Tiếp tục với Google' ở trên để đăng nhập."`
-- **Password Policy Invariant**:
-  - Password policy requires a minimum of 8 characters (`minLength >= 8`).
-  - Do NOT enforce arbitrary complexity (no mandatory uppercase, lowercase, numbers, or special characters). Any 8+ character string is valid.
-- **Concurrency & Invariants**:
-  - Seat reservations and booking approvals MUST use database transactions/locking to prevent overselling (`availableSeats < 0`).
-  - Booking status, Trip status, and Payment/Wallet status MUST be tracked in distinct state machines.
+  - Raw English errors from third-party services (AWS, Apollo GraphQL, TypeORM) MUST NEVER be surfaced directly to the user. They MUST pass through a translation layer to present clear, polite, and actionable Vietnamese.
+- **Dynamic Seat Reservation & Concurrency Invariant**:
+  - Seat reservations MUST run inside database transactions using pessimistic locking on the trip record (`SELECT * FROM trips WHERE id = $tripId FOR UPDATE`).
+  - Prevent overselling by verifying `SUM(seats_booked) + requested_seats <= trips.total_seats_offered` on every overlapping leg.
+  - Booking status (`PENDING`, `CONFIRMED`, `REJECTED`, `CANCELLED`, `COMPLETED`, `EXPIRED`), Trip status (`DRAFT`, `PUBLISHED`, `IN_PROGRESS`, `COMPLETED`, `CANCELLED`), and Payment status (`PENDING`, `PAID`, `PARTIALLY_REFUNDED`, `REFUNDED`, `FAILED`, `CANCELLED`) must be tracked in distinct state machines.
+- **Dynamic Cost Sharing & Operational Event Invariant**:
+  - Operational event log (`booking_stop_events`: `BOARD`, `ALIGHT`) records actual boarding.
+  - Finalized fare is calculated post-trip based on actual leg occupants: $SegmentPrice = \frac{LegDistance \times CostPerKm}{1 + ActualBoardedPassengers}$.
+  - Wishlist discount (from `driver_passenger_preferences`) is borne by the driver; platform fee is calculated on original base fare.
 
 ## 4. Engineering Discipline
-- Follow **YAGNI**, **DRY**, **KISS**. Do not prematurely introduce Redis, Kafka, Kubernetes, or microservices.
+- Follow **YAGNI**, **DRY**, **KISS**. Use Redis for OTP caching and BullMQ for recurring trip generation. Do not prematurely introduce Kafka or microservices.
 - Follow **TDD / Test Verification**: Unit tests are required for matching logic, cost allocation, state transitions, and authorization guards before declaring a task done.
 
 ## 5. Production-Ready Standards (Mandatory Enforcement)

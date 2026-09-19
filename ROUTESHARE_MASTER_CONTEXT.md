@@ -11,7 +11,8 @@
 - **NOT A RIDE-HAILING / TAXI CLONE**: RouteShare is NOT Grab, Uber, or Xanh SM. It is a cost-sharing carpooling platform for private vehicle owners traveling on planned trips with empty seats.
 - **Stop-Based Overlap**: Matching is strictly based on overlapping route segments and stops (PostGIS LineString and Point buffer).
 - **Proportional Segment Cost Allocation**: Passengers only pay their proportional share for the exact route segments they travel.
-- **Driver Settlement & Platform Fee**: Platform fee is deducted from the Driver's earnings during settlement deduction.
+- **Driver Settlement & Platform Fee**: Platform fee is calculated on original base fare and deducted from the Driver's earnings. Wishlist discounts are borne by the driver.
+- **Dynamic Actual Occupancy Sharing**: Cost sharing is calculated per trip leg using actual \`BOARD\` / \`ALIGHT\` events recorded during the ride. Final fare is locked after actual occupancy is known.
 
 ---
 
@@ -22,70 +23,90 @@
 - **NO Microservices**: Do NOT split the backend into independent microservices.
 - **Framework**: NestJS (TypeScript).
 - **API Style**: GraphQL Code-First (Resolvers only translate requests, business logic lives in Services/Domain Engines).
-- **ORM & Database**: TypeORM with AWS RDS PostgreSQL + PostGIS (Geometry & Spatial indexing).
-- **Event Bus Subsystem (`src/core/events/`)**:
-  - Interface: `IEventBus` (publish, publishAll).
-  - Default Active Adapter: `InMemoryEventBusAdapter` powered by `@nestjs/event-emitter`.
-  - Base Event: `DomainEvent` (auto UUID v4 `eventId`, `occurredAt` timestamp).
-  - Scope Rule: Domain events MUST ONLY be emitted for meaningful business milestones and asynchronous side-effects (notifications, audit, wallet, SOS). Never emit events for pure synchronous CRUD operations or queries.
+- **Database**: TypeORM with AWS RDS PostgreSQL + PostGIS (Geometry & Spatial indexing).
+- **Caching & Queues**: Redis for Phone OTP storage (5-minute TTL), BullMQ / Cron job queue for recurring trips, and search caching.
+- **Event Bus Subsystem (\`src/core/events/\`)**:
+  - Interface: \`IEventBus\` (publish, publishAll).
+  - Default Active Adapter: \`InMemoryEventBusAdapter\` powered by \`@nestjs/event-emitter\`.
+  - Base Event: \`DomainEvent\` (auto UUID v4 \`eventId\`, \`occurredAt\` timestamp).
+  - Scope Rule: Domain events MUST ONLY be emitted for meaningful business milestones and asynchronous side-effects (notifications, audit, settlements, SOS). Never emit events for pure synchronous CRUD operations or queries.
 
 ### 2.2 Mobile & Web
 - **Mobile**: React Native (Expo) + NativeWind v4 (TailwindCSS) + Apollo Client.
 - **Web**: Next.js / React (Admin Management Portal).
-- **UI Localization**: 100% Vietnamese strings, labels, and friendly error messages.
+- **UI Localization**: 100% Vietnamese strings, labels, and polite error messages.
 
 ---
 
-## 3. AUTHENTICATION & IDENTITY SYNCHRONIZATION (CLERK + RDS)
+## 3. AUTHENTICATION & SECURITY ARCHITECTURE (JWT + REDIS)
 
-### 3.1 Architecture & Token Verification
-- **Identity Provider**: Clerk handles Google OAuth, Apple, Email/Password OTP.
-- **Authoritative Database**: AWS RDS PostgreSQL (`users` and `profiles` tables) is the authoritative single source of truth for all business entities.
-- **Sync Flow**: Mobile client sends Clerk Bearer session token to `syncCurrentUser(token, password?)` mutation.
-- **Backend Verification**: Backend uses `@clerk/backend` (`verifyToken`) to verify token authenticity, fetch authentic details, and UPSERT into PostgreSQL.
-- **Account Linking**: OAuth users have nullable `password_hash` and `phone_number`. Existing email accounts link automatically via `clerk_id`.
-- **Password Policy**: Minimum 8 characters (`minLength >= 8`). No arbitrary complexity rules.
-- **Security & Authorization**:
-  - Always extract authenticated user via `@CurrentUser()` from JWT/Clerk context. Never trust client-supplied `userId`.
-  - Authentication (`GqlJwtGuard`) must precede Authorization (`RolesGuard`).
+### 3.1 Self-Hosted Phone & Password Auth
+- **Independent Auth**: RouteShare uses a native NestJS + Passport JWT authentication system (NO Clerk dependency).
+- **Primary Identifier**: Phone number (\`phone varchar [unique, not null]\`).
+- **Password Security**: Bcrypt hashed password (\`password_hash varchar [not null]\`). Policy requires minimum 8 characters (\`minLength >= 8\`).
+- **OTP Verification**: SMS OTP (or mock OTP in dev/testing) stored in Redis with a 5-minute TTL.
+- **Current User Context**: Always derive user from \`@CurrentUser()\` via verified JWT Bearer token context. Never trust client-supplied \`userId\`.
+- **Guards Pipeline**: \`GqlJwtGuard\` (Authentication) must precede \`RolesGuard\` (Authorization: \`ADMIN\`, \`USER\`).
 
 ---
 
-## 4. COMPLETE DATABASE SCHEMA (DBML)
+## 4. COMPLETE DATABASE SCHEMA (DBML v2)
 
-```dbml
+\`\`\`dbml
 // =====================================================
 // 1. ENUMS
 // =====================================================
 
 enum user_role {
-  PASSENGER
-  DRIVER
   ADMIN
+  USER
 }
 
 enum user_status {
   ACTIVE
-  PENDING_VERIFICATION
   SUSPENDED
+  DEACTIVATED
+}
+
+enum gender {
+  MALE
+  FEMALE
+  OTHER
+}
+
+enum chattiness_level {
+  QUIET
+  TALKATIVE
+  VERY_CHATTY
+}
+
+enum luggage_capacity {
+  NO_LUGGAGE
+  SMALL
+  MEDIUM
+  LARGE
 }
 
 enum vehicle_type {
-  MOTORBIKE
   CAR_4_SEATS
   CAR_7_SEATS
-}
-
-enum verification_type {
-  NATIONAL_ID
-  DRIVER_LICENSE
-  VEHICLE_REGISTRATION
+  MOTORBIKE
 }
 
 enum verification_status {
+  NOT_SUBMITTED
   PENDING
   APPROVED
   REJECTED
+}
+
+enum driver_verification_type {
+  IDENTITY_CARD
+  DRIVER_LICENSE
+}
+
+enum vehicle_verification_type {
+  VEHICLE_REGISTRATION
 }
 
 enum trip_status {
@@ -98,97 +119,125 @@ enum trip_status {
 
 enum stop_type {
   ORIGIN
-  PICKUP_POINT
-  DROPOFF_POINT
+  INTERMEDIATE_STOP
   DESTINATION
 }
 
-enum booking_status {
-  PENDING
-  APPROVED
-  REJECTED
+enum recurring_trip_status {
+  ACTIVE
+  PAUSED
   CANCELLED
   COMPLETED
 }
 
-enum luggage_capacity {
-  SMALL
-  MEDIUM
-  LARGE
+enum booking_status {
+  PENDING
+  CONFIRMED
+  REJECTED
+  CANCELLED
+  COMPLETED
+  EXPIRED
 }
 
-enum chattiness_level {
-  QUIET
-  MODERATE
-  TALKATIVE
+enum booking_fare_status {
+  ESTIMATED
+  FINALIZED
 }
 
-enum payment_method {
-  VNPAY
-  MOMO
-  INTERNAL_WALLET
+enum discount_source {
+  NONE
+  WISHLIST
+}
+
+enum booking_stop_event_type {
+  BOARD
+  ALIGHT
 }
 
 enum payment_status {
   PENDING
-  HELD
-  RELEASED
+  PAID
+  PARTIALLY_REFUNDED
   REFUNDED
+  FAILED
+  CANCELLED
 }
 
-enum payout_status {
+enum payment_method {
+  MOMO
+  VNPAY
+  VIETQR
+  CASH
+}
+
+enum payment_provider {
+  MOMO
+  VNPAY
+  VIETQR
+  NONE
+}
+
+enum payment_transaction_type {
+  PAYMENT_REQUEST
+  PAYMENT_CALLBACK
+  REFUND_REQUEST
+  REFUND_CALLBACK
+  CANCEL_REQUEST
+  CANCEL_CALLBACK
+  OTHER
+}
+
+enum payment_transaction_status {
+  PENDING
+  SUCCESS
+  FAILED
+  CANCELLED
+}
+
+enum settlement_status {
   PENDING
   PROCESSING
-  TRANSFERRED
+  SETTLED
   FAILED
+  CANCELLED
+}
+
+enum review_role {
+  AS_DRIVER
+  AS_PASSENGER
 }
 
 enum report_status {
   OPEN
   UNDER_REVIEW
   RESOLVED
-  DISMISSED
-}
-
-enum gender {
-  MALE
-  FEMALE
-  OTHER
+  REJECTED
 }
 
 // =====================================================
-// 2. USER & PROFILES & PREFERENCES
+// 2. USER & PREFERENCES
 // =====================================================
 
 Table users {
   id uuid [pk]
-  clerk_id varchar [unique]
-  phone_number varchar [unique]
+  phone varchar [unique, not null]
   email varchar [unique]
-  password_hash varchar
-  role user_role [not null, default: 'PASSENGER']
-  status user_status [not null, default: 'ACTIVE']
-  created_at timestamp [default: `now()`]
-  updated_at timestamp [default: `now()`]
-}
-
-Table profiles {
-  id uuid [pk]
-  user_id uuid [unique, not null]
+  password_hash varchar [not null]
   full_name varchar [not null]
   avatar_url varchar
-  gender gender
-  date_of_birth date
   bio text
+  date_of_birth date
+  gender gender
+  role user_role [not null, default: 'USER']
+  status user_status [not null, default: 'ACTIVE']
   rating_as_driver decimal(3,2) [default: 5.00]
   rating_as_passenger decimal(3,2) [default: 5.00]
   total_rides_as_driver int [default: 0]
   total_rides_as_passenger int [default: 0]
   is_phone_verified boolean [default: false]
   is_identity_verified boolean [default: false]
-  is_driver_verified boolean [default: false]
-  created_at timestamp [default: `now()`]
-  updated_at timestamp [default: `now()`]
+  created_at timestamp [default: \`now()\`]
+  updated_at timestamp [default: \`now()\`]
 }
 
 Table user_preferences {
@@ -198,11 +247,44 @@ Table user_preferences {
   music_preference text
   smoking_allowed boolean [default: false]
   pets_allowed boolean [default: false]
-  updated_at timestamp [default: `now()`]
+  updated_at timestamp [default: \`now()\`]
 }
 
 // =====================================================
-// 3. VEHICLES & VERIFICATIONS
+// 3. DRIVER PROFILE & VERIFICATION
+// =====================================================
+
+Table driver_profiles {
+  id uuid [pk]
+  user_id uuid [unique, not null]
+  created_at timestamp [default: \`now()\`]
+  updated_at timestamp [default: \`now()\`]
+}
+
+Table driver_verifications {
+  id uuid [pk]
+  driver_profile_id uuid [not null]
+  type driver_verification_type [not null]
+  document_number varchar [not null]
+  front_photo_url varchar [not null]
+  back_photo_url varchar
+  expiry_date date
+  status verification_status [not null, default: 'PENDING']
+  reject_reason text
+  reviewed_by uuid
+  reviewed_at timestamp
+  created_at timestamp [default: \`now()\`]
+  updated_at timestamp [default: \`now()\`]
+
+  indexes {
+    driver_profile_id
+    type
+    status
+  }
+}
+
+// =====================================================
+// 4. VEHICLES & VEHICLE VERIFICATION
 // =====================================================
 
 Table vehicles {
@@ -215,60 +297,137 @@ Table vehicles {
   vehicle_type vehicle_type [not null, default: 'CAR_4_SEATS']
   seat_capacity int [not null]
   photo_url varchar
-  verification_status verification_status [default: 'PENDING']
-  created_at timestamp [default: `now()`]
-  updated_at timestamp [default: `now()`]
+  created_at timestamp [default: \`now()\`]
+  updated_at timestamp [default: \`now()\`]
+
+  indexes {
+    owner_id
+  }
 }
 
-Table verifications {
+Table vehicle_verifications {
   id uuid [pk]
-  user_id uuid [not null]
-  vehicle_id uuid
-  type verification_type [not null]
+  vehicle_id uuid [not null]
+  type vehicle_verification_type [not null, default: 'VEHICLE_REGISTRATION']
   document_number varchar [not null]
   front_photo_url varchar [not null]
   back_photo_url varchar
   expiry_date date
-  status verification_status [default: 'PENDING']
+  status verification_status [not null, default: 'PENDING']
   reject_reason text
   reviewed_by uuid
   reviewed_at timestamp
-  created_at timestamp [default: `now()`]
-  updated_at timestamp [default: `now()`]
-}
+  created_at timestamp [default: \`now()\`]
+  updated_at timestamp [default: \`now()\`]
 
-Table driver_payout_accounts {
-  id uuid [pk]
-  driver_id uuid [unique, not null]
-  bank_name varchar [not null]
-  bank_account_number varchar [not null]
-  bank_account_holder varchar [not null]
-  is_verified boolean [default: false]
-  created_at timestamp [default: `now()`]
-  updated_at timestamp [default: `now()`]
+  indexes {
+    vehicle_id
+    type
+    status
+  }
 }
 
 // =====================================================
-// 4. TRIPS, STOPS, LEGS & PRICING
+// 5. DRIVER -> PASSENGER WISHLIST DISCOUNT
+// =====================================================
+
+Table driver_passenger_preferences {
+  id uuid [pk]
+  driver_id uuid [not null]
+  passenger_id uuid [not null]
+  discount_percent decimal(5,2) [not null, default: 0.00]
+  is_active boolean [not null, default: true]
+  created_at timestamp [default: \`now()\`]
+  updated_at timestamp [default: \`now()\`]
+
+  indexes {
+    (driver_id, passenger_id) [unique]
+    driver_id
+    passenger_id
+  }
+}
+
+// =====================================================
+// 6. WEEKLY RECURRING TRIPS TEMPLATES
+// =====================================================
+
+Table recurring_trip_series {
+  id uuid [pk]
+  driver_id uuid [not null]
+  default_vehicle_id uuid
+  default_cost_per_km decimal(10,2) [not null]
+  total_seats_offered int [not null]
+  luggage_allowed luggage_capacity [not null, default: 'MEDIUM']
+  is_instant_booking boolean [not null, default: false]
+  departure_time time [not null]
+  timezone varchar(50) [not null, default: 'Asia/Ho_Chi_Minh']
+  start_date date [not null]
+  end_date date
+  status recurring_trip_status [not null, default: 'ACTIVE']
+  driver_notes text
+  created_at timestamp [default: \`now()\`]
+  updated_at timestamp [default: \`now()\`]
+
+  indexes {
+    driver_id
+    status
+  }
+}
+
+Table recurring_trip_weekdays {
+  recurring_series_id uuid [not null]
+  weekday int [not null] // 1 = Monday ... 7 = Sunday
+
+  indexes {
+    (recurring_series_id, weekday) [pk]
+  }
+}
+
+Table recurring_trip_stops {
+  id uuid [pk]
+  recurring_series_id uuid [not null]
+  sequence_order int [not null]
+  stop_name varchar [not null]
+  stop_address text [not null]
+  stop_type stop_type [not null]
+  location "geometry(Point, 4326)" [not null]
+  arrival_offset_minutes int [not null]
+  departure_offset_minutes int [not null]
+
+  indexes {
+    (recurring_series_id, sequence_order) [unique]
+  }
+}
+
+// =====================================================
+// 7. CONCRETE TRIPS, STOPS & ROUTE
 // =====================================================
 
 Table trips {
   id uuid [pk]
   driver_id uuid [not null]
   vehicle_id uuid [not null]
+  recurring_series_id uuid // NULL = one-off, NOT NULL = from recurring template
   departure_time timestamp [not null]
   estimated_arrival_time timestamp [not null]
   total_seats_offered int [not null]
-  max_two_in_back boolean [default: true]
-  luggage_allowed luggage_capacity [default: 'MEDIUM']
-  is_instant_booking boolean [default: false]
+  luggage_allowed luggage_capacity [not null, default: 'MEDIUM']
+  is_instant_booking boolean [not null, default: false]
   route_geometry "geometry(LineString, 4326)"
   total_distance_km decimal(6,2) [not null]
   total_duration_minutes int [not null]
-  status trip_status [default: 'PUBLISHED']
+  status trip_status [not null, default: 'PUBLISHED']
   driver_notes text
-  created_at timestamp [default: `now()`]
-  updated_at timestamp [default: `now()`]
+  created_at timestamp [default: \`now()\`]
+  updated_at timestamp [default: \`now()\`]
+
+  indexes {
+    driver_id
+    vehicle_id
+    recurring_series_id
+    departure_time
+    status
+  }
 }
 
 Table trip_stops {
@@ -293,8 +452,9 @@ Table trip_legs {
   from_stop_id uuid [not null]
   to_stop_id uuid [not null]
   sequence int [not null]
-  distance_km decimal(5,2) [not null]
-  available_seats int [not null]
+  distance_km decimal(6,2) [not null]
+  cost_per_km decimal(10,2) [not null]
+  segment_cost decimal(12,2) [not null]
 
   indexes {
     (trip_id, sequence) [unique]
@@ -303,20 +463,17 @@ Table trip_legs {
 
 Table trip_pricing {
   id uuid [pk]
-  trip_id uuid [not null]
-  from_stop_id uuid [not null]
-  to_stop_id uuid [not null]
-  distance_km decimal(6,2) [not null]
-  price_per_seat decimal(10,2) [not null]
-  recommended_price decimal(10,2) [not null]
-
-  indexes {
-    (trip_id, from_stop_id, to_stop_id) [unique]
-  }
+  trip_id uuid [unique, not null]
+  driver_cost_per_km decimal(10,2) [not null]
+  recommended_cost_per_km decimal(10,2) [not null]
+  min_allowed_cost_per_km decimal(10,2) [not null]
+  max_allowed_cost_per_km decimal(10,2) [not null]
+  created_at timestamp [default: \`now()\`]
+  updated_at timestamp [default: \`now()\`]
 }
 
 // =====================================================
-// 5. BOOKINGS & SEGMENT ALLOCATION
+// 8. BOOKINGS & DYNAMIC COST SHARING
 // =====================================================
 
 Table bookings {
@@ -327,13 +484,19 @@ Table bookings {
   pickup_stop_id uuid [not null]
   dropoff_stop_id uuid [not null]
   seats_booked int [not null, default: 1]
-  total_amount decimal(12,2) [not null]
-  platform_fee decimal(10,2) [not null]
-  driver_earnings decimal(12,2) [not null]
-  status booking_status [default: 'PENDING']
+  fare_status booking_fare_status [not null, default: 'ESTIMATED']
+  estimated_total_amount decimal(12,2)
+  base_amount decimal(12,2)
+  discount_source discount_source [not null, default: 'NONE']
+  discount_percent decimal(5,2) [not null, default: 0.00]
+  discount_amount decimal(12,2) [not null, default: 0.00]
+  platform_fee decimal(12,2)
+  total_amount decimal(12,2)
+  driver_earnings decimal(12,2)
+  status booking_status [not null, default: 'PENDING']
   cancellation_reason text
   cancelled_by uuid
-  requested_at timestamp [default: `now()`]
+  requested_at timestamp [default: \`now()\`]
   confirmed_at timestamp
   cancelled_at timestamp
   completed_at timestamp
@@ -342,6 +505,8 @@ Table bookings {
   indexes {
     trip_id
     passenger_id
+    status
+    fare_status
   }
 }
 
@@ -349,15 +514,38 @@ Table booking_segments {
   id uuid [pk]
   booking_id uuid [not null]
   trip_leg_id uuid [not null]
-  allocated_price decimal(10,2) [not null]
+  seats_booked int [not null]
+  boarded_seats int [not null, default: 0]
+  segment_amount decimal(12,2) [not null, default: 0.00]
+  finalized_at timestamp
 
   indexes {
     (booking_id, trip_leg_id) [unique]
+    trip_leg_id
+  }
+}
+
+Table booking_stop_events {
+  id uuid [pk]
+  booking_id uuid [not null]
+  stop_id uuid [not null]
+  event_type booking_stop_event_type [not null] // BOARD, ALIGHT
+  seats int [not null]
+  occurred_at timestamp [not null, default: \`now()\`]
+  created_at timestamp [not null, default: \`now()\`]
+  created_by uuid [not null]
+  notes text
+
+  indexes {
+    booking_id
+    stop_id
+    event_type
+    occurred_at
   }
 }
 
 // =====================================================
-// 6. PAYMENTS & SETTLEMENTS
+// 9. PAYMENT & SETTLEMENTS
 // =====================================================
 
 Table payments {
@@ -366,24 +554,54 @@ Table payments {
   payer_id uuid [not null]
   payee_id uuid [not null]
   amount decimal(12,2) [not null]
-  method payment_method [not null]
-  status payment_status [default: 'PENDING']
-  external_transaction_id varchar
+  platform_fee decimal(12,2) [not null, default: 0.00]
+  net_amount decimal(12,2) [not null]
+  method payment_method [not null, default: 'MOMO']
+  provider payment_provider [not null, default: 'MOMO']
+  status payment_status [not null, default: 'PENDING']
+  transaction_reference varchar
   paid_at timestamp
-  held_at timestamp
-  released_at timestamp
+  failed_at timestamp
   refunded_at timestamp
-  created_at timestamp [default: `now()`]
-  updated_at timestamp [default: `now()`]
+  created_at timestamp [default: \`now()\`]
+  updated_at timestamp [default: \`now()\`]
+
+  indexes {
+    payer_id
+    payee_id
+    status
+    transaction_reference
+  }
 }
 
 Table payment_transactions {
   id uuid [pk]
   payment_id uuid [not null]
-  action varchar [not null]
+  provider payment_provider [not null, default: 'MOMO']
+  type payment_transaction_type [not null]
+  status payment_transaction_status [not null]
   amount decimal(12,2) [not null]
-  gateway_response jsonb
-  created_at timestamp [default: `now()`]
+  partner_code varchar
+  order_id varchar
+  request_id varchar
+  transaction_id varchar
+  result_code int
+  response_message text
+  signature_verified boolean [not null, default: false]
+  idempotency_key varchar
+  created_at timestamp [default: \`now()\`]
+  completed_at timestamp
+
+  indexes {
+    payment_id
+    provider
+    type
+    status
+    order_id
+    request_id
+    transaction_id
+    (provider, idempotency_key) [unique]
+  }
 }
 
 Table settlements {
@@ -391,17 +609,24 @@ Table settlements {
   payment_id uuid [not null]
   driver_id uuid [not null]
   gross_amount decimal(12,2) [not null]
-  platform_fee decimal(10,2) [not null]
-  net_payout decimal(12,2) [not null]
-  payout_status payout_status [default: 'PENDING']
-  payout_batch_id varchar
-  transferred_at timestamp
-  created_at timestamp [default: `now()`]
-  updated_at timestamp [default: `now()`]
+  platform_fee decimal(12,2) [not null]
+  net_amount decimal(12,2) [not null]
+  status settlement_status [not null, default: 'PENDING']
+  provider_transaction_id varchar
+  settled_at timestamp
+  created_at timestamp [default: \`now()\`]
+  updated_at timestamp [default: \`now()\`]
+
+  indexes {
+    payment_id
+    driver_id
+    status
+    provider_transaction_id
+  }
 }
 
 // =====================================================
-// 7. REVIEWS, CHAT, SAFETY & REPORTS
+// 10. REVIEWS, CHAT, SAFETY & REPORTS
 // =====================================================
 
 Table reviews {
@@ -410,15 +635,16 @@ Table reviews {
   booking_id uuid [not null]
   reviewer_id uuid [not null]
   reviewee_id uuid [not null]
+  role review_role [not null]
   rating int [not null]
   comment text
-  cleanliness_rating int
-  punctuality_rating int
-  communication_rating int
-  created_at timestamp [default: `now()`]
+  driving_safety_score int
+  created_at timestamp [default: \`now()\`]
 
   indexes {
-    (trip_id, reviewer_id, reviewee_id) [unique]
+    (booking_id, reviewer_id) [unique]
+    reviewer_id
+    reviewee_id
   }
 }
 
@@ -427,21 +653,16 @@ Table trip_conversations {
   trip_id uuid [not null]
   participant_one_id uuid [not null]
   participant_two_id uuid [not null]
-  created_at timestamp [default: `now()`]
-  updated_at timestamp [default: `now()`]
-
-  indexes {
-    (trip_id, participant_one_id, participant_two_id) [unique]
-  }
+  created_at timestamp [default: \`now()\`]
 }
 
 Table trip_messages {
   id uuid [pk]
   conversation_id uuid [not null]
   sender_id uuid [not null]
-  message_text text [not null]
-  is_read boolean [default: false]
-  created_at timestamp [default: `now()`]
+  content text [not null]
+  is_read boolean [not null, default: false]
+  created_at timestamp [default: \`now()\`]
 
   indexes {
     conversation_id
@@ -456,9 +677,9 @@ Table emergency_contacts {
   name varchar [not null]
   phone varchar [not null]
   relationship varchar
-  is_active boolean [default: true]
-  created_at timestamp [default: `now()`]
-  updated_at timestamp [default: `now()`]
+  is_active boolean [not null, default: true]
+  created_at timestamp [default: \`now()\`]
+  updated_at timestamp [default: \`now()\`]
 }
 
 Table sos_events {
@@ -466,9 +687,15 @@ Table sos_events {
   trip_id uuid [not null]
   user_id uuid [not null]
   current_location "geometry(Point, 4326)" [not null]
-  triggered_at timestamp [default: `now()`]
+  triggered_at timestamp [not null, default: \`now()\`]
   resolved_at timestamp
   notes text
+
+  indexes {
+    trip_id
+    user_id
+    triggered_at
+  }
 }
 
 Table reports {
@@ -482,8 +709,16 @@ Table reports {
   status report_status [not null, default: 'OPEN']
   resolved_by uuid
   resolved_at timestamp
-  created_at timestamp [default: `now()`]
-  updated_at timestamp [default: `now()`]
+  created_at timestamp [not null, default: \`now()\`]
+  updated_at timestamp [not null, default: \`now()\`]
+
+  indexes {
+    reporter_id
+    reported_user_id
+    trip_id
+    booking_id
+    status
+  }
 }
 
 Table system_settings {
@@ -492,32 +727,42 @@ Table system_settings {
   setting_value text [not null]
   description text
   updated_by uuid
-  created_at timestamp [default: `now()`]
-  updated_at timestamp [default: `now()`]
+  created_at timestamp [not null, default: \`now()\`]
+  updated_at timestamp [not null, default: \`now()\`]
 }
 
 // =====================================================
-// 8. RELATIONSHIPS & FOREIGN KEYS
+// 11. RELATIONSHIPS & FOREIGN KEYS
 // =====================================================
 
-Ref: profiles.user_id - users.id
+// Users & Verifications
 Ref: user_preferences.user_id - users.id
+Ref: driver_profiles.user_id - users.id
 Ref: vehicles.owner_id > users.id
-Ref: verifications.user_id > users.id
-Ref: verifications.vehicle_id > vehicles.id
-Ref: verifications.reviewed_by > users.id
-Ref: driver_payout_accounts.driver_id - users.id
+Ref: vehicle_verifications.vehicle_id > vehicles.id
+Ref: driver_verifications.driver_profile_id > driver_profiles.id
+Ref: driver_verifications.reviewed_by > users.id
+Ref: vehicle_verifications.reviewed_by > users.id
+Ref: driver_passenger_preferences.driver_id > users.id
+Ref: driver_passenger_preferences.passenger_id > users.id
 
+// Weekly recurring trip templates
+Ref: recurring_trip_series.driver_id > users.id
+Ref: recurring_trip_series.default_vehicle_id > vehicles.id
+Ref: recurring_trip_weekdays.recurring_series_id > recurring_trip_series.id
+Ref: recurring_trip_stops.recurring_series_id > recurring_trip_series.id
+
+// Concrete trips
 Ref: trips.driver_id > users.id
 Ref: trips.vehicle_id > vehicles.id
+Ref: trips.recurring_series_id > recurring_trip_series.id
 Ref: trip_stops.trip_id > trips.id
 Ref: trip_legs.trip_id > trips.id
 Ref: trip_legs.from_stop_id > trip_stops.id
 Ref: trip_legs.to_stop_id > trip_stops.id
-Ref: trip_pricing.trip_id > trips.id
-Ref: trip_pricing.from_stop_id > trip_stops.id
-Ref: trip_pricing.to_stop_id > trip_stops.id
+Ref: trip_pricing.trip_id - trips.id
 
+// Bookings & Segments
 Ref: bookings.trip_id > trips.id
 Ref: bookings.passenger_id > users.id
 Ref: bookings.pickup_stop_id > trip_stops.id
@@ -525,7 +770,11 @@ Ref: bookings.dropoff_stop_id > trip_stops.id
 Ref: bookings.cancelled_by > users.id
 Ref: booking_segments.booking_id > bookings.id
 Ref: booking_segments.trip_leg_id > trip_legs.id
+Ref: booking_stop_events.booking_id > bookings.id
+Ref: booking_stop_events.stop_id > trip_stops.id
+Ref: booking_stop_events.created_by > users.id
 
+// Payment & Settlement
 Ref: payments.booking_id - bookings.id
 Ref: payments.payer_id > users.id
 Ref: payments.payee_id > users.id
@@ -533,6 +782,7 @@ Ref: payment_transactions.payment_id > payments.id
 Ref: settlements.payment_id > payments.id
 Ref: settlements.driver_id > users.id
 
+// Reviews & Chat
 Ref: reviews.trip_id > trips.id
 Ref: reviews.booking_id > bookings.id
 Ref: reviews.reviewer_id > users.id
@@ -543,6 +793,7 @@ Ref: trip_conversations.participant_two_id > users.id
 Ref: trip_messages.conversation_id > trip_conversations.id
 Ref: trip_messages.sender_id > users.id
 
+// Emergency & Reports
 Ref: emergency_contacts.user_id > users.id
 Ref: sos_events.trip_id > trips.id
 Ref: sos_events.user_id > users.id
@@ -552,7 +803,7 @@ Ref: reports.trip_id > trips.id
 Ref: reports.booking_id > bookings.id
 Ref: reports.resolved_by > users.id
 Ref: system_settings.updated_by > users.id
-```
+\`\`\`
 
 ---
 
@@ -560,85 +811,73 @@ Ref: system_settings.updated_by > users.id
 
 ### 5.1 Route Matching Engine (Spatial PostGIS)
 1. **Trip Route Creation**:
-   - Driver inputs Start, End, and intermediate Stops.
-   - External Routing API (Goong Map / OSRM / Mapbox) generates polyline $\to$ PostGIS `geometry(LineString, 4326)`.
-   - Stops stored as `geometry(Point, 4326)` with sequence order.
-   - Legs (`trip_legs`) created for every consecutive stop pair with initial `available_seats`.
+   - External Routing API generates polyline $\\to$ PostGIS \`geometry(LineString, 4326)\`.
+   - Stops stored as \`geometry(Point, 4326)\` with \`sequence_order\`.
+   - Legs (\`trip_legs\`) created for every consecutive stop pair with \`distance_km\`, \`cost_per_km\`, and \`segment_cost\`.
 2. **Passenger Search & Overlapping Buffer**:
-   - Passenger queries pickup point $P_{pickup}$ and dropoff point $P_{dropoff}$ with radius buffer (e.g. 500m - 2km).
-   - PostGIS query:
-     ```sql
+   - Spatial buffer matching:
+     \`\`\`sql
      WHERE ST_DWithin(ts_pickup.location, ST_SetSRID(ST_Point(lng1, lat1), 4326), radius)
        AND ST_DWithin(ts_dropoff.location, ST_SetSRID(ST_Point(lng2, lat2), 4326), radius)
        AND ts_pickup.sequence_order < ts_dropoff.sequence_order
-     ```
-   - Check segment seat availability: All `trip_legs` between `ts_pickup` and `ts_dropoff` must have `available_seats >= requested_seats`.
+     \`\`\`
 
-### 5.2 Fair Cost Sharing Engine
-- **Principle**: Shared cost allocation, NOT commercial profit pricing.
-- **Formula**:
-  $$SegmentPrice = \frac{BaseCostPerKm \times LegDistance}{SharedOccupants}$$
-- **Recommended Price Bounds**: System calculates benchmark range (`min_price`, `max_price`) based on fuel, tolls, and wear-and-tear. Driver cannot set arbitrary commercial prices.
-- **Platform Fee**: Configurable percentage (e.g. 10%) deducted from Driver earnings upon settlement release.
-  $$DriverEarnings = TotalAmount - PlatformFee$$
+### 5.2 Dynamic Seat Reservation & Overselling Prevention Invariant
+- \`trip_legs\` does not store static \`available_seats\`.
+- To prevent overselling, booking operations run inside a database transaction with a **Pessimistic Lock** on the trip record:
+  \`\`\`sql
+  SELECT * FROM trips WHERE id = $tripId FOR UPDATE;
+  \`\`\`
+- Enforce seat capacity on every overlapping leg between pickup and dropoff:
+  $$\\sum_{\\text{active bookings}} \\text{seats\\_booked} + \\text{requested\\_seats} \\le \\text{trips.total\\_seats\\_offered}$$
+  *(Active booking statuses: \`PENDING\`, \`CONFIRMED\`)*.
 
-### 5.3 Three Separate State Machines
+### 5.3 Dynamic Cost Sharing & Operational Event Log
+1. **Estimated Booking Fare**:
+   - Initial booking shows \`estimated_total_amount\` based on current planned occupants.
+2. **Operational Boarding Events**:
+   - Driver taps "Xác nhận đón khách" $\\to$ records \`BOARD\` event in \`booking_stop_events\`.
+   - Driver taps "Xác nhận trả khách" $\\to$ records \`ALIGHT\` event in \`booking_stop_events\`.
+3. **Trip Finalization Formula**:
+   - When trip finishes, calculate actual occupancy per leg:
+     $$SegmentPrice = \\frac{LegDistance \\times CostPerKm}{1 + \\text{ActualBoardedPassengersOnLeg}}$$
+   - \`base_amount\`: sum of passenger's share across their boarded legs.
+   - **Wishlist Discount** (if active in \`driver_passenger_preferences\`):
+     $$\\text{discount\\_amount} = \\text{base\\_amount} \\times \\left(\\frac{\\text{discount\\_percent}}{100}\\right)$$
+     $$\\text{total\\_amount} = \\text{base\\_amount} - \\text{discount\\_amount}$$
+   - **Platform Fee** (calculated on original base fare):
+     $$\\text{platform\\_fee} = \\text{base\\_amount} \\times \\text{platform\\_fee\\_percent}$$
+   - **Driver Earnings** (driver bears the wishlist discount):
+     $$\\text{driver\\_earnings} = \\text{total\\_amount} - \\text{platform\\_fee}$$
+   - Booking \`fare_status\` transitions from \`ESTIMATED\` $\\to$ \`FINALIZED\`.
+
+### 5.4 Payment & Settlement Flow
+- **Post-Trip Settlement**: After trip finishes and final fare is calculated, passenger pays via **VietQR, MoMo, or Tiền mặt (Cash)**.
+- RouteShare does not implement an internal wallet or escrow. \`payments.status\` records external provider state (\`PENDING\`, \`PAID\`, \`REFUNDED\`).
+
+### 5.5 Recurring Trips Engine
+- \`recurring_trip_series\` acts as a template for recurring weekly schedules.
+- A scheduled cron job (NestJS \`@Cron\` + BullMQ/Redis) runs nightly to generate concrete \`trips\` for a rolling 7-day window.
+
+---
+
+## 6. THREE SEPARATE STATE MACHINES
+
 1. **Trip Lifecycle**:
-   $$\text{DRAFT} \longrightarrow \text{PUBLISHED} \longrightarrow \text{IN\_PROGRESS} \longrightarrow \text{COMPLETED}$$
-   $$\text{PUBLISHED} \longrightarrow \text{CANCELLED}$$
+   $$\\text{DRAFT} \\longrightarrow \\text{PUBLISHED} \\longrightarrow \\text{IN\\_PROGRESS} \\longrightarrow \\text{COMPLETED}$$
+   $$\\text{PUBLISHED} \\longrightarrow \\text{CANCELLED}$$
 2. **Booking Lifecycle**:
-   $$\text{PENDING} \longrightarrow \text{APPROVED} \longrightarrow \text{COMPLETED}$$
-   $$\text{PENDING} \longrightarrow \text{REJECTED}$$
-   $$\text{APPROVED} \longrightarrow \text{CANCELLED}$$
+   $$\\text{PENDING} \\longrightarrow \\text{CONFIRMED} \\longrightarrow \\text{COMPLETED}$$
+   $$\\text{PENDING} \\longrightarrow \\text{REJECTED} \\mid \\text{EXPIRED}$$
+   $$\\text{CONFIRMED} \\longrightarrow \\text{CANCELLED}$$
 3. **Payment Lifecycle**:
-   $$\text{PENDING} \longrightarrow \text{HELD} \longrightarrow \text{RELEASED}$$
-   $$\text{HELD} \longrightarrow \text{REFUNDED}$$
-
-### 5.4 Concurrency & Locking Invariant
-- Seat booking and approvals MUST run inside database transactions with **Pessimistic Write Locking** (`SELECT ... FOR UPDATE`) or atomic decrement check (`UPDATE trip_legs SET available_seats = available_seats - $1 WHERE available_seats >= $1`).
-- Invariant: `available_seats` MUST NEVER drop below 0.
+   $$\\text{PENDING} \\longrightarrow \\text{PAID} \\longrightarrow \\text{PARTIALLY\\_REFUNDED} \\mid \\text{REFUNDED}$$
+   $$\\text{PENDING} \\longrightarrow \\text{FAILED} \\mid \\text{CANCELLED}$$
 
 ---
 
-## 6. DOMAIN MODULES DIRECTORY STRUCTURE
+## 7. HIGH-VELOCITY PAIR-PROGRAMMING RULES
 
-```text
-src/
-├── common/                  # Decorators, Filters, Guards, Pipes
-│   ├── decorators/          # @CurrentUser(), @Public(), @Roles()
-│   ├── filters/             # GqlExceptionFilter (Zero database leak)
-│   ├── guards/              # GqlJwtGuard, RolesGuard
-│   └── pipes/               # ValidationPipe (whitelist: true)
-├── core/                    # Infrastructure singletons
-│   ├── config/              # Joi validated environment variables
-│   ├── database/            # TypeORM RDS Data Source & Migrations
-│   ├── events/              # IEventBus, InMemoryEventBusAdapter, DomainEvent
-│   └── graphql/             # Apollo Driver Code-First setup
-├── modules/                 # Modular Monolith feature boundaries
-│   ├── auth/                # Clerk token verification & local strategies
-│   ├── users/               # User, Profile, UserPreferences
-│   ├── vehicles/            # Vehicle management & document upload
-│   ├── verifications/       # Admin verification workflow
-│   ├── trips/               # Trip, Stops, Legs, Route matching
-│   ├── bookings/            # Booking request, approval, segment seat locks
-│   ├── payments/            # Escrow hold, release, refund, VNPAY/MoMo
-│   ├── reviews/             # Dual rating & reputation
-│   └── safety/              # Emergency contacts & SOS alerts
-├── app.module.ts
-└── main.ts
-```
-
----
-
-## 7. HIGH-VELOCITY ENGINEERING DISCIPLINE
-
-1. **Immediate Direct Execution**:
-   - Focus directly on user intent. Read only the specific target file(s) needed.
-   - Do NOT spawn subagents for regular interactive tasks. Execute inline in the current session.
-2. **Lean Test Discipline**:
-   - Do NOT run full Jest test suites against remote AWS RDS for trivial changes or UI adjustments.
-   - Only run full suites when completing major workflows, core engine refactors, or preparing production PRs.
-3. **Production Standards**:
-   - `synchronize: false` in production. Schema changes use TypeORM migrations.
-   - Sensitive PII and tokens protected behind ownership checks.
-   - UI strings, error messages, and labels must be 100% Vietnamese.
+1. **Direct Inline Execution**: Execute edits directly in the chat session for instant feedback; do not spawn subagents for normal interactive tasks.
+2. **Lean Testing**: Only run heavy test suites for major workflow completions or core engine refactors; do not spam test suites against remote RDS for simple tweaks.
+3. **Zero-Trust Security**: No unwhitelisted inputs (\`ValidationPipe\`), zero credential leaks in logs or git, 100% Vietnamese UI and error messages.
