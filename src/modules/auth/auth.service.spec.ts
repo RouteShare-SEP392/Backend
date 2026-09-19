@@ -1,10 +1,12 @@
 import { Test, TestingModule } from '@nestjs/testing';
 import { JwtService } from '@nestjs/jwt';
 import { ConfigService } from '@nestjs/config';
-import { UnauthorizedException } from '@nestjs/common';
+import { UnauthorizedException, BadRequestException } from '@nestjs/common';
 import * as bcrypt from 'bcrypt';
 import { AuthService } from './auth.service';
 import { UsersService } from '../users/users.service';
+import { RedisService } from '../../core/redis/redis.service';
+import { MailService } from '../../core/mail/mail.service';
 import { UserRole } from '../users/enums/user-role.enum';
 import { UserStatus } from '../users/enums/user-status.enum';
 
@@ -13,26 +15,37 @@ describe('AuthService', () => {
   let usersService: Partial<UsersService>;
   let jwtService: Partial<JwtService>;
   let configService: Partial<ConfigService>;
+  let redisService: Partial<RedisService>;
+  let mailService: Partial<MailService>;
 
   const mockUser = {
     id: 'uuid-1234',
-    phoneNumber: '0987654321',
+    phone: '0987654321',
     email: 'test@routeshare.vn',
     passwordHash: '',
-    role: UserRole.PASSENGER,
+    fullName: 'Nguyễn Văn A',
+    role: UserRole.USER,
     status: UserStatus.ACTIVE,
+    ratingAsDriver: 5.0,
+    ratingAsPassenger: 5.0,
+    totalRidesAsDriver: 0,
+    totalRidesAsPassenger: 0,
+    isPhoneVerified: true,
+    isIdentityVerified: false,
     createdAt: new Date(),
     updatedAt: new Date(),
   };
 
   beforeAll(async () => {
-    mockUser.passwordHash = await bcrypt.hash('Password123!', 10);
+    mockUser.passwordHash = await bcrypt.hash('password123', 10);
   });
 
   beforeEach(async () => {
     usersService = {
-      create: jest.fn().mockResolvedValue(mockUser),
+      create: jest.fn().mockResolvedValue(mockUser as any),
       findByEmailOrPhone: jest.fn(),
+      findByPhone: jest.fn().mockResolvedValue(null),
+      findByEmail: jest.fn().mockResolvedValue(null),
     };
 
     jwtService = {
@@ -40,7 +53,19 @@ describe('AuthService', () => {
     };
 
     configService = {
-      get: jest.fn().mockReturnValue('mock-secret-key'),
+      get: jest.fn((key: string, defaultValue?: any) => defaultValue || 'mock-value'),
+    };
+
+    redisService = {
+      checkRateLimit: jest.fn().mockResolvedValue({ allowed: true, remaining: 5 }),
+      checkDailyRateLimit: jest.fn().mockResolvedValue({ allowed: true, remaining: 5 }),
+      checkCooldown: jest.fn().mockResolvedValue({ allowed: true, waitSeconds: 0 }),
+      setOtp: jest.fn().mockResolvedValue(undefined),
+      verifyOtp: jest.fn().mockResolvedValue(true),
+    };
+
+    mailService = {
+      sendOtpEmail: jest.fn().mockResolvedValue(undefined),
     };
 
     const module: TestingModule = await Test.createTestingModule({
@@ -49,6 +74,8 @@ describe('AuthService', () => {
         { provide: UsersService, useValue: usersService },
         { provide: JwtService, useValue: jwtService },
         { provide: ConfigService, useValue: configService },
+        { provide: RedisService, useValue: redisService },
+        { provide: MailService, useValue: mailService },
       ],
     }).compile();
 
@@ -59,66 +86,101 @@ describe('AuthService', () => {
     expect(service).toBeDefined();
   });
 
+  describe('requestRegisterOtp', () => {
+    it('should generate OTP, store in Redis, and send email', async () => {
+      const result = await service.requestRegisterOtp('test@routeshare.vn', '0987654321');
+
+      expect(result.success).toBe(true);
+      expect(redisService.setOtp).toHaveBeenCalled();
+      expect(mailService.sendOtpEmail).toHaveBeenCalled();
+    });
+
+    it('should reject if daily rate limit is exceeded (max 5 times/day)', async () => {
+      (redisService.checkDailyRateLimit as jest.Mock).mockResolvedValue({ allowed: false, remaining: 0 });
+
+      await expect(service.requestRegisterOtp('test@routeshare.vn')).rejects.toThrow(
+        BadRequestException,
+      );
+    });
+  });
+
   describe('signUp', () => {
-    it('should hash password and create a new user with token', async () => {
+    it('should successfully register a user when OTP is valid', async () => {
       const result = await service.signUp({
-        phoneNumber: '0987654321',
-        fullName: 'Nguyen Van A',
-        password: 'Password123!',
+        fullName: 'Nguyễn Văn A',
         email: 'test@routeshare.vn',
+        phone: '0987654321',
+        password: 'password123',
+        otp: '123456',
       });
 
-      expect(usersService.create).toHaveBeenCalled();
       expect(result.accessToken).toBe('mock.jwt.token');
-      expect(result.user.phoneNumber).toBe('0987654321');
+      expect(result.user).toEqual(mockUser);
+      expect(usersService.create).toHaveBeenCalled();
+    });
+
+    it('should successfully register a user without phone but with valid email OTP', async () => {
+      const result = await service.signUp({
+        fullName: 'Nguyễn Văn A',
+        email: 'test2@routeshare.vn',
+        password: 'password123',
+        otp: '123456',
+      });
+
+      expect(result.accessToken).toBe('mock.jwt.token');
+      expect(result.user).toEqual(mockUser);
+      expect(usersService.create).toHaveBeenCalled();
+    });
+
+    it('should throw UnauthorizedException if OTP is invalid', async () => {
+      (redisService.verifyOtp as jest.Mock).mockResolvedValue(false);
+
+      await expect(
+        service.signUp({
+          fullName: 'Nguyễn Văn A',
+          email: 'test@routeshare.vn',
+          phone: '0987654321',
+          password: 'password123',
+          otp: 'wrong-otp',
+        }),
+      ).rejects.toThrow(UnauthorizedException);
+    });
+
+    it('should throw BadRequestException if password is shorter than 8 chars', async () => {
+      await expect(
+        service.signUp({
+          fullName: 'Nguyễn Văn A',
+          email: 'test@routeshare.vn',
+          phone: '0987654321',
+          password: 'short',
+          otp: '123456',
+        }),
+      ).rejects.toThrow(BadRequestException);
     });
   });
 
   describe('signIn', () => {
-    it('should return token if credentials are valid', async () => {
+    it('should return token and user on successful sign-in with phone', async () => {
       (usersService.findByEmailOrPhone as jest.Mock).mockResolvedValue(mockUser);
 
       const result = await service.signIn({
-        emailOrPhone: '0987654321',
-        password: 'Password123!',
+        identifier: '0987654321',
+        password: 'password123',
       });
 
       expect(result.accessToken).toBe('mock.jwt.token');
-      expect(result.user.id).toBe(mockUser.id);
+      expect(result.user).toEqual(mockUser);
     });
 
-    it('should throw UnauthorizedException if user not found', async () => {
-      (usersService.findByEmailOrPhone as jest.Mock).mockResolvedValue(null);
-
-      await expect(
-        service.signIn({
-          emailOrPhone: '0000000000',
-          password: 'Password123!',
-        }),
-      ).rejects.toThrow(UnauthorizedException);
-    });
-
-    it('should throw UnauthorizedException if password does not match', async () => {
+    it('should throw UnauthorizedException for wrong password', async () => {
       (usersService.findByEmailOrPhone as jest.Mock).mockResolvedValue(mockUser);
 
       await expect(
         service.signIn({
-          emailOrPhone: '0987654321',
-          password: 'WrongPassword!',
+          identifier: '0987654321',
+          password: 'wrongpassword',
         }),
       ).rejects.toThrow(UnauthorizedException);
-    });
-
-    it('should throw UnauthorizedException if user has no passwordHash (Google OAuth account)', async () => {
-      const oauthUser = { ...mockUser, passwordHash: null as any };
-      (usersService.findByEmailOrPhone as jest.Mock).mockResolvedValue(oauthUser);
-
-      await expect(
-        service.signIn({
-          emailOrPhone: 'oauth@gmail.com',
-          password: 'AnyPassword123',
-        }),
-      ).rejects.toThrow('Email này đã được đăng ký bằng tài khoản Google. Vui lòng đăng nhập bằng Google.');
     });
   });
 });

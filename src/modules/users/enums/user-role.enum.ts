@@ -1,12 +1,11 @@
 import { registerEnumType } from '@nestjs/graphql';
 
 export enum UserRole {
-  DRIVER = 'DRIVER',
-  PASSENGER = 'PASSENGER',
   ADMIN = 'ADMIN',
+  USER = 'USER',
 }
 
 registerEnumType(UserRole, {
   name: 'UserRole',
-  description: 'Role of the user in RouteShare platform',
+  description: 'System authorization role: ADMIN or USER',
 });

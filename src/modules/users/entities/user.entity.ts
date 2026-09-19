@@ -7,10 +7,11 @@ import {
   OneToOne,
   Index,
 } from 'typeorm';
-import { ObjectType, Field, ID } from '@nestjs/graphql';
+import { ObjectType, Field, ID, Float, Int } from '@nestjs/graphql';
 import { UserRole } from '../enums/user-role.enum';
 import { UserStatus } from '../enums/user-status.enum';
-import { Profile } from './profile.entity';
+import { Gender } from '../enums/gender.enum';
+import { DriverProfile } from './driver-profile.entity';
 
 @ObjectType()
 @Entity('users')
@@ -21,28 +22,47 @@ export class User {
 
   @Field({ nullable: true })
   @Index({ unique: true })
-  @Column({ name: 'clerk_id', unique: true, nullable: true })
-  clerkId?: string;
-
-  @Field({ nullable: true })
-  @Index({ unique: true })
-  @Column({ name: 'phone_number', unique: true, nullable: true })
-  phoneNumber?: string;
+  @Column({ unique: true, nullable: true })
+  phone?: string;
 
   @Field({ nullable: true })
   @Index({ unique: true })
   @Column({ unique: true, nullable: true })
   email?: string;
 
-  // passwordHash is hidden from GraphQL API by omitting @Field
-  @Column({ name: 'password_hash', nullable: true })
-  passwordHash?: string;
+  // password_hash is intentionally hidden from GraphQL schema
+  @Column({ name: 'password_hash' })
+  passwordHash: string;
+
+  @Field()
+  @Column({ name: 'full_name' })
+  fullName: string;
+
+  @Field({ nullable: true })
+  @Column({ name: 'avatar_url', nullable: true })
+  avatarUrl?: string;
+
+  @Field({ nullable: true })
+  @Column({ type: 'text', nullable: true })
+  bio?: string;
+
+  @Field({ nullable: true })
+  @Column({ name: 'date_of_birth', type: 'date', nullable: true })
+  dateOfBirth?: Date;
+
+  @Field(() => Gender, { nullable: true })
+  @Column({
+    type: 'enum',
+    enum: Gender,
+    nullable: true,
+  })
+  gender?: Gender;
 
   @Field(() => UserRole)
   @Column({
     type: 'enum',
     enum: UserRole,
-    default: UserRole.PASSENGER,
+    default: UserRole.USER,
   })
   role: UserRole;
 
@@ -54,9 +74,45 @@ export class User {
   })
   status: UserStatus;
 
-  @Field(() => Profile, { nullable: true })
-  @OneToOne(() => Profile, (profile) => profile.user, { cascade: true, eager: true })
-  profile?: Profile;
+  @Field(() => Float)
+  @Column({
+    name: 'rating_as_driver',
+    type: 'decimal',
+    precision: 3,
+    scale: 2,
+    default: 5.0,
+  })
+  ratingAsDriver: number;
+
+  @Field(() => Float)
+  @Column({
+    name: 'rating_as_passenger',
+    type: 'decimal',
+    precision: 3,
+    scale: 2,
+    default: 5.0,
+  })
+  ratingAsPassenger: number;
+
+  @Field(() => Int)
+  @Column({ name: 'total_rides_as_driver', default: 0 })
+  totalRidesAsDriver: number;
+
+  @Field(() => Int)
+  @Column({ name: 'total_rides_as_passenger', default: 0 })
+  totalRidesAsPassenger: number;
+
+  @Field(() => Boolean)
+  @Column({ name: 'is_phone_verified', default: false })
+  isPhoneVerified: boolean;
+
+  @Field(() => Boolean)
+  @Column({ name: 'is_identity_verified', default: false })
+  isIdentityVerified: boolean;
+
+  @Field(() => DriverProfile, { nullable: true })
+  @OneToOne(() => DriverProfile, (dp) => dp.user)
+  driverProfile?: DriverProfile;
 
   @Field()
   @CreateDateColumn({ name: 'created_at' })

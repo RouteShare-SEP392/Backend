@@ -6,8 +6,6 @@ import { UsersModule } from '../users/users.module';
 import { AuthService } from './auth.service';
 import { AuthResolver } from './auth.resolver';
 import { JwtStrategy } from './strategies/jwt.strategy';
-import { LocalStrategy } from './strategies/local.strategy';
-
 import { GqlJwtGuard } from '../../common/guards/gql-jwt.guard';
 
 @Module({
@@ -18,14 +16,14 @@ import { GqlJwtGuard } from '../../common/guards/gql-jwt.guard';
       imports: [ConfigModule],
       inject: [ConfigService],
       useFactory: (configService: ConfigService) => ({
-        secret: configService.get<string>('JWT_SECRET'),
+        secret: configService.get<string>('JWT_SECRET', 'routeshare-super-secret-jwt-key-2026'),
         signOptions: {
           expiresIn: (configService.get<string>('JWT_EXPIRES_IN', '7d') as any),
         },
       }),
     }),
   ],
-  providers: [AuthService, AuthResolver, JwtStrategy, LocalStrategy, GqlJwtGuard],
+  providers: [AuthService, AuthResolver, JwtStrategy, GqlJwtGuard],
   exports: [AuthService, JwtModule, PassportModule, GqlJwtGuard],
 })
 export class AuthModule {}

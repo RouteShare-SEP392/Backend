@@ -1,164 +1,139 @@
-import { Injectable, UnauthorizedException } from '@nestjs/common';
+import {
+  Injectable,
+  UnauthorizedException,
+  ConflictException,
+  NotFoundException,
+  BadRequestException,
+  Logger,
+} from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
 import { ConfigService } from '@nestjs/config';
 import * as bcrypt from 'bcrypt';
-import { createClerkClient, verifyToken } from '@clerk/backend';
+import { OAuth2Client } from 'google-auth-library';
 import { UsersService } from '../users/users.service';
 import { User } from '../users/entities/user.entity';
+import { RedisService } from '../../core/redis/redis.service';
+import { MailService } from '../../core/mail/mail.service';
 import { SignUpInput } from './dto/sign-up.input';
 import { SignInInput } from './dto/sign-in.input';
-import { AuthResponse } from './dto/auth-response.dto';
+import { AuthResponse, GenericResponse, VerifyOtpResponse } from './dto/auth-response.dto';
+import { ResetPasswordInput, CompleteGoogleOnboardingInput } from './dto/reset-password.input';
 
 @Injectable()
 export class AuthService {
-  private clerkClient: ReturnType<typeof createClerkClient> | null = null;
+  private readonly logger = new Logger(AuthService.name);
+  private googleClient: OAuth2Client;
+  private readonly googleClientId: string;
 
   constructor(
     private readonly usersService: UsersService,
     private readonly jwtService: JwtService,
     private readonly configService: ConfigService,
+    private readonly redisService: RedisService,
+    private readonly mailService: MailService,
   ) {
-    const secretKey = this.configService.get<string>('CLERK_SECRET_KEY');
-    const publishableKey = this.configService.get<string>('CLERK_PUBLISHABLE_KEY');
-    if (secretKey) {
-      this.clerkClient = createClerkClient({
-        secretKey,
-        publishableKey,
-      });
-    }
+    this.googleClientId = this.configService.get<string>(
+      'GOOGLE_CLIENT_ID',
+      '9029839848-5cnriouff5iosc0ek0p5i5169e0m091g.apps.googleusercontent.com',
+    );
+    this.googleClient = new OAuth2Client(this.googleClientId);
   }
 
-  async syncClerkUser(token: string, password?: string): Promise<User> {
-    const secretKey = this.configService.get<string>('CLERK_SECRET_KEY');
-    if (!secretKey || !this.clerkClient) {
-      throw new UnauthorizedException('Chưa cấu hình CLERK_SECRET_KEY trên backend server.');
+  /**
+   * Request OTP for Registration
+   */
+  async requestRegisterOtp(email: string, phone?: string): Promise<GenericResponse> {
+    const cleanEmail = email.trim().toLowerCase();
+
+    // Check daily rate limit: max 5 requests per day (86400s) via Redis
+    const dailyLimit = await this.redisService.checkDailyRateLimit(cleanEmail, 5, 86400);
+    if (!dailyLimit.allowed) {
+      throw new BadRequestException('Bạn đã gửi quá số lần mã OTP cho phép (tối đa 5 lần/ngày). Vui lòng thử lại vào ngày mai.');
     }
 
-    try {
-      // 1. Zero-Trust verification of the Clerk session token
-      const verifiedToken = await verifyToken(token, {
-        secretKey,
-      });
-
-      const clerkUserId = verifiedToken.sub;
-      if (!clerkUserId) {
-        throw new UnauthorizedException('Token Clerk không hợp lệ (thiếu sub).');
-      }
-
-      // 2. Fetch authentic user details from Clerk API
-      const clerkUser = await this.clerkClient.users.getUser(clerkUserId);
-      const email = clerkUser.emailAddresses?.[0]?.emailAddress;
-      const phoneNumber = clerkUser.phoneNumbers?.[0]?.phoneNumber;
-
-      // Extract Google OAuth account if linked
-      const googleAccount: any = clerkUser.externalAccounts?.find(
-        (acc: any) =>
-          acc.provider === 'google' ||
-          acc.provider === 'oauth_google' ||
-          acc.verification?.strategy === 'oauth_google',
-      );
-
-      // Name resolution priority: Clerk name -> Google account name -> Metadata -> Username -> Formatted email
-      const formatNameFromEmail = (emailStr?: string): string => {
-        if (!emailStr) return 'Người dùng RouteShare';
-        const namePart = emailStr.split('@')[0].replace(/[._-]/g, ' ');
-        return (
-          namePart
-            .split(' ')
-            .filter(Boolean)
-            .map((w) => w.charAt(0).toUpperCase() + w.slice(1).toLowerCase())
-            .join(' ') || 'Người dùng RouteShare'
-        );
-      };
-
-      const metadata = {
-        ...(clerkUser.publicMetadata || {}),
-        ...(clerkUser.unsafeMetadata || {}),
-      } as Record<string, any>;
-
-      const fullName =
-        [clerkUser.firstName, clerkUser.lastName].filter(Boolean).join(' ') ||
-        [googleAccount?.firstName, googleAccount?.lastName].filter(Boolean).join(' ') ||
-        metadata.fullName ||
-        clerkUser.username ||
-        formatNameFromEmail(email);
-
-      // Only assign avatarUrl if user actually has a real photo (uploaded or from Google OAuth)
-      const hasRealImage = Boolean(clerkUser.hasImage);
-      const avatarUrl = hasRealImage
-        ? googleAccount?.avatarUrl || clerkUser.imageUrl || undefined
-        : undefined;
-
-      // Extract gender, bio, dateOfBirth from metadata if provided
-      const gender = metadata.gender || undefined;
-      const bio = metadata.bio || undefined;
-      let dateOfBirth: Date | undefined;
-      if (metadata.dateOfBirth) {
-        const parsedDate = new Date(metadata.dateOfBirth);
-        if (!isNaN(parsedDate.getTime())) {
-          dateOfBirth = parsedDate;
-        }
-      }
-
-      // 3. Optional password hash if provided (e.g. from password reset or signup)
-      let passwordHash: string | undefined;
-      if (password && password.trim().length >= 8) {
-        passwordHash = await this.hashPassword(password.trim());
-      }
-
-      // 4. Upsert into database
-      return await this.usersService.upsertClerkUser({
-        clerkId: clerkUserId,
-        email,
-        fullName,
-        avatarUrl,
-        shouldClearAvatar: !hasRealImage,
-        phoneNumber,
-        passwordHash,
-        gender,
-        dateOfBirth,
-        bio,
-      });
-    } catch (error: any) {
-      console.error('[Clerk Sync Error]:', error);
-      throw new UnauthorizedException('Xác thực Clerk thất bại hoặc token đã hết hạn.');
-    }
-  }
-
-  async hashPassword(password: string): Promise<string> {
-    const saltRounds = 10;
-    return bcrypt.hash(password, saltRounds);
-  }
-
-  async validateLocalUser(emailOrPhone: string, pass: string): Promise<User | null> {
-    const user = await this.usersService.findByEmailOrPhone(emailOrPhone);
-    if (!user) {
-      return null;
-    }
-
-    if (!user.passwordHash) {
-      throw new UnauthorizedException(
-        'Email này đã được đăng ký bằng tài khoản Google. Vui lòng đăng nhập bằng Google.',
+    // Check cooldown: 60s
+    const cooldown = await this.redisService.checkCooldown(`otp_cooldown:${cleanEmail}`, 60);
+    if (!cooldown.allowed) {
+      throw new BadRequestException(
+        `Vui lòng chờ ${cooldown.waitSeconds} giây trước khi yêu cầu gửi lại mã xác thực.`,
       );
     }
 
-    const isMatch = await bcrypt.compare(pass, user.passwordHash);
-    if (!isMatch) {
-      return null;
+    // Check uniqueness of email
+    const existingEmail = await this.usersService.findByEmail(cleanEmail);
+    if (existingEmail) {
+      throw new ConflictException('Email này đã được sử dụng.');
     }
 
-    return user;
+    // Check uniqueness of phone if provided
+    if (phone) {
+      const cleanPhone = phone.trim();
+      const existingPhone = await this.usersService.findByPhone(cleanPhone);
+      if (existingPhone) {
+        throw new ConflictException('Số điện thoại này đã được đăng ký.');
+      }
+    }
+
+    // Generate 6-digit OTP
+    const otp = Math.floor(100000 + Math.random() * 900000).toString();
+
+    // Save to Redis (5 minutes TTL)
+    await this.redisService.setOtp('register', cleanEmail, otp, 300);
+
+    // Send email via Gmail SMTP
+    await this.mailService.sendOtpEmail(cleanEmail, otp, 'REGISTER');
+
+    return {
+      success: true,
+      message: `Mã xác thực 6 số đã được gửi tới email ${cleanEmail}. Mã có hiệu lực trong 5 phút.`,
+      cooldownSeconds: 60,
+    };
   }
 
+  /**
+   * Complete Sign Up with verified OTP
+   */
   async signUp(input: SignUpInput): Promise<AuthResponse> {
-    const passwordHash = await this.hashPassword(input.password);
+    const cleanEmail = input.email.trim().toLowerCase();
 
+    if (input.password.length < 8) {
+      throw new BadRequestException('Mật khẩu phải có ít nhất 8 ký tự.');
+    }
+
+    // Check uniqueness of email
+    const existingEmail = await this.usersService.findByEmail(cleanEmail);
+    if (existingEmail) {
+      throw new ConflictException('Email này đã được sử dụng.');
+    }
+
+    // Check uniqueness of phone if provided
+    if (input.phone) {
+      const cleanPhone = input.phone.trim();
+      const existingPhone = await this.usersService.findByPhone(cleanPhone);
+      if (existingPhone) {
+        throw new ConflictException('Số điện thoại này đã được đăng ký.');
+      }
+    }
+
+    // Verify OTP from Redis (Mandatory)
+    if (!input.otp) {
+      throw new BadRequestException('Vui lòng nhập mã xác thực OTP.');
+    }
+
+    const isOtpValid = await this.redisService.verifyOtp('register', cleanEmail, input.otp.trim());
+    if (!isOtpValid) {
+      throw new UnauthorizedException('Mã xác thực OTP không chính xác hoặc đã hết hạn.');
+    }
+
+    // Hash password with bcrypt
+    const passwordHash = await bcrypt.hash(input.password, 10);
+
+    // Create user in DB
     const user = await this.usersService.create({
-      phoneNumber: input.phoneNumber,
-      email: input.email,
+      fullName: input.fullName.trim(),
+      email: cleanEmail,
+      phone: input.phone ? input.phone.trim() : undefined,
       passwordHash,
-      fullName: input.fullName,
-      role: input.role,
     });
 
     const accessToken = this.generateToken(user);
@@ -166,13 +141,24 @@ export class AuthService {
     return {
       accessToken,
       user,
+      requiresOnboarding: false,
     };
   }
 
+  /**
+   * Sign In with Email OR Phone and Password
+   */
   async signIn(input: SignInInput): Promise<AuthResponse> {
-    const user = await this.validateLocalUser(input.emailOrPhone, input.password);
+    const identifier = input.identifier.trim();
+    const user = await this.usersService.findByEmailOrPhone(identifier);
+
     if (!user) {
-      throw new UnauthorizedException('Số điện thoại/email hoặc mật khẩu không chính xác.');
+      throw new UnauthorizedException('Email/Số điện thoại hoặc mật khẩu không chính xác.');
+    }
+
+    const isMatch = await bcrypt.compare(input.password, user.passwordHash);
+    if (!isMatch) {
+      throw new UnauthorizedException('Email/Số điện thoại hoặc mật khẩu không chính xác.');
     }
 
     const accessToken = this.generateToken(user);
@@ -180,14 +166,253 @@ export class AuthService {
     return {
       accessToken,
       user,
+      requiresOnboarding: false,
     };
   }
 
-  generateToken(user: User): string {
+  /**
+   * Login with Google ID Token - Directly enters app, auto-creates user if not exists
+   */
+  async loginWithGoogle(idToken: string): Promise<AuthResponse> {
+    let payload: any;
+    try {
+      const ticket = await this.googleClient.verifyIdToken({
+        idToken,
+        audience: this.googleClientId,
+      });
+      payload = ticket.getPayload();
+    } catch (err: any) {
+      this.logger.error(`Google token verification failed: ${err.message}`);
+      throw new UnauthorizedException('Xác thực Google không thành công. Token không hợp lệ.');
+    }
+
+    if (!payload || !payload.email) {
+      throw new UnauthorizedException('Không thể lấy thông tin email từ tài khoản Google.');
+    }
+
+    const googleEmail = payload.email.trim().toLowerCase();
+    const googleName = payload.name || 'Người dùng Google';
+    const googleAvatar = payload.picture || undefined;
+
+    // Check if user already exists
+    const existingUser = await this.usersService.findByEmail(googleEmail);
+    if (existingUser) {
+      // Sync latest Google avatar if user has none
+      if (!existingUser.avatarUrl && googleAvatar) {
+        existingUser.avatarUrl = googleAvatar;
+        await this.usersService.updateProfile(existingUser.id, { avatarUrl: googleAvatar });
+      }
+      const accessToken = this.generateToken(existingUser);
+      return {
+        accessToken,
+        user: existingUser,
+        requiresOnboarding: false,
+      };
+    }
+
+    // New Google user: auto-create user and enter app directly
+    const dummyPassword = Math.random().toString(36).slice(-10) + Math.random().toString(36).slice(-10);
+    const passwordHash = await bcrypt.hash(dummyPassword, 10);
+
+    const newUser = await this.usersService.create({
+      fullName: googleName,
+      email: googleEmail,
+      avatarUrl: googleAvatar,
+      passwordHash,
+    });
+
+    const accessToken = this.generateToken(newUser);
+
+    return {
+      accessToken,
+      user: newUser,
+      requiresOnboarding: false,
+    };
+  }
+
+  /**
+   * Request OTP for Google Onboarding Phone Verification
+   */
+  async requestGoogleOnboardingOtp(phone: string, email: string): Promise<GenericResponse> {
+    const cleanPhone = phone.trim();
+    const cleanEmail = email.trim().toLowerCase();
+
+    const existingPhone = await this.usersService.findByPhone(cleanPhone);
+    if (existingPhone) {
+      throw new ConflictException('Số điện thoại này đã được tài khoản khác sử dụng.');
+    }
+
+    // Check daily rate limit: max 5 requests per day (86400s) via Redis
+    const dailyLimit = await this.redisService.checkDailyRateLimit(cleanEmail, 5, 86400);
+    if (!dailyLimit.allowed) {
+      throw new BadRequestException('Bạn đã gửi quá số lần mã OTP cho phép (tối đa 5 lần/ngày). Vui lòng thử lại vào ngày mai.');
+    }
+
+    // Cooldown 60s
+    const cooldown = await this.redisService.checkCooldown(`otp_cooldown:${cleanEmail}`, 60);
+    if (!cooldown.allowed) {
+      throw new BadRequestException(`Vui lòng chờ ${cooldown.waitSeconds} giây để gửi lại mã.`);
+    }
+
+    const otp = Math.floor(100000 + Math.random() * 900000).toString();
+    await this.redisService.setOtp('google_phone', cleanPhone, otp, 300);
+
+    // Send to Google user's email
+    await this.mailService.sendOtpEmail(cleanEmail, otp, 'GOOGLE_ONBOARDING');
+
+    return {
+      success: true,
+      message: `Mã xác thực đã được gửi tới email ${cleanEmail}. Vui lòng nhập mã để hoàn tất liên kết số điện thoại.`,
+      cooldownSeconds: 60,
+    };
+  }
+
+  /**
+   * Complete Google Onboarding by linking verified Phone
+   */
+  async completeGoogleOnboarding(input: CompleteGoogleOnboardingInput): Promise<AuthResponse> {
+    let decoded: any;
+    try {
+      decoded = this.jwtService.verify(input.tempToken);
+      if (decoded.purpose !== 'GOOGLE_ONBOARDING') {
+        throw new Error('Invalid token purpose');
+      }
+    } catch {
+      throw new UnauthorizedException('Phiên đăng nhập Google đã hết hạn. Vui lòng thử lại.');
+    }
+
+    const cleanPhone = input.phone.trim();
+    const isOtpValid = await this.redisService.verifyOtp('google_phone', cleanPhone, input.otp);
+    if (!isOtpValid) {
+      throw new UnauthorizedException('Mã xác thực OTP không chính xác hoặc đã hết hạn.');
+    }
+
+    // Random strong password for OAuth account
+    const dummyPassword = Math.random().toString(36).slice(-10) + Math.random().toString(36).slice(-10);
+    const passwordHash = await bcrypt.hash(dummyPassword, 10);
+
+    const user = await this.usersService.create({
+      phone: cleanPhone,
+      email: decoded.email,
+      fullName: decoded.fullName,
+      avatarUrl: decoded.avatarUrl,
+      passwordHash,
+    });
+
+    const accessToken = this.generateToken(user);
+
+    return {
+      accessToken,
+      user,
+      requiresOnboarding: false,
+    };
+  }
+
+  /**
+   * Request OTP for Forgot Password
+   */
+  async requestForgotPasswordOtp(email: string): Promise<GenericResponse> {
+    const cleanEmail = email.trim().toLowerCase();
+    const user = await this.usersService.findByEmail(cleanEmail);
+    if (!user) {
+      throw new NotFoundException('Không tìm thấy tài khoản nào gắn với địa chỉ email này.');
+    }
+
+    // Check daily rate limit: max 5 requests per day (86400s) via Redis
+    const dailyLimit = await this.redisService.checkDailyRateLimit(cleanEmail, 5, 86400);
+    if (!dailyLimit.allowed) {
+      throw new BadRequestException('Bạn đã gửi quá số lần mã OTP cho phép (tối đa 5 lần/ngày). Vui lòng thử lại vào ngày mai.');
+    }
+
+    const cooldown = await this.redisService.checkCooldown(`otp_cooldown:${cleanEmail}`, 60);
+    if (!cooldown.allowed) {
+      throw new BadRequestException(`Vui lòng chờ ${cooldown.waitSeconds} giây trước khi gửi lại yêu cầu.`);
+    }
+
+    const otp = Math.floor(100000 + Math.random() * 900000).toString();
+    await this.redisService.setOtp('forgot_password', cleanEmail, otp, 300);
+
+    await this.mailService.sendOtpEmail(cleanEmail, otp, 'FORGOT_PASSWORD');
+
+    return {
+      success: true,
+      message: `Mã xác thực đã được gửi tới email ${cleanEmail}.`,
+      cooldownSeconds: 60,
+    };
+  }
+
+  /**
+   * Verify OTP for Forgot Password, returns short-lived resetToken
+   */
+  async verifyForgotPasswordOtp(email: string, otp: string): Promise<VerifyOtpResponse> {
+    const cleanEmail = email.trim().toLowerCase();
+    const isOtpValid = await this.redisService.verifyOtp('forgot_password', cleanEmail, otp.trim());
+    if (!isOtpValid) {
+      throw new UnauthorizedException('Mã xác thực OTP không chính xác hoặc đã hết hạn.');
+    }
+
+    const resetToken = this.jwtService.sign(
+      { email: cleanEmail, purpose: 'RESET_PASSWORD' },
+      { expiresIn: '15m' },
+    );
+
+    return {
+      success: true,
+      resetToken,
+      message: 'Xác thực mã OTP thành công. Vui lòng thiết lập mật khẩu mới.',
+    };
+  }
+
+  /**
+   * Reset Password with resetToken or OTP
+   */
+  async resetPassword(input: ResetPasswordInput): Promise<GenericResponse> {
+    let cleanEmail: string;
+
+    if (input.resetToken) {
+      try {
+        const decoded: any = this.jwtService.verify(input.resetToken);
+        if (decoded.purpose !== 'RESET_PASSWORD') {
+          throw new Error('Invalid token purpose');
+        }
+        cleanEmail = decoded.email;
+      } catch {
+        throw new UnauthorizedException('Phiên đặt lại mật khẩu đã hết hạn. Vui lòng thực hiện lại từ đầu.');
+      }
+    } else if (input.email && input.otp) {
+      cleanEmail = input.email.trim().toLowerCase();
+      const isOtpValid = await this.redisService.verifyOtp('forgot_password', cleanEmail, input.otp.trim());
+      if (!isOtpValid) {
+        throw new UnauthorizedException('Mã xác thực OTP không chính xác hoặc đã hết hạn.');
+      }
+    } else {
+      throw new BadRequestException('Thông tin đặt lại mật khẩu không đầy đủ.');
+    }
+
+    if (input.newPassword.length < 8) {
+      throw new BadRequestException('Mật khẩu mới phải có tối thiểu 8 ký tự.');
+    }
+
+    const user = await this.usersService.findByEmail(cleanEmail);
+    if (!user) {
+      throw new NotFoundException('Không tìm thấy tài khoản.');
+    }
+
+    const newPasswordHash = await bcrypt.hash(input.newPassword, 10);
+    await this.usersService.updatePassword(user.id, newPasswordHash);
+
+    return {
+      success: true,
+      message: 'Đặt lại mật khẩu thành công. Bạn có thể đăng nhập ngay bây giờ.',
+    };
+  }
+
+  private generateToken(user: User): string {
     const payload = {
       sub: user.id,
+      phone: user.phone,
+      email: user.email,
       role: user.role,
-      phoneNumber: user.phoneNumber,
     };
     return this.jwtService.sign(payload);
   }

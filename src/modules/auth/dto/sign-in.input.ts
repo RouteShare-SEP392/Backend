@@ -1,15 +1,13 @@
 import { InputType, Field } from '@nestjs/graphql';
-import { IsNotEmpty, IsString } from 'class-validator';
+import { IsNotEmpty } from 'class-validator';
 
 @InputType()
 export class SignInInput {
-  @Field()
-  @IsNotEmpty({ message: 'Số điện thoại hoặc email không được để trống' })
-  @IsString()
-  emailOrPhone: string;
+  @Field({ description: 'Email hoặc Số điện thoại của người dùng' })
+  @IsNotEmpty({ message: 'Vui lòng nhập email hoặc số điện thoại.' })
+  identifier: string;
 
   @Field()
-  @IsNotEmpty({ message: 'Mật khẩu không được để trống' })
-  @IsString()
+  @IsNotEmpty({ message: 'Vui lòng nhập mật khẩu.' })
   password: string;
 }

@@ -40,13 +40,32 @@
 
 ## 3. AUTHENTICATION & SECURITY ARCHITECTURE (JWT + REDIS)
 
-### 3.1 Self-Hosted Phone & Password Auth
+### 3.1 Native Phone, Email & Password Auth (Redis + Nodemailer)
 - **Independent Auth**: RouteShare uses a native NestJS + Passport JWT authentication system (NO Clerk dependency).
-- **Primary Identifier**: Phone number (\`phone varchar [unique, not null]\`).
-- **Password Security**: Bcrypt hashed password (\`password_hash varchar [not null]\`). Policy requires minimum 8 characters (\`minLength >= 8\`).
-- **OTP Verification**: SMS OTP (or mock OTP in dev/testing) stored in Redis with a 5-minute TTL.
-- **Current User Context**: Always derive user from \`@CurrentUser()\` via verified JWT Bearer token context. Never trust client-supplied \`userId\`.
-- **Guards Pipeline**: \`GqlJwtGuard\` (Authentication) must precede \`RolesGuard\` (Authorization: \`ADMIN\`, \`USER\`).
+- **Primary Identifier**: Email (`email varchar [unique, nullable]`) or Phone (`phone varchar [unique, nullable]`). Phone verification is deferred to later milestones when SMS gateway is integrated.
+- **Direct App Access**: Both Google OAuth and Form Registration/Login navigate directly into the app upon completion without blocking onboarding modals.
+- **Flexible Sign-in**: Users can sign in using either `Email OR Phone` + `Password`.
+- **Password Security**: Bcrypt hashed password (`password_hash varchar [not null]`). Minimum 8 characters (`minLength >= 8`), no restrictive complexity rules needed.
+- **Google OAuth 2.0 Integration**:
+  - Sign in with Google verifies Google ID token via `google-auth-library` against backend Google Client Key.
+  - Automatically syncs Google metadata: Full Name, Email, Avatar URL.
+  - Automatically creates account for new Google users and logs them into the app directly without intermediary phone prompts.
+- **Sign-Up Flow (2-Step Email Verification)**:
+  - Step 1: User inputs Full Name, Email, Password, Confirm Password (NO phone number input on the sign-up form). Client calls `requestRegisterOtp(email)`. Backend verifies email uniqueness and sends a 6-digit numeric OTP via Nodemailer HTML template to the user's email, cached in Redis (`register:<email>`) with 5-minute TTL and 60-second cooldown.
+  - Step 2: Screen displays dedicated 6-digit OTP input box (`maxLength={6}`). User enters OTP. Client calls `signUp({ fullName, email, password, otp })`. Backend strictly verifies OTP against Redis and creates user account with JWT `accessToken`.
+- **Forgot Password Flow (3-Step State Machine)**:
+  - Step 1 (Request OTP): User inputs Email. Client calls `requestForgotPasswordOtp(email)`. Backend generates 6-digit OTP, stores in Redis (`forgot_password:<email>`) with 5-minute TTL, sends via email.
+  - Step 2 (Verify OTP): Screen displays ONLY the 6-digit numeric OTP input (`maxLength={6}`). User enters 6-digit OTP and confirms. Client calls `verifyForgotPasswordOtp(email, otp)`. Backend verifies OTP, deletes from Redis, and issues a 15-minute `resetToken` with `{ purpose: 'RESET_PASSWORD', email }`. Only upon successful verification does the UI navigate to Step 3.
+  - Step 3 (Set New Password): Screen displays New Password & Confirm New Password inputs (min 8 chars). Client calls `resetPassword({ resetToken, newPassword })`. Backend validates `resetToken`, hashes new password via bcrypt, updates database, and confirms success.
+- **OTP Verification & Redis Security**:
+  - 6-digit numeric OTP stored in Redis with 5-minute TTL (`register:<email>`, `forgot_password:<email>`).
+  - Strict daily limit: Maximum 5 OTP emails per day (24 hours / 86,400s) per email tracked in Redis (`daily_otp_count:${email}`).
+  - Cooldown: 60-second cooldown between consecutive requests (`otp_cooldown:${email}`).
+  - Frontend UI displays Resend button with a live 60s countdown timer on the OTP verification step.
+  - Redis Service includes in-memory fallback for local dev when Redis container is not running.
+- **Email Service**: Dedicated `MailService` using Nodemailer SMTP with branded, responsive Vietnamese HTML email template for OTP delivery.
+- **Current User Context**: Always derive user from `@CurrentUser()` via verified JWT Bearer token context. Never trust client-supplied `userId`.
+- **Guards Pipeline**: `GqlJwtGuard` (Authentication) must precede `RolesGuard` (Authorization: `ADMIN`, `USER`).
 
 ---
 

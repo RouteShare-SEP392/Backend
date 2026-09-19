@@ -11,36 +11,17 @@ import { ObjectType, Field, ID } from '@nestjs/graphql';
 import { User } from './user.entity';
 
 @ObjectType()
-@Entity('profiles')
-export class Profile {
+@Entity('driver_profiles')
+export class DriverProfile {
   @Field(() => ID)
   @PrimaryGeneratedColumn('uuid')
   id: string;
 
-  @Field()
-  @Column({ name: 'full_name' })
-  fullName: string;
-
-  @Field({ nullable: true })
-  @Column({ name: 'avatar_url', nullable: true })
-  avatarUrl?: string;
-
-  @Field({ nullable: true })
-  @Column({ nullable: true })
-  gender?: string;
-
-  @Field({ nullable: true })
-  @Column({ name: 'date_of_birth', type: 'date', nullable: true })
-  dateOfBirth?: Date;
-
-  @Field({ nullable: true })
-  @Column({ type: 'text', nullable: true })
-  bio?: string;
-
   @Column({ name: 'user_id', unique: true })
   userId: string;
 
-  @OneToOne(() => User, (user) => user.profile, { onDelete: 'CASCADE' })
+  @Field(() => User)
+  @OneToOne(() => User, (user) => user.driverProfile, { onDelete: 'CASCADE' })
   @JoinColumn({ name: 'user_id' })
   user: User;
 

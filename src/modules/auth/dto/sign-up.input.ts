@@ -1,30 +1,26 @@
 import { InputType, Field } from '@nestjs/graphql';
-import { IsNotEmpty, IsString, MinLength, IsOptional, IsEmail, Matches } from 'class-validator';
-import { UserRole } from '../../users/enums/user-role.enum';
+import { IsEmail, IsNotEmpty, MinLength, Matches, IsOptional } from 'class-validator';
 
 @InputType()
 export class SignUpInput {
   @Field()
-  @IsNotEmpty({ message: 'Số điện thoại không được để trống' })
-  @Matches(/^[0-9+]{9,15}$/, { message: 'Số điện thoại không đúng định dạng' })
-  phoneNumber: string;
+  @IsNotEmpty({ message: 'Họ và tên không được để trống.' })
+  fullName: string;
+
+  @Field()
+  @IsEmail({}, { message: 'Email không hợp lệ.' })
+  email: string;
 
   @Field({ nullable: true })
   @IsOptional()
-  @IsEmail({}, { message: 'Email không đúng định dạng' })
-  email?: string;
+  @Matches(/^\+?[0-9]{9,15}$/, { message: 'Số điện thoại không đúng định dạng (VD: +84912345678 hoặc 0912345678).' })
+  phone?: string;
 
   @Field()
-  @IsNotEmpty({ message: 'Mật khẩu không được để trống' })
-  @MinLength(8, { message: 'Mật khẩu phải có ít nhất 8 ký tự' })
+  @MinLength(8, { message: 'Mật khẩu phải có tối thiểu 8 ký tự.' })
   password: string;
 
   @Field()
-  @IsNotEmpty({ message: 'Họ và tên không được để trống' })
-  @IsString()
-  fullName: string;
-
-  @Field(() => UserRole, { defaultValue: UserRole.PASSENGER })
-  @IsOptional()
-  role?: UserRole;
+  @IsNotEmpty({ message: 'Vui lòng nhập mã xác thực OTP.' })
+  otp: string;
 }

@@ -3,8 +3,19 @@
 # ------------------------------------------------------
 
 type AuthResponse {
-  accessToken: String!
-  user: User!
+  accessToken: String
+  requiresOnboarding: Boolean
+  suggestedAvatarUrl: String
+  suggestedEmail: String
+  suggestedName: String
+  tempToken: String
+  user: User
+}
+
+input CompleteGoogleOnboardingInput {
+  otp: String!
+  phone: String!
+  tempToken: String!
 }
 
 """
@@ -12,62 +23,118 @@ A date-time string at UTC, such as 2019-12-03T09:54:33Z, compliant with the date
 """
 scalar DateTime
 
-type Mutation {
-  signIn(input: SignInInput!): AuthResponse!
-  signUp(input: SignUpInput!): AuthResponse!
-  syncCurrentUser(password: String, token: String): User!
-}
-
-type Profile {
-  avatarUrl: String
-  bio: String
+type DriverProfile {
   createdAt: DateTime!
-  dateOfBirth: DateTime
-  fullName: String!
-  gender: String
   id: ID!
   updatedAt: DateTime!
+  user: User!
+}
+
+"""User gender: MALE, FEMALE, OTHER"""
+enum Gender {
+  FEMALE
+  MALE
+  OTHER
+}
+
+type GenericResponse {
+  cooldownSeconds: Float
+  message: String!
+  success: Boolean!
+}
+
+type Mutation {
+  """Hoàn tất liên kết số điện thoại cho tài khoản Google"""
+  completeGoogleOnboarding(input: CompleteGoogleOnboardingInput!): AuthResponse!
+
+  """Đăng nhập với Google ID Token"""
+  loginWithGoogle(idToken: String!): AuthResponse!
+
+  """Yêu cầu gửi mã OTP để đặt lại mật khẩu"""
+  requestForgotPasswordOtp(email: String!): GenericResponse!
+
+  """Yêu cầu gửi OTP số điện thoại cho tài khoản Google đăng nhập lần đầu"""
+  requestGoogleOnboardingOtp(email: String!, phone: String!): GenericResponse!
+
+  """Yêu cầu gửi mã OTP xác thực email khi đăng ký tài khoản"""
+  requestRegisterOtp(email: String!, phone: String): GenericResponse!
+
+  """Xác thực và đặt lại mật khẩu mới"""
+  resetPassword(input: ResetPasswordInput!): GenericResponse!
+
+  """Đăng nhập bằng Email hoặc Số điện thoại và Mật khẩu"""
+  signIn(input: SignInInput!): AuthResponse!
+
+  """Hoàn tất đăng ký tài khoản với mã xác thực OTP"""
+  signUp(input: SignUpInput!): AuthResponse!
+
+  """Xác thực mã OTP trước khi cho phép đặt mật khẩu mới"""
+  verifyForgotPasswordOtp(email: String!, otp: String!): VerifyOtpResponse!
 }
 
 type Query {
+  """Lấy thông tin tài khoản đang đăng nhập"""
   me: User!
 }
 
+input ResetPasswordInput {
+  email: String
+  newPassword: String!
+  otp: String
+  resetToken: String
+}
+
 input SignInInput {
-  emailOrPhone: String!
+  """Email hoặc Số điện thoại của người dùng"""
+  identifier: String!
   password: String!
 }
 
 input SignUpInput {
-  email: String
+  email: String!
   fullName: String!
+  otp: String!
   password: String!
-  phoneNumber: String!
-  role: UserRole! = PASSENGER
+  phone: String
 }
 
 type User {
-  clerkId: String
+  avatarUrl: String
+  bio: String
   createdAt: DateTime!
+  dateOfBirth: DateTime
+  driverProfile: DriverProfile
   email: String
+  fullName: String!
+  gender: Gender
   id: ID!
-  phoneNumber: String
-  profile: Profile
+  isIdentityVerified: Boolean!
+  isPhoneVerified: Boolean!
+  phone: String
+  ratingAsDriver: Float!
+  ratingAsPassenger: Float!
   role: UserRole!
   status: UserStatus!
+  totalRidesAsDriver: Int!
+  totalRidesAsPassenger: Int!
   updatedAt: DateTime!
 }
 
-"""Role of the user in RouteShare platform"""
+"""System authorization role: ADMIN or USER"""
 enum UserRole {
   ADMIN
-  DRIVER
-  PASSENGER
+  USER
 }
 
-"""Account status of the user"""
+"""User account status: ACTIVE, SUSPENDED, DEACTIVATED"""
 enum UserStatus {
   ACTIVE
-  PENDING_VERIFICATION
+  DEACTIVATED
   SUSPENDED
+}
+
+type VerifyOtpResponse {
+  message: String
+  resetToken: String
+  success: Boolean!
 }
