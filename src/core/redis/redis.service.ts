@@ -119,19 +119,109 @@ export class RedisService implements OnModuleInit, OnModuleDestroy {
   }
 
   /**
-   * Verify an OTP and delete it if valid
+   * Atomically verify an OTP and delete it if valid (prevents replay race conditions)
    */
   async verifyOtp(prefix: string, key: string, otp: string): Promise<boolean> {
-    const storedOtp = await this.getOtp(prefix, key);
-    if (!storedOtp) {
+    const fullKey = `otp:${prefix}:${key.trim().toLowerCase()}`;
+    const cleanOtp = otp.trim();
+
+    if (this.isConnected && this.client) {
+      try {
+        const luaScript = `
+          if redis.call('get', KEYS[1]) == ARGV[1] then
+            return redis.call('del', KEYS[1])
+          else
+            return 0
+          end
+        `;
+        const result = await this.client.eval(luaScript, 1, fullKey, cleanOtp);
+        return Number(result) === 1;
+      } catch (err: any) {
+        this.logger.warn(`Redis atomic verifyOtp failed (${err.message}), falling back to in-memory`);
+      }
+    }
+
+    this.cleanExpiredInMemory();
+    const entry = this.inMemoryStore.get(fullKey);
+    if (!entry || entry.expiresAt <= Date.now()) {
       return false;
     }
 
-    const isValid = storedOtp.trim() === otp.trim();
-    if (isValid) {
-      await this.deleteOtp(prefix, key);
+    if (entry.value.trim() === cleanOtp) {
+      this.inMemoryStore.delete(fullKey);
+      return true;
     }
-    return isValid;
+    return false;
+  }
+
+  /**
+   * Track failed OTP attempts. If maxAttempts exceeded, invalidates the OTP and returns { allowed: false }.
+   */
+  async recordFailedOtpAttempt(
+    prefix: string,
+    key: string,
+    maxAttempts = 5,
+    ttlSeconds = 300,
+  ): Promise<{ allowed: boolean; remaining: number }> {
+    const attemptsKey = `otp_attempts:${prefix}:${key.trim().toLowerCase()}`;
+
+    let current = 1;
+    if (this.isConnected && this.client) {
+      try {
+        current = await this.client.incr(attemptsKey);
+        if (current === 1) {
+          await this.client.expire(attemptsKey, ttlSeconds);
+        }
+      } catch (err: any) {
+        this.logger.warn(`Redis incr failed for attempts (${err.message}), using in-memory`);
+        current = this.incrementInMemory(attemptsKey, ttlSeconds);
+      }
+    } else {
+      current = this.incrementInMemory(attemptsKey, ttlSeconds);
+    }
+
+    if (current >= maxAttempts) {
+      await this.deleteOtp(prefix, key);
+      await this.deleteKey(attemptsKey);
+      return { allowed: false, remaining: 0 };
+    }
+
+    return { allowed: true, remaining: maxAttempts - current };
+  }
+
+  /**
+   * Reset failed OTP attempts counter on successful verification
+   */
+  async resetFailedOtpAttempts(prefix: string, key: string): Promise<void> {
+    const attemptsKey = `otp_attempts:${prefix}:${key.trim().toLowerCase()}`;
+    await this.deleteKey(attemptsKey);
+  }
+
+  private async deleteKey(key: string): Promise<void> {
+    if (this.isConnected && this.client) {
+      try {
+        await this.client.del(key);
+        return;
+      } catch (err) {
+        // fallback
+      }
+    }
+    this.inMemoryStore.delete(key);
+  }
+
+  private incrementInMemory(key: string, ttlSeconds: number): number {
+    this.cleanExpiredInMemory();
+    const entry = this.inMemoryStore.get(key);
+    const now = Date.now();
+    let val = 1;
+    if (entry && entry.expiresAt > now) {
+      val = parseInt(entry.value, 10) + 1;
+    }
+    this.inMemoryStore.set(key, {
+      value: val.toString(),
+      expiresAt: now + ttlSeconds * 1000,
+    });
+    return val;
   }
 
   /**

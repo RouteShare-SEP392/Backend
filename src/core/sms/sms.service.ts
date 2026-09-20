@@ -39,9 +39,19 @@ export class SmsService {
   async sendOtp(phone: string, otp: string): Promise<SendSmsResult> {
     const cleanPhone = this.normalizePhoneNumber(phone);
     const content = `Ma xac thuc RouteShare cua ban la: ${otp}. Ma co hieu luc trong 5 phut.`;
+    const isProduction = this.configService.get<string>('NODE_ENV') === 'production';
 
-    // Dev Fallback if token is empty
+    // In production, missing token is a hard error that must not log OTP
     if (!this.accessToken) {
+      if (isProduction) {
+        this.logger.error('SPEEDSMS_ACCESS_TOKEN is not configured in production environment.');
+        return {
+          success: false,
+          message: 'Dịch vụ gửi SMS chưa được cấu hình. Vui lòng liên hệ quản trị viên.',
+        };
+      }
+
+      // Dev/Test Fallback
       this.logger.log(`\n======================================================\n📱 [SmsService DEV FALLBACK] To: ${cleanPhone} | OTP: ${otp}\n======================================================\n`);
       return { success: true, message: 'OTP logged to server console in dev mode.' };
     }
@@ -60,6 +70,7 @@ export class SmsService {
           content,
           sms_type: 2, // 2 = Fixed number OTP
         }),
+        signal: AbortSignal.timeout(10000), // 10s timeout
       });
 
       const data: any = await response.json();
@@ -72,21 +83,36 @@ export class SmsService {
         };
       }
 
-      // If SpeedSMS returns error (e.g. insufficient balance or invalid sender)
-      this.logger.warn(
-        `⚠️ SpeedSMS API warning for ${cleanPhone}: ${data?.message || 'Unknown error'}. Activating dev console fallback.`,
-      );
+      // If SpeedSMS returns error (e.g. sender not found, insufficient balance)
+      this.logger.warn(`⚠️ SpeedSMS API warning for ${cleanPhone}: ${data?.message || 'Unknown error'}`);
+
+      if (isProduction) {
+        return {
+          success: false,
+          message: `Cổng SMS từ chối gửi tin nhắn: ${data?.message || 'Lỗi không xác định'}`,
+        };
+      }
+
+      // In dev mode, log fallback code to console to allow local testing
       this.logger.log(`\n======================================================\n📱 [SmsService DEV FALLBACK] To: ${cleanPhone} | OTP: ${otp}\n======================================================\n`);
       return {
-        success: true,
-        message: 'OTP processed via dev fallback.',
+        success: false,
+        message: `SpeedSMS: ${data?.message || 'Lỗi gửi tin nhắn'}. (Mã OTP dev: ${otp})`,
       };
     } catch (err: any) {
-      this.logger.error(`❌ Failed to connect to SpeedSMS gateway: ${err.message}. Activating dev console fallback.`);
+      this.logger.error(`❌ Failed to connect to SpeedSMS gateway: ${err.message}`);
+
+      if (isProduction) {
+        return {
+          success: false,
+          message: 'Không thể kết nối đến cổng dịch vụ SMS. Vui lòng thử lại sau.',
+        };
+      }
+
       this.logger.log(`\n======================================================\n📱 [SmsService DEV FALLBACK] To: ${cleanPhone} | OTP: ${otp}\n======================================================\n`);
       return {
-        success: true,
-        message: 'OTP processed via dev fallback.',
+        success: false,
+        message: `Lỗi kết nối SpeedSMS. (Mã OTP dev: ${otp})`,
       };
     }
   }

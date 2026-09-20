@@ -9,6 +9,7 @@ import {
 import { JwtService } from '@nestjs/jwt';
 import { ConfigService } from '@nestjs/config';
 import * as bcrypt from 'bcrypt';
+import * as crypto from 'crypto';
 import { OAuth2Client } from 'google-auth-library';
 import { UsersService } from '../users/users.service';
 import { User } from '../users/entities/user.entity';
@@ -67,17 +68,17 @@ export class AuthService {
       throw new ConflictException('Email này đã được sử dụng.');
     }
 
-    // Check uniqueness of phone if provided
+    // Check uniqueness of phone if provided (normalize first)
     if (phone) {
-      const cleanPhone = phone.trim();
+      const cleanPhone = this.smsService.normalizePhoneNumber(phone);
       const existingPhone = await this.usersService.findByPhone(cleanPhone);
       if (existingPhone) {
         throw new ConflictException('Số điện thoại này đã được đăng ký.');
       }
     }
 
-    // Generate 6-digit OTP
-    const otp = Math.floor(100000 + Math.random() * 900000).toString();
+    // Generate 6-digit OTP using CSPRNG
+    const otp = crypto.randomInt(100000, 1000000).toString();
 
     // Save to Redis (5 minutes TTL)
     await this.redisService.setOtp('register', cleanEmail, otp, 300);
@@ -97,6 +98,7 @@ export class AuthService {
    */
   async signUp(input: SignUpInput): Promise<AuthResponse> {
     const cleanEmail = input.email.trim().toLowerCase();
+    const cleanPhone = input.phone ? this.smsService.normalizePhoneNumber(input.phone) : undefined;
 
     if (input.password.length < 8) {
       throw new BadRequestException('Mật khẩu phải có ít nhất 8 ký tự.');
@@ -109,8 +111,7 @@ export class AuthService {
     }
 
     // Check uniqueness of phone if provided
-    if (input.phone) {
-      const cleanPhone = input.phone.trim();
+    if (cleanPhone) {
       const existingPhone = await this.usersService.findByPhone(cleanPhone);
       if (existingPhone) {
         throw new ConflictException('Số điện thoại này đã được đăng ký.');
@@ -134,7 +135,7 @@ export class AuthService {
     const user = await this.usersService.create({
       fullName: input.fullName.trim(),
       email: cleanEmail,
-      phone: input.phone ? input.phone.trim() : undefined,
+      phone: cleanPhone,
       passwordHash,
     });
 
@@ -147,11 +148,18 @@ export class AuthService {
     };
   }
 
+
   /**
    * Sign In with Email OR Phone and Password
    */
   async signIn(input: SignInInput): Promise<AuthResponse> {
-    const identifier = input.identifier.trim();
+    let identifier = input.identifier.trim();
+    // Normalize phone format if identifier looks like a phone number
+    const isPhone = /^(0|\+84|84)[0-9]{8,11}$/.test(identifier.replace(/[\s.-]/g, ''));
+    if (isPhone) {
+      identifier = this.smsService.normalizePhoneNumber(identifier);
+    }
+
     const user = await this.usersService.findByEmailOrPhone(identifier);
 
     if (!user) {
@@ -213,7 +221,7 @@ export class AuthService {
     }
 
     // New Google user: auto-create user and enter app directly
-    const dummyPassword = Math.random().toString(36).slice(-10) + Math.random().toString(36).slice(-10);
+    const dummyPassword = crypto.randomBytes(16).toString('hex');
     const passwordHash = await bcrypt.hash(dummyPassword, 10);
 
     const newUser = await this.usersService.create({
@@ -236,7 +244,7 @@ export class AuthService {
    * Request OTP for Google Onboarding Phone Verification
    */
   async requestGoogleOnboardingOtp(phone: string, email: string): Promise<GenericResponse> {
-    const cleanPhone = phone.trim();
+    const cleanPhone = this.smsService.normalizePhoneNumber(phone);
     const cleanEmail = email.trim().toLowerCase();
 
     const existingPhone = await this.usersService.findByPhone(cleanPhone);
@@ -256,7 +264,7 @@ export class AuthService {
       throw new BadRequestException(`Vui lòng chờ ${cooldown.waitSeconds} giây để gửi lại mã.`);
     }
 
-    const otp = Math.floor(100000 + Math.random() * 900000).toString();
+    const otp = crypto.randomInt(100000, 1000000).toString();
     await this.redisService.setOtp('google_phone', cleanPhone, otp, 300);
 
     // Send to Google user's email
@@ -283,14 +291,14 @@ export class AuthService {
       throw new UnauthorizedException('Phiên đăng nhập Google đã hết hạn. Vui lòng thử lại.');
     }
 
-    const cleanPhone = input.phone.trim();
+    const cleanPhone = this.smsService.normalizePhoneNumber(input.phone);
     const isOtpValid = await this.redisService.verifyOtp('google_phone', cleanPhone, input.otp);
     if (!isOtpValid) {
       throw new UnauthorizedException('Mã xác thực OTP không chính xác hoặc đã hết hạn.');
     }
 
     // Random strong password for OAuth account
-    const dummyPassword = Math.random().toString(36).slice(-10) + Math.random().toString(36).slice(-10);
+    const dummyPassword = crypto.randomBytes(16).toString('hex');
     const passwordHash = await bcrypt.hash(dummyPassword, 10);
 
     const user = await this.usersService.create({
@@ -331,7 +339,7 @@ export class AuthService {
       throw new BadRequestException(`Vui lòng chờ ${cooldown.waitSeconds} giây trước khi gửi lại yêu cầu.`);
     }
 
-    const otp = Math.floor(100000 + Math.random() * 900000).toString();
+    const otp = crypto.randomInt(100000, 1000000).toString();
     await this.redisService.setOtp('forgot_password', cleanEmail, otp, 300);
 
     await this.mailService.sendOtpEmail(cleanEmail, otp, 'FORGOT_PASSWORD');
@@ -444,14 +452,26 @@ export class AuthService {
       throw new BadRequestException(`Vui lòng chờ ${cooldown.waitSeconds} giây trước khi yêu cầu gửi lại mã OTP.`);
     }
 
-    // Generate 6-digit OTP
-    const otp = Math.floor(100000 + Math.random() * 900000).toString();
+    // Generate 6-digit OTP using CSPRNG
+    const otp = crypto.randomInt(100000, 1000000).toString();
 
     // Save to Redis (5 minutes TTL)
     await this.redisService.setOtp('phone_verify', cleanPhone, otp, 300);
 
     // Send SMS via SpeedSMS
-    await this.smsService.sendOtp(cleanPhone, otp);
+    const sendResult = await this.smsService.sendOtp(cleanPhone, otp);
+    if (!sendResult.success) {
+      const isProduction = this.configService.get<string>('NODE_ENV') === 'production';
+      if (isProduction) {
+        await this.redisService.deleteOtp('phone_verify', cleanPhone);
+        throw new BadRequestException(sendResult.message || 'Không thể gửi tin nhắn SMS OTP. Vui lòng thử lại sau.');
+      }
+      return {
+        success: true,
+        message: sendResult.message || `Mã xác thực OTP: ${otp}`,
+        cooldownSeconds: 60,
+      };
+    }
 
     return {
       success: true,
@@ -461,7 +481,7 @@ export class AuthService {
   }
 
   /**
-   * Verify Phone with 6-digit OTP
+   * Verify Phone with 6-digit OTP (protected against brute-force and replay races)
    */
   async verifyPhone(userId: string, phone: string, otp: string): Promise<User> {
     const cleanPhone = this.smsService.normalizePhoneNumber(phone);
@@ -470,10 +490,23 @@ export class AuthService {
       throw new BadRequestException('Mã xác thực OTP phải gồm đúng 6 chữ số.');
     }
 
+    // Atomically verify and delete OTP
     const isValid = await this.redisService.verifyOtp('phone_verify', cleanPhone, otp.trim());
     if (!isValid) {
-      throw new BadRequestException('Mã xác thực OTP không chính xác hoặc đã hết hạn. Vui lòng thử lại.');
+      // Record failed attempt and invalidate challenge if exceeded
+      const attempt = await this.redisService.recordFailedOtpAttempt('phone_verify', cleanPhone, 5, 300);
+      if (!attempt.allowed) {
+        throw new BadRequestException(
+          'Bạn đã nhập sai mã OTP quá 5 lần. Mã xác thực đã bị vô hiệu hóa vì lý do bảo mật. Vui lòng yêu cầu mã mới.',
+        );
+      }
+      throw new BadRequestException(
+        `Mã xác thực OTP không chính xác hoặc đã hết hạn. Bạn còn ${attempt.remaining} lần thử.`,
+      );
     }
+
+    // Reset failed attempts on success
+    await this.redisService.resetFailedOtpAttempts('phone_verify', cleanPhone);
 
     // Ensure phone is not taken by another user in parallel
     const existing = await this.usersService.findByPhone(cleanPhone);
