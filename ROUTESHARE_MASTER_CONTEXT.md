@@ -878,6 +878,18 @@ Ref: system_settings.updated_by > users.id
 - \`recurring_trip_series\` acts as a template for recurring weekly schedules.
 - A scheduled cron job (NestJS \`@Cron\` + BullMQ/Redis) runs nightly to generate concrete \`trips\` for a rolling 7-day window.
 
+### 5.6 Phone Verification & Soft Gate Architecture (SpeedSMS.vn)
+- **SpeedSMS.vn Gateway**: Tích hợp gửi tin nhắn SMS OTP thực tế qua cổng SpeedSMS (`sms_type: 2` - OTP đầu số cố định CSKH).
+- **Redis Security & Rate Limiting**:
+  - Mã OTP 6 chữ số được lưu trên Redis với thời hạn (TTL) 300 giây (5 phút).
+  - Cooldown 60 giây giữa các lần bấm gửi lại mã xác thực (`phone_cooldown:<phone>`).
+  - Giới hạn tối đa 5 lần gửi OTP SMS / ngày / số điện thoại (`phone_otp:<phone>`) để chống spam và bảo vệ ngân sách SMS.
+  - Dev Fallback: Tự động ghi mã OTP ra terminal server console khi chạy local/dev nếu chưa nạp tiền hoặc thiếu token.
+- **Cơ chế Soft Gate (Chặn mềm)**:
+  - Người dùng đăng nhập/đăng ký bằng Email hoặc Google chưa xác thực số điện thoại (`isPhoneVerified = false`) vẫn được vào app lướt xem chuyến đi.
+  - Hiển thị Banner nhắc nhở màu vàng cam trên Home tab kèm nút bấm "Xác thực ngay".
+  - Chặn và điều hướng đến màn hình `app/verify-phone.tsx` khi người dùng bấm "Đặt chuyến" hoặc "Tạo chuyến xe".
+
 ---
 
 ## 6. THREE SEPARATE STATE MACHINES

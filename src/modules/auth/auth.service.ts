@@ -14,6 +14,7 @@ import { UsersService } from '../users/users.service';
 import { User } from '../users/entities/user.entity';
 import { RedisService } from '../../core/redis/redis.service';
 import { MailService } from '../../core/mail/mail.service';
+import { SmsService } from '../../core/sms/sms.service';
 import { SignUpInput } from './dto/sign-up.input';
 import { SignInInput } from './dto/sign-in.input';
 import { AuthResponse, GenericResponse, VerifyOtpResponse } from './dto/auth-response.dto';
@@ -31,6 +32,7 @@ export class AuthService {
     private readonly configService: ConfigService,
     private readonly redisService: RedisService,
     private readonly mailService: MailService,
+    private readonly smsService: SmsService,
   ) {
     this.googleClientId = this.configService.get<string>(
       'GOOGLE_CLIENT_ID',
@@ -405,6 +407,87 @@ export class AuthService {
       success: true,
       message: 'Đặt lại mật khẩu thành công. Bạn có thể đăng nhập ngay bây giờ.',
     };
+  }
+
+  /**
+   * Request OTP for Phone Verification via SpeedSMS
+   */
+  async requestPhoneVerificationOtp(userId: string, phone: string): Promise<GenericResponse> {
+    const cleanPhone = this.smsService.normalizePhoneNumber(phone);
+
+    // Regex check for VN mobile number: 10 digits starting with 03, 05, 07, 08, 09
+    const vnPhoneRegex = /^0(3|5|7|8|9)[0-9]{8}$/;
+    if (!vnPhoneRegex.test(cleanPhone)) {
+      throw new BadRequestException('Số điện thoại không đúng định dạng di động Việt Nam (gồm 10 số, ví dụ 0912345678).');
+    }
+
+    // Check if phone number is already registered to ANOTHER user or already verified for current user
+    const existing = await this.usersService.findByPhone(cleanPhone);
+    if (existing) {
+      if (existing.id !== userId) {
+        throw new ConflictException('Số điện thoại này đã được sử dụng bởi một tài khoản khác.');
+      }
+      if (existing.isPhoneVerified) {
+        throw new BadRequestException('Số điện thoại này đã được xác thực cho tài khoản của bạn.');
+      }
+    }
+
+    // Daily rate limit: max 5 requests per day for this phone number
+    const dailyLimit = await this.redisService.checkDailyRateLimit(`phone_otp:${cleanPhone}`, 5, 86400);
+    if (!dailyLimit.allowed) {
+      throw new BadRequestException('Bạn đã gửi quá số lần mã OTP cho phép (tối đa 5 lần/ngày). Vui lòng thử lại vào ngày mai.');
+    }
+
+    // Cooldown check: 60s
+    const cooldown = await this.redisService.checkCooldown(`phone_cooldown:${cleanPhone}`, 60);
+    if (!cooldown.allowed) {
+      throw new BadRequestException(`Vui lòng chờ ${cooldown.waitSeconds} giây trước khi yêu cầu gửi lại mã OTP.`);
+    }
+
+    // Generate 6-digit OTP
+    const otp = Math.floor(100000 + Math.random() * 900000).toString();
+
+    // Save to Redis (5 minutes TTL)
+    await this.redisService.setOtp('phone_verify', cleanPhone, otp, 300);
+
+    // Send SMS via SpeedSMS
+    await this.smsService.sendOtp(cleanPhone, otp);
+
+    return {
+      success: true,
+      message: `Mã xác thực gồm 6 chữ số đã được gửi qua tin nhắn SMS tới ${cleanPhone}. Mã có hiệu lực trong 5 phút.`,
+      cooldownSeconds: 60,
+    };
+  }
+
+  /**
+   * Verify Phone with 6-digit OTP
+   */
+  async verifyPhone(userId: string, phone: string, otp: string): Promise<User> {
+    const cleanPhone = this.smsService.normalizePhoneNumber(phone);
+
+    if (!otp || otp.trim().length !== 6) {
+      throw new BadRequestException('Mã xác thực OTP phải gồm đúng 6 chữ số.');
+    }
+
+    const isValid = await this.redisService.verifyOtp('phone_verify', cleanPhone, otp.trim());
+    if (!isValid) {
+      throw new BadRequestException('Mã xác thực OTP không chính xác hoặc đã hết hạn. Vui lòng thử lại.');
+    }
+
+    // Ensure phone is not taken by another user in parallel
+    const existing = await this.usersService.findByPhone(cleanPhone);
+    if (existing && existing.id !== userId) {
+      throw new ConflictException('Số điện thoại này đã được liên kết với một tài khoản khác.');
+    }
+
+    // Update user profile with verified phone
+    const updatedUser = await this.usersService.updateProfile(userId, {
+      phone: cleanPhone,
+      isPhoneVerified: true,
+    });
+
+    return updatedUser;
   }
 
   private generateToken(user: User): string {

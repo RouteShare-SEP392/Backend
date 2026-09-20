@@ -7,6 +7,7 @@ import { AuthService } from './auth.service';
 import { UsersService } from '../users/users.service';
 import { RedisService } from '../../core/redis/redis.service';
 import { MailService } from '../../core/mail/mail.service';
+import { SmsService } from '../../core/sms/sms.service';
 import { UserRole } from '../users/enums/user-role.enum';
 import { UserStatus } from '../users/enums/user-status.enum';
 
@@ -17,6 +18,7 @@ describe('AuthService', () => {
   let configService: Partial<ConfigService>;
   let redisService: Partial<RedisService>;
   let mailService: Partial<MailService>;
+  let smsService: Partial<SmsService>;
 
   const mockUser = {
     id: 'uuid-1234',
@@ -68,6 +70,15 @@ describe('AuthService', () => {
       sendOtpEmail: jest.fn().mockResolvedValue(undefined),
     };
 
+    smsService = {
+      normalizePhoneNumber: jest.fn((p: string) => {
+        let clean = p.trim().replace(/[\s.-]/g, '');
+        if (clean.startsWith('+84')) clean = '0' + clean.substring(3);
+        return clean;
+      }),
+      sendOtp: jest.fn().mockResolvedValue({ success: true, tranId: 9999 }),
+    };
+
     const module: TestingModule = await Test.createTestingModule({
       providers: [
         AuthService,
@@ -76,6 +87,7 @@ describe('AuthService', () => {
         { provide: ConfigService, useValue: configService },
         { provide: RedisService, useValue: redisService },
         { provide: MailService, useValue: mailService },
+        { provide: SmsService, useValue: smsService },
       ],
     }).compile();
 
@@ -181,6 +193,70 @@ describe('AuthService', () => {
           password: 'wrongpassword',
         }),
       ).rejects.toThrow(UnauthorizedException);
+    });
+  });
+
+  describe('requestPhoneVerificationOtp', () => {
+    it('should send SMS OTP when phone is valid and within rate limits', async () => {
+      const result = await service.requestPhoneVerificationOtp('uuid-1234', '0912345678');
+
+      expect(result.success).toBe(true);
+      expect(redisService.setOtp).toHaveBeenCalledWith('phone_verify', '0912345678', expect.any(String), 300);
+      expect(smsService.sendOtp).toHaveBeenCalledWith('0912345678', expect.any(String));
+    });
+
+    it('should reject invalid Vietnamese phone number format', async () => {
+      await expect(
+        service.requestPhoneVerificationOtp('uuid-1234', '12345'),
+      ).rejects.toThrow(BadRequestException);
+    });
+
+    it('should reject if phone already belongs to another user', async () => {
+      (usersService.findByPhone as jest.Mock).mockResolvedValue({ id: 'different-uuid' });
+
+      await expect(
+        service.requestPhoneVerificationOtp('uuid-1234', '0912345678'),
+      ).rejects.toThrow();
+    });
+
+    it('should reject if daily rate limit is exceeded (max 5/day)', async () => {
+      (redisService.checkDailyRateLimit as jest.Mock).mockResolvedValue({ allowed: false, remaining: 0 });
+
+      await expect(
+        service.requestPhoneVerificationOtp('uuid-1234', '0912345678'),
+      ).rejects.toThrow(BadRequestException);
+    });
+
+    it('should reject if cooldown has not expired (< 60s)', async () => {
+      (redisService.checkCooldown as jest.Mock).mockResolvedValue({ allowed: false, waitSeconds: 45 });
+
+      await expect(
+        service.requestPhoneVerificationOtp('uuid-1234', '0912345678'),
+      ).rejects.toThrow(BadRequestException);
+    });
+  });
+
+  describe('verifyPhone', () => {
+    it('should verify OTP and update user phone and isPhoneVerified to true', async () => {
+      const updatedUser = { ...mockUser, phone: '0912345678', isPhoneVerified: true };
+      usersService.updateProfile = jest.fn().mockResolvedValue(updatedUser);
+
+      const result = await service.verifyPhone('uuid-1234', '0912345678', '123456');
+
+      expect(result.isPhoneVerified).toBe(true);
+      expect(result.phone).toBe('0912345678');
+      expect(usersService.updateProfile).toHaveBeenCalledWith('uuid-1234', {
+        phone: '0912345678',
+        isPhoneVerified: true,
+      });
+    });
+
+    it('should throw BadRequestException if OTP is invalid or expired', async () => {
+      (redisService.verifyOtp as jest.Mock).mockResolvedValue(false);
+
+      await expect(
+        service.verifyPhone('uuid-1234', '0912345678', 'wrong-otp'),
+      ).rejects.toThrow(BadRequestException);
     });
   });
 });

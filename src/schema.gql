@@ -56,6 +56,9 @@ type Mutation {
   """Yêu cầu gửi OTP số điện thoại cho tài khoản Google đăng nhập lần đầu"""
   requestGoogleOnboardingOtp(email: String!, phone: String!): GenericResponse!
 
+  """Yêu cầu gửi mã OTP SMS xác thực số điện thoại qua SpeedSMS"""
+  requestPhoneVerificationOtp(phone: String!): GenericResponse!
+
   """Yêu cầu gửi mã OTP xác thực email khi đăng ký tài khoản"""
   requestRegisterOtp(email: String!, phone: String): GenericResponse!
 
@@ -70,6 +73,9 @@ type Mutation {
 
   """Xác thực mã OTP trước khi cho phép đặt mật khẩu mới"""
   verifyForgotPasswordOtp(email: String!, otp: String!): VerifyOtpResponse!
+
+  """Xác thực mã OTP SMS và liên kết số điện thoại chính chủ"""
+  verifyPhone(otp: String!, phone: String!): User!
 }
 
 type Query {
