@@ -5,6 +5,7 @@ import { AppGraphQLModule } from './core/graphql/graphql.module';
 import { EventsModule } from './core/events';
 import { RedisModule } from './core/redis/redis.module';
 import { MailModule } from './core/mail/mail.module';
+import { SmsModule } from './core/sms/sms.module';
 import { UsersModule } from './modules/users/users.module';
 import { AuthModule } from './modules/auth/auth.module';
 
@@ -16,6 +17,7 @@ import { AuthModule } from './modules/auth/auth.module';
     EventsModule,
     RedisModule,
     MailModule,
+    SmsModule,
     UsersModule,
     AuthModule,
   ],

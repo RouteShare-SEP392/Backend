@@ -87,6 +87,29 @@ export class AuthResolver {
     return this.authService.resetPassword(input);
   }
 
+  @Mutation(() => GenericResponse, {
+    description: 'Yêu cầu gửi mã OTP SMS xác thực số điện thoại qua SpeedSMS',
+  })
+  @UseGuards(GqlJwtGuard)
+  async requestPhoneVerificationOtp(
+    @CurrentUser() user: User,
+    @Args('phone') phone: string,
+  ): Promise<GenericResponse> {
+    return this.authService.requestPhoneVerificationOtp(user.id, phone);
+  }
+
+  @Mutation(() => User, {
+    description: 'Xác thực mã OTP SMS và liên kết số điện thoại chính chủ',
+  })
+  @UseGuards(GqlJwtGuard)
+  async verifyPhone(
+    @CurrentUser() user: User,
+    @Args('phone') phone: string,
+    @Args('otp') otp: string,
+  ): Promise<User> {
+    return this.authService.verifyPhone(user.id, phone, otp);
+  }
+
   @Query(() => User, {
     description: 'Lấy thông tin tài khoản đang đăng nhập',
   })
