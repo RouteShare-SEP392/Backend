@@ -1,0 +1,53 @@
+name: RouteShare Backend CI
+
+on:
+  push:
+    branches:
+      - main
+      - 'feat/**'
+      - 'fix/**'
+  pull_request:
+    branches:
+      - main
+
+jobs:
+  validate:
+    name: Lint, Build & Unit Tests
+    runs-on: ubuntu-latest
+
+    env:
+      NODE_ENV: test
+      PORT: 3000
+      JWT_SECRET: routeshare-ci-test-jwt-secret-key-2026
+      JWT_EXPIRES_IN: 7d
+      DB_HOST: localhost
+      DB_PORT: 5432
+      DB_USERNAME: postgres
+      DB_PASSWORD: postgres
+      DB_DATABASE: routeshare_test
+      DB_SSL: false
+      DB_SYNCHRONIZE: false
+      REDIS_HOST: localhost
+      REDIS_PORT: 6379
+
+    steps:
+      - name: 📥 Checkout repository
+        uses: actions/checkout@v4
+
+      - name: ⚙️ Setup Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: 'npm'
+
+      - name: 📦 Install dependencies
+        run: npm ci
+
+      - name: 🔍 Type Checking (TypeScript)
+        run: npx tsc --noEmit
+
+      - name: 🏗️ Build Application
+        run: npm run build
+
+      - name: 🧪 Run Unit Tests
+        run: npm test -- --passWithNoTests --maxWorkers=2
