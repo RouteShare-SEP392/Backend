@@ -17,9 +17,11 @@ jobs:
 
     env:
       NODE_ENV: test
+      CI: true
       PORT: 3000
       JWT_SECRET: routeshare-ci-test-jwt-secret-key-2026
       JWT_EXPIRES_IN: 7d
+      RUN_LIVE_DB_TESTS: false
       DB_HOST: localhost
       DB_PORT: 5432
       DB_USERNAME: postgres
