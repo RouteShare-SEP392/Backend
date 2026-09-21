@@ -1,0 +1,170 @@
+import { Test, TestingModule } from '@nestjs/testing';
+import { getRepositoryToken } from '@nestjs/typeorm';
+import { ConfigService } from '@nestjs/config';
+import { EventEmitter2 } from '@nestjs/event-emitter';
+import { NotFoundException, BadRequestException } from '@nestjs/common';
+import { DriversService } from './drivers.service';
+import { DriverProfile } from './entities/driver-profile.entity';
+import { DriverVerification } from './entities/driver-verification.entity';
+import { VerificationStatus } from '../../common/enums/verification-status.enum';
+import { DriverVerificationType } from './enums/driver-verification-type.enum';
+import { LicenseClass } from './enums/license-class.enum';
+
+describe('DriversService', () => {
+  let service: DriversService;
+  let driverProfileRepo: any;
+  let driverVerificationRepo: any;
+  let configService: any;
+  let eventEmitter: any;
+
+  const mockProfile: Partial<DriverProfile> = {
+    id: 'uuid-driver-1',
+    userId: 'uuid-user-1',
+    bio: 'Kinh nghiệm 5 năm',
+    experienceYears: 5,
+    verificationStatus: VerificationStatus.NOT_SUBMITTED,
+  };
+
+  const mockVerification: Partial<DriverVerification> = {
+    id: 'uuid-verif-1',
+    driverProfileId: 'uuid-driver-1',
+    type: DriverVerificationType.DRIVER_LICENSE,
+    licenseClass: LicenseClass.B2,
+    documentNumber: '123456789012',
+    frontPhotoUrl: 'https://s3.aws.com/front.jpg',
+    status: VerificationStatus.PENDING,
+    driverProfile: mockProfile as DriverProfile,
+  };
+
+  beforeEach(async () => {
+    driverProfileRepo = {
+      findOne: jest.fn().mockResolvedValue(null),
+      create: jest.fn((dto) => ({ ...dto, id: 'uuid-driver-1' })),
+      save: jest.fn((entity) => Promise.resolve(entity)),
+      update: jest.fn().mockResolvedValue({ affected: 1 }),
+    };
+
+    driverVerificationRepo = {
+      findOne: jest.fn().mockResolvedValue(null),
+      find: jest.fn().mockResolvedValue([]),
+      create: jest.fn((dto) => ({ ...dto, id: 'uuid-verif-1' })),
+      save: jest.fn((entity) => Promise.resolve(entity)),
+    };
+
+    configService = {
+      get: jest.fn((key: string, defaultValue?: any) => defaultValue || 'development'),
+    };
+
+    eventEmitter = {
+      emit: jest.fn(),
+    };
+
+    const module: TestingModule = await Test.createTestingModule({
+      providers: [
+        DriversService,
+        { provide: getRepositoryToken(DriverProfile), useValue: driverProfileRepo },
+        { provide: getRepositoryToken(DriverVerification), useValue: driverVerificationRepo },
+        { provide: ConfigService, useValue: configService },
+        { provide: EventEmitter2, useValue: eventEmitter },
+      ],
+    }).compile();
+
+    service = module.get<DriversService>(DriversService);
+  });
+
+  it('should be defined', () => {
+    expect(service).toBeDefined();
+  });
+
+  describe('getOrCreateProfile', () => {
+    it('should create new profile if none exists', async () => {
+      const result = await service.getOrCreateProfile('uuid-user-1', {
+        bio: 'Tài xế mới',
+        experienceYears: 2,
+      });
+
+      expect(result.id).toBe('uuid-driver-1');
+      expect(driverProfileRepo.save).toHaveBeenCalled();
+    });
+
+    it('should update existing profile', async () => {
+      driverProfileRepo.findOne.mockResolvedValue({ ...mockProfile });
+
+      const result = await service.getOrCreateProfile('uuid-user-1', {
+        bio: 'Cập nhật bio',
+        experienceYears: 6,
+      });
+
+      expect(result.bio).toBe('Cập nhật bio');
+      expect(result.experienceYears).toBe(6);
+    });
+  });
+
+  describe('submitVerification', () => {
+    it('should throw BadRequestException if DRIVER_LICENSE is submitted without licenseClass', async () => {
+      await expect(
+        service.submitVerification('uuid-user-1', {
+          type: DriverVerificationType.DRIVER_LICENSE,
+          documentNumber: '123456789012',
+          frontPhotoUrl: 'https://s3.aws.com/front.jpg',
+        } as any),
+      ).rejects.toThrow(BadRequestException);
+    });
+
+    it('should successfully submit verification in PENDING status', async () => {
+      driverProfileRepo.findOne.mockResolvedValue({ ...mockProfile });
+
+      const result = await service.submitVerification('uuid-user-1', {
+        type: DriverVerificationType.DRIVER_LICENSE,
+        licenseClass: LicenseClass.B2,
+        documentNumber: '123456789012',
+        frontPhotoUrl: 'https://s3.aws.com/front.jpg',
+      });
+
+      expect(result.status).toBe(VerificationStatus.PENDING);
+      expect(driverVerificationRepo.save).toHaveBeenCalled();
+    });
+  });
+
+  describe('adminReviewVerification', () => {
+    it('should throw NotFoundException if verification not found', async () => {
+      await expect(
+        service.adminReviewVerification('admin-uuid', {
+          verificationId: 'non-existent',
+          status: VerificationStatus.APPROVED,
+        }),
+      ).rejects.toThrow(NotFoundException);
+    });
+
+    it('should throw BadRequestException if REJECTED without reason', async () => {
+      driverVerificationRepo.findOne.mockResolvedValue({ ...mockVerification });
+
+      await expect(
+        service.adminReviewVerification('admin-uuid', {
+          verificationId: 'uuid-verif-1',
+          status: VerificationStatus.REJECTED,
+        }),
+      ).rejects.toThrow(BadRequestException);
+    });
+
+    it('should approve verification and promote driver profile when both CCCD and GPLX are approved', async () => {
+      driverVerificationRepo.findOne.mockResolvedValue({ ...mockVerification });
+      driverVerificationRepo.find.mockResolvedValue([
+        { type: DriverVerificationType.IDENTITY_CARD, status: VerificationStatus.APPROVED },
+        { type: DriverVerificationType.DRIVER_LICENSE, status: VerificationStatus.APPROVED },
+      ]);
+
+      const result = await service.adminReviewVerification('admin-uuid', {
+        verificationId: 'uuid-verif-1',
+        status: VerificationStatus.APPROVED,
+      });
+
+      expect(result.status).toBe(VerificationStatus.APPROVED);
+      expect(driverProfileRepo.update).toHaveBeenCalledWith(
+        'uuid-driver-1',
+        expect.objectContaining({ verificationStatus: VerificationStatus.APPROVED }),
+      );
+      expect(eventEmitter.emit).toHaveBeenCalledWith('driver.verification.approved', expect.any(Object));
+    });
+  });
+});
