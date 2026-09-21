@@ -11,7 +11,7 @@ import { ObjectType, Field, ID, Float, Int } from '@nestjs/graphql';
 import { UserRole } from '../enums/user-role.enum';
 import { UserStatus } from '../enums/user-status.enum';
 import { Gender } from '../enums/gender.enum';
-import { DriverProfile } from './driver-profile.entity';
+import { DriverProfile } from '../../drivers/entities/driver-profile.entity';
 
 @ObjectType()
 @Entity('users')

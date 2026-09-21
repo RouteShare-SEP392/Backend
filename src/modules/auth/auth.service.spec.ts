@@ -64,6 +64,9 @@ describe('AuthService', () => {
       checkCooldown: jest.fn().mockResolvedValue({ allowed: true, waitSeconds: 0 }),
       setOtp: jest.fn().mockResolvedValue(undefined),
       verifyOtp: jest.fn().mockResolvedValue(true),
+      recordFailedOtpAttempt: jest.fn().mockResolvedValue({ allowed: true, remaining: 4 }),
+      resetFailedOtpAttempts: jest.fn().mockResolvedValue(undefined),
+      deleteOtp: jest.fn().mockResolvedValue(undefined),
     };
 
     mailService = {
@@ -234,6 +237,19 @@ describe('AuthService', () => {
         service.requestPhoneVerificationOtp('uuid-1234', '0912345678'),
       ).rejects.toThrow(BadRequestException);
     });
+
+    it('should throw BadRequestException in production if SMS delivery fails', async () => {
+      (configService.get as jest.Mock).mockImplementation((key: string) => {
+        if (key === 'NODE_ENV') return 'production';
+        return 'mock-value';
+      });
+      (smsService.sendOtp as jest.Mock).mockResolvedValue({ success: false, message: 'SpeedSMS error' });
+
+      await expect(
+        service.requestPhoneVerificationOtp('uuid-1234', '0912345678'),
+      ).rejects.toThrow(BadRequestException);
+      expect(redisService.deleteOtp).toHaveBeenCalledWith('phone_verify', '0912345678');
+    });
   });
 
   describe('verifyPhone', () => {
@@ -251,12 +267,22 @@ describe('AuthService', () => {
       });
     });
 
-    it('should throw BadRequestException if OTP is invalid or expired', async () => {
+    it('should throw BadRequestException with remaining attempts when OTP is invalid', async () => {
       (redisService.verifyOtp as jest.Mock).mockResolvedValue(false);
+      (redisService.recordFailedOtpAttempt as jest.Mock).mockResolvedValue({ allowed: true, remaining: 4 });
 
       await expect(
-        service.verifyPhone('uuid-1234', '0912345678', 'wrong-otp'),
-      ).rejects.toThrow(BadRequestException);
+        service.verifyPhone('uuid-1234', '0912345678', '999999'),
+      ).rejects.toThrow('Bạn còn 4 lần thử');
+    });
+
+    it('should invalidate challenge and lock out when failed attempts reach 5', async () => {
+      (redisService.verifyOtp as jest.Mock).mockResolvedValue(false);
+      (redisService.recordFailedOtpAttempt as jest.Mock).mockResolvedValue({ allowed: false, remaining: 0 });
+
+      await expect(
+        service.verifyPhone('uuid-1234', '0912345678', '999999'),
+      ).rejects.toThrow('Bạn đã nhập sai mã OTP quá 5 lần');
     });
   });
 });

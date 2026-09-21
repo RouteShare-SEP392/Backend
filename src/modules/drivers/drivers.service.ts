@@ -1,0 +1,177 @@
+import { Injectable, NotFoundException, BadRequestException, Logger } from '@nestjs/common';
+import { InjectRepository } from '@nestjs/typeorm';
+import { Repository } from 'typeorm';
+import { ConfigService } from '@nestjs/config';
+import { EventEmitter2 } from '@nestjs/event-emitter';
+import { DriverProfile } from './entities/driver-profile.entity';
+import { DriverVerification } from './entities/driver-verification.entity';
+import { VerificationStatus } from '../../common/enums/verification-status.enum';
+import { DriverVerificationType } from './enums/driver-verification-type.enum';
+import { RegisterDriverProfileInput } from './dto/register-driver-profile.input';
+import { SubmitDriverVerificationInput } from './dto/submit-driver-verification.input';
+import { AdminReviewDriverVerificationInput } from './dto/admin-review-driver-verification.input';
+import { DriverVerificationApprovedEvent } from './events/driver-verification-approved.event';
+import { DriverVerificationRejectedEvent } from './events/driver-verification-rejected.event';
+
+@Injectable()
+export class DriversService {
+  private readonly logger = new Logger(DriversService.name);
+
+  constructor(
+    @InjectRepository(DriverProfile)
+    private readonly driverProfileRepo: Repository<DriverProfile>,
+    @InjectRepository(DriverVerification)
+    private readonly driverVerificationRepo: Repository<DriverVerification>,
+    private readonly configService: ConfigService,
+    private readonly eventEmitter: EventEmitter2,
+  ) {}
+
+  async getProfileByUserId(userId: string): Promise<DriverProfile | null> {
+    return this.driverProfileRepo.findOne({
+      where: { userId },
+      relations: ['verifications', 'vehicles'],
+    });
+  }
+
+  async getOrCreateProfile(userId: string, input?: RegisterDriverProfileInput): Promise<DriverProfile> {
+    let profile = await this.driverProfileRepo.findOne({
+      where: { userId },
+      relations: ['verifications', 'vehicles'],
+    });
+
+    if (!profile) {
+      profile = this.driverProfileRepo.create({
+        userId,
+        bio: input?.bio,
+        experienceYears: input?.experienceYears ?? 0,
+        verificationStatus: VerificationStatus.NOT_SUBMITTED,
+      });
+      profile = await this.driverProfileRepo.save(profile);
+    } else if (input) {
+      if (input.bio !== undefined) profile.bio = input.bio;
+      if (input.experienceYears !== undefined) profile.experienceYears = input.experienceYears;
+      profile = await this.driverProfileRepo.save(profile);
+    }
+
+    return profile;
+  }
+
+  async submitVerification(userId: string, input: SubmitDriverVerificationInput): Promise<DriverVerification> {
+    if (input.type === DriverVerificationType.DRIVER_LICENSE && !input.licenseClass) {
+      throw new BadRequestException('Bắt buộc chọn Hạng giấy phép lái xe khi nộp GPLX.');
+    }
+
+    const profile = await this.getOrCreateProfile(userId);
+
+    const isAutoApprove =
+      this.configService.get<string>('AUTO_APPROVE_KYC') === 'true' &&
+      this.configService.get<string>('NODE_ENV') !== 'production';
+
+    let verification = this.driverVerificationRepo.create({
+      driverProfileId: profile.id,
+      type: input.type,
+      licenseClass: input.licenseClass,
+      documentNumber: input.documentNumber.trim(),
+      frontPhotoUrl: input.frontPhotoUrl.trim(),
+      backPhotoUrl: input.backPhotoUrl ? input.backPhotoUrl.trim() : undefined,
+      status: isAutoApprove ? VerificationStatus.APPROVED : VerificationStatus.PENDING,
+      reviewedAt: isAutoApprove ? new Date() : undefined,
+    });
+
+    verification = await this.driverVerificationRepo.save(verification);
+
+    if (isAutoApprove) {
+      this.logger.log(`⚡ [AUTO_APPROVE_KYC] Auto-approved driver verification ${verification.id} for user ${userId}`);
+      await this.checkAndPromoteDriverProfile(profile.id);
+      this.eventEmitter.emit(
+        'driver.verification.approved',
+        new DriverVerificationApprovedEvent(profile.id, userId, verification.type, verification.licenseClass),
+      );
+    } else {
+      if (profile.verificationStatus === VerificationStatus.NOT_SUBMITTED) {
+        profile.verificationStatus = VerificationStatus.PENDING;
+        await this.driverProfileRepo.save(profile);
+      }
+    }
+
+    return verification;
+  }
+
+  async adminReviewVerification(
+    adminId: string,
+    input: AdminReviewDriverVerificationInput,
+  ): Promise<DriverVerification> {
+    const verification = await this.driverVerificationRepo.findOne({
+      where: { id: input.verificationId },
+      relations: ['driverProfile'],
+    });
+
+    if (!verification) {
+      throw new NotFoundException('Không tìm thấy tài liệu xác thực tài xế yêu cầu.');
+    }
+
+    if (input.status === VerificationStatus.REJECTED && !input.rejectionReason) {
+      throw new BadRequestException('Vui lòng cung cấp lý do từ chối tài liệu.');
+    }
+
+    verification.status = input.status;
+    verification.rejectReason = input.status === VerificationStatus.REJECTED ? input.rejectionReason : null;
+    verification.reviewedById = adminId;
+    verification.reviewedAt = new Date();
+
+    const saved = await this.driverVerificationRepo.save(verification);
+
+    if (input.status === VerificationStatus.APPROVED) {
+      await this.checkAndPromoteDriverProfile(verification.driverProfileId);
+      this.eventEmitter.emit(
+        'driver.verification.approved',
+        new DriverVerificationApprovedEvent(
+          verification.driverProfileId,
+          verification.driverProfile.userId,
+          verification.type,
+          verification.licenseClass,
+        ),
+      );
+    } else if (input.status === VerificationStatus.REJECTED) {
+      this.eventEmitter.emit(
+        'driver.verification.rejected',
+        new DriverVerificationRejectedEvent(
+          verification.driverProfileId,
+          verification.driverProfile.userId,
+          verification.type,
+          input.rejectionReason!,
+        ),
+      );
+    }
+
+    return saved;
+  }
+
+  async checkAndPromoteDriverProfile(driverProfileId: string): Promise<boolean> {
+    const verifications = await this.driverVerificationRepo.find({
+      where: { driverProfileId, status: VerificationStatus.APPROVED },
+    });
+
+    const hasIdCard = verifications.some((v) => v.type === DriverVerificationType.IDENTITY_CARD);
+    const hasLicense = verifications.some((v) => v.type === DriverVerificationType.DRIVER_LICENSE);
+
+    if (hasIdCard && hasLicense) {
+      await this.driverProfileRepo.update(driverProfileId, {
+        verificationStatus: VerificationStatus.APPROVED,
+        verifiedAt: new Date(),
+        rejectionReason: null,
+      });
+      return true;
+    }
+
+    return false;
+  }
+
+  async getPendingVerifications(): Promise<DriverVerification[]> {
+    return this.driverVerificationRepo.find({
+      where: { status: VerificationStatus.PENDING },
+      relations: ['driverProfile', 'driverProfile.user'],
+      order: { createdAt: 'ASC' },
+    });
+  }
+}

@@ -124,6 +124,18 @@ enum driver_verification_type {
   DRIVER_LICENSE
 }
 
+enum license_class {
+  A1
+  A2
+  A
+  B1
+  B2
+  B
+  C
+  D
+  E
+}
+
 enum vehicle_verification_type {
   VEHICLE_REGISTRATION
 }
@@ -284,6 +296,7 @@ Table driver_verifications {
   id uuid [pk]
   driver_profile_id uuid [not null]
   type driver_verification_type [not null]
+  license_class license_class // required if type == DRIVER_LICENSE (A1, A2, A, B1, B2, B, C, D, E)
   document_number varchar [not null]
   front_photo_url varchar [not null]
   back_photo_url varchar

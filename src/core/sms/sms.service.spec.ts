@@ -4,11 +4,15 @@ import { SmsService } from './sms.service';
 
 describe('SmsService', () => {
   let service: SmsService;
-  let configService: Partial<ConfigService>;
+  let configService: { get: jest.Mock };
 
-  beforeEach(async () => {
+  const createModule = async (token = 'mock_speedsms_token', nodeEnv = 'test') => {
     configService = {
-      get: jest.fn().mockReturnValue('mock_speedsms_token'),
+      get: jest.fn((key: string, defaultValue?: any) => {
+        if (key === 'SPEEDSMS_ACCESS_TOKEN') return token;
+        if (key === 'NODE_ENV') return nodeEnv;
+        return defaultValue;
+      }),
     };
 
     const module: TestingModule = await Test.createTestingModule({
@@ -18,7 +22,15 @@ describe('SmsService', () => {
       ],
     }).compile();
 
-    service = module.get<SmsService>(SmsService);
+    return module.get<SmsService>(SmsService);
+  };
+
+  beforeEach(async () => {
+    service = await createModule();
+  });
+
+  afterEach(() => {
+    jest.restoreAllMocks();
   });
 
   it('should be defined', () => {
@@ -40,8 +52,7 @@ describe('SmsService', () => {
   });
 
   describe('sendOtp', () => {
-    it('should handle successful speedSMS response or dev fallback', async () => {
-      // Mock global fetch
+    it('should return success when SpeedSMS responds with status success', async () => {
       global.fetch = jest.fn().mockResolvedValue({
         json: jest.fn().mockResolvedValue({
           status: 'success',
@@ -51,6 +62,37 @@ describe('SmsService', () => {
 
       const result = await service.sendOtp('0912345678', '123456');
       expect(result.success).toBe(true);
+      expect(result.tranId).toBe(9999);
+    });
+
+    it('should return success: false when SpeedSMS returns error status', async () => {
+      global.fetch = jest.fn().mockResolvedValue({
+        json: jest.fn().mockResolvedValue({
+          status: 'error',
+          message: 'sender not found',
+        }),
+      } as any);
+
+      const result = await service.sendOtp('0912345678', '123456');
+      expect(result.success).toBe(false);
+      expect(result.message).toContain('sender not found');
+    });
+
+    it('should return success: false in production when token is missing', async () => {
+      const prodService = await createModule('', 'production');
+      const result = await prodService.sendOtp('0912345678', '123456');
+
+      expect(result.success).toBe(false);
+      expect(result.message).toContain('Dịch vụ gửi SMS chưa được cấu hình');
+    });
+
+    it('should return success: false in production when network fails', async () => {
+      const prodService = await createModule('mock_token', 'production');
+      global.fetch = jest.fn().mockRejectedValue(new Error('Connection timed out'));
+
+      const result = await prodService.sendOtp('0912345678', '123456');
+      expect(result.success).toBe(false);
+      expect(result.message).toContain('Không thể kết nối đến cổng dịch vụ SMS');
     });
   });
 });
