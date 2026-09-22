@@ -11,7 +11,7 @@ export class StorageResolver {
   constructor(private readonly storageService: StorageService) {}
 
   @Query(() => PresignedUrlResponse, {
-    description: 'Lấy pre-signed URL để upload trực tiếp ảnh giấy tờ (CCCD, GPLX, Đăng ký xe) lên S3',
+    description: 'Lấy pre-signed SAS URL để upload trực tiếp ảnh giấy tờ (CCCD, GPLX, Đăng ký xe) lên Azure Blob Storage',
   })
   @UseGuards(GqlJwtGuard)
   async getPresignedUploadUrl(

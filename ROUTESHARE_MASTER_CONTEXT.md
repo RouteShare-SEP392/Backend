@@ -23,7 +23,8 @@
 - **NO Microservices**: Do NOT split the backend into independent microservices.
 - **Framework**: NestJS (TypeScript).
 - **API Style**: GraphQL Code-First (Resolvers only translate requests, business logic lives in Services/Domain Engines).
-- **Database**: TypeORM with AWS RDS PostgreSQL + PostGIS (Geometry & Spatial indexing).
+- **Database**: TypeORM with Azure Database for PostgreSQL Flexible Server + PostGIS (Geometry & Spatial indexing).
+- **File & Media Storage**: Azure Blob Storage with SAS URL upload for KYC documents, vehicle photos, and user avatars.
 - **Caching & Queues**: Redis for Phone OTP storage (5-minute TTL), BullMQ / Cron job queue for recurring trips, and search caching.
 - **Event Bus Subsystem (\`src/core/events/\`)**:
   - Interface: \`IEventBus\` (publish, publishAll).
