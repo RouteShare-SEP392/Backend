@@ -2,6 +2,18 @@
 # THIS FILE WAS AUTOMATICALLY GENERATED (DO NOT MODIFY)
 # ------------------------------------------------------
 
+input AdminReviewDriverVerificationInput {
+  rejectionReason: String
+  status: VerificationStatus!
+  verificationId: ID!
+}
+
+input AdminReviewVehicleVerificationInput {
+  rejectionReason: String
+  status: VerificationStatus!
+  verificationId: ID!
+}
+
 type AuthResponse {
   accessToken: String
   requiresOnboarding: Boolean
@@ -18,16 +30,57 @@ input CompleteGoogleOnboardingInput {
   tempToken: String!
 }
 
+input CreateVehicleInput {
+  color: String!
+  comfortFeatures: [String!]! = []
+  make: String!
+  model: String!
+  photoUrl: String
+  plateNumber: String!
+  seatCapacity: Int! = 3
+  vehicleType: VehicleType! = CAR_4_SEATS
+  year: Int
+}
+
 """
 A date-time string at UTC, such as 2019-12-03T09:54:33Z, compliant with the date-time format.
 """
 scalar DateTime
 
 type DriverProfile {
+  bio: String
   createdAt: DateTime!
+  experienceYears: Int!
   id: ID!
+  rejectionReason: String
   updatedAt: DateTime!
   user: User!
+  vehicles: [Vehicle!]
+  verificationStatus: VerificationStatus!
+  verifications: [DriverVerification!]
+  verifiedAt: DateTime
+}
+
+type DriverVerification {
+  backPhotoUrl: String
+  createdAt: DateTime!
+  documentNumber: String!
+  driverProfile: DriverProfile!
+  frontPhotoUrl: String!
+  id: ID!
+  licenseClass: LicenseClass
+  rejectReason: String
+  reviewedAt: DateTime
+  reviewedBy: User
+  status: VerificationStatus!
+  type: DriverVerificationType!
+  updatedAt: DateTime!
+}
+
+"""Loại tài liệu xác thực tài xế (CCCD hoặc Giấy phép lái xe)"""
+enum DriverVerificationType {
+  DRIVER_LICENSE
+  IDENTITY_CARD
 }
 
 """User gender: MALE, FEMALE, OTHER"""
@@ -43,12 +96,39 @@ type GenericResponse {
   success: Boolean!
 }
 
+"""Hạng giấy phép lái xe theo quy định giao thông Việt Nam"""
+enum LicenseClass {
+  A
+  A1
+  A2
+  B
+  B1
+  B2
+  C
+  D
+  E
+}
+
 type Mutation {
+  """Dành cho Admin: Phê duyệt hoặc từ chối giấy tờ xác thực tài xế"""
+  adminReviewDriverVerification(input: AdminReviewDriverVerificationInput!): DriverVerification!
+
+  """
+  Dành cho Admin: Phê duyệt hoặc từ chối giấy tờ phương tiện (có kiểm tra đối soát GPLX)
+  """
+  adminReviewVehicleVerification(input: AdminReviewVehicleVerificationInput!): VehicleVerification!
+
   """Hoàn tất liên kết số điện thoại cho tài khoản Google"""
   completeGoogleOnboarding(input: CompleteGoogleOnboardingInput!): AuthResponse!
 
+  """Đăng ký phương tiện di chuyển mới"""
+  createVehicle(input: CreateVehicleInput!): Vehicle!
+
   """Đăng nhập với Google ID Token"""
   loginWithGoogle(idToken: String!): AuthResponse!
+
+  """Đăng ký hoặc cập nhật hồ sơ tài xế ban đầu"""
+  registerDriverProfile(input: RegisterDriverProfileInput!): DriverProfile!
 
   """Yêu cầu gửi mã OTP để đặt lại mật khẩu"""
   requestForgotPasswordOtp(email: String!): GenericResponse!
@@ -71,6 +151,15 @@ type Mutation {
   """Hoàn tất đăng ký tài khoản với mã xác thực OTP"""
   signUp(input: SignUpInput!): AuthResponse!
 
+  """Nộp giấy tờ xác thực tài xế (CCCD hoặc Bằng lái xe)"""
+  submitDriverVerification(input: SubmitDriverVerificationInput!): DriverVerification!
+
+  """Nộp giấy đăng ký xe (Cà-vẹt) để xác thực phương tiện"""
+  submitVehicleVerification(input: SubmitVehicleVerificationInput!): VehicleVerification!
+
+  """Bật/tắt trạng thái hoạt động của phương tiện"""
+  toggleVehicleActive(vehicleId: ID!): Vehicle!
+
   """Xác thực mã OTP trước khi cho phép đặt mật khẩu mới"""
   verifyForgotPasswordOtp(email: String!, otp: String!): VerifyOtpResponse!
 
@@ -78,9 +167,51 @@ type Mutation {
   verifyPhone(otp: String!, phone: String!): User!
 }
 
+input PresignedUrlInput {
+  fileName: String!
+  mimeType: String!
+  purpose: String!
+}
+
+type PresignedUrlResponse {
+  """Thời gian hiệu lực của upload URL (giây)"""
+  expiresInSeconds: Int!
+
+  """URL truy cập công khai của file sau khi upload thành công"""
+  fileUrl: String!
+
+  """Đường dẫn định danh file trên storage bucket"""
+  key: String!
+
+  """URL có chữ ký để client trực tiếp upload file (phương thức PUT)"""
+  uploadUrl: String!
+}
+
 type Query {
+  """Dành cho Admin: Lấy danh sách giấy tờ tài xế đang chờ duyệt"""
+  adminPendingDriverVerifications: [DriverVerification!]!
+
+  """Dành cho Admin: Lấy danh sách giấy tờ xe đang chờ duyệt"""
+  adminPendingVehicleVerifications: [VehicleVerification!]!
+
+  """
+  Lấy pre-signed SAS URL để upload trực tiếp ảnh giấy tờ (CCCD, GPLX, Đăng ký xe) lên Azure Blob Storage
+  """
+  getPresignedUploadUrl(input: PresignedUrlInput!): PresignedUrlResponse!
+
   """Lấy thông tin tài khoản đang đăng nhập"""
   me: User!
+
+  """Lấy thông tin hồ sơ tài xế của người dùng hiện tại"""
+  myDriverProfile: DriverProfile
+
+  """Lấy danh sách các phương tiện đã đăng ký của người dùng hiện tại"""
+  myVehicles: [Vehicle!]!
+}
+
+input RegisterDriverProfileInput {
+  bio: String
+  experienceYears: Int! = 0
 }
 
 input ResetPasswordInput {
@@ -104,6 +235,22 @@ input SignUpInput {
   phone: String
 }
 
+input SubmitDriverVerificationInput {
+  backPhotoUrl: String
+  documentNumber: String!
+  frontPhotoUrl: String!
+  licenseClass: LicenseClass
+  type: DriverVerificationType!
+}
+
+input SubmitVehicleVerificationInput {
+  backPhotoUrl: String
+  documentNumber: String!
+  documentType: VehicleVerificationType! = VEHICLE_REGISTRATION
+  frontPhotoUrl: String!
+  vehicleId: ID!
+}
+
 type User {
   avatarUrl: String
   bio: String
@@ -114,6 +261,9 @@ type User {
   fullName: String!
   gender: Gender
   id: ID!
+
+  """Tài xế đã hoàn tất KYC và sẵn sàng hoạt động"""
+  isDriverApproved: Boolean!
   isIdentityVerified: Boolean!
   isPhoneVerified: Boolean!
   phone: String
@@ -137,6 +287,62 @@ enum UserStatus {
   ACTIVE
   DEACTIVATED
   SUSPENDED
+}
+
+type Vehicle {
+  color: String!
+  comfortFeatures: [String!]
+  createdAt: DateTime!
+  driverProfile: DriverProfile!
+  id: ID!
+  isActive: Boolean!
+  make: String!
+  model: String!
+  photoUrl: String
+  plateNumber: String!
+  rejectReason: String
+  seatCapacity: Int!
+  updatedAt: DateTime!
+  vehicleType: VehicleType!
+  verificationStatus: VerificationStatus!
+  verifications: [VehicleVerification!]
+  verifiedAt: DateTime
+  year: Int
+}
+
+"""Loại phương tiện di chuyển"""
+enum VehicleType {
+  CAR_4_SEATS
+  CAR_7_SEATS
+  MOTORBIKE
+}
+
+type VehicleVerification {
+  backPhotoUrl: String
+  createdAt: DateTime!
+  documentNumber: String!
+  documentType: VehicleVerificationType!
+  frontPhotoUrl: String!
+  id: ID!
+  rejectReason: String
+  reviewedAt: DateTime
+  reviewedBy: User
+  status: VerificationStatus!
+  updatedAt: DateTime!
+  vehicle: Vehicle!
+}
+
+"""Loại giấy tờ kiểm định phương tiện (Đăng ký xe / Cà-vẹt)"""
+enum VehicleVerificationType {
+  VEHICLE_REGISTRATION
+}
+
+"""Trạng thái xác thực hồ sơ hoặc phương tiện"""
+enum VerificationStatus {
+  APPROVED
+  NOT_SUBMITTED
+  PENDING
+  REJECTED
 }
 
 type VerifyOtpResponse {

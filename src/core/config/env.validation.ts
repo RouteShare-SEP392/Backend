@@ -6,7 +6,7 @@ export const environmentValidationSchema = Joi.object({
     .default('development'),
   PORT: Joi.number().default(3000),
 
-  // PostgreSQL RDS
+  // Azure PostgreSQL Flexible Server
   DB_HOST: Joi.string().required(),
   DB_PORT: Joi.number().default(5432),
   DB_USERNAME: Joi.string().required(),

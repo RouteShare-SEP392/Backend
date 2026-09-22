@@ -10,8 +10,8 @@ describe('StorageService', () => {
   beforeEach(async () => {
     configService = {
       get: jest.fn((key: string, defaultValue?: any) => {
-        if (key === 'AWS_S3_BUCKET') return '';
-        if (key === 'AWS_REGION') return 'ap-southeast-1';
+        if (key === 'AZURE_STORAGE_CONNECTION_STRING') return '';
+        if (key === 'AZURE_STORAGE_CONTAINER_NAME') return 'routeshare-media';
         return defaultValue;
       }),
     };
@@ -40,7 +40,7 @@ describe('StorageService', () => {
     ).rejects.toThrow(BadRequestException);
   });
 
-  it('should return mock presigned URL when AWS credentials are not configured', async () => {
+  it('should return mock presigned URL when Azure credentials are not configured', async () => {
     const result = await service.getPresignedUploadUrl('uuid-user-1', {
       purpose: 'IDENTITY_CARD',
       fileName: 'front.jpg',

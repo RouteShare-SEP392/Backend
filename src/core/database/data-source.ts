@@ -13,5 +13,6 @@ export const AppDataSource = new DataSource({
   entities: ['src/**/*.entity.ts'],
   migrations: ['src/core/database/migrations/*.ts'],
   ssl: process.env.DB_SSL === 'true' ? { rejectUnauthorized: false } : false,
+  uuidExtension: 'pgcrypto',
   synchronize: false,
 });
