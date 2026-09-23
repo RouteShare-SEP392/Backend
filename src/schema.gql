@@ -42,6 +42,17 @@ input CreateVehicleInput {
   year: Int
 }
 
+type ComputedRoute {
+  """Tổng quãng đường (mét)"""
+  distanceMeters: Int!
+
+  """Thời gian dự kiến (giây)"""
+  durationSeconds: Int!
+
+  """Polyline tuyến đường"""
+  polyline: [RoutePoint!]!
+}
+
 """
 A date-time string at UTC, such as 2019-12-03T09:54:33Z, compliant with the date-time format.
 """
@@ -107,6 +118,11 @@ enum LicenseClass {
   C
   D
   E
+}
+
+input LatLngInput {
+  latitude: Float!
+  longitude: Float!
 }
 
 type Mutation {
@@ -187,12 +203,25 @@ type PresignedUrlResponse {
   uploadUrl: String!
 }
 
+type PlaceResult {
+  city: String
+  district: String
+  label: String!
+  latitude: Float!
+  longitude: Float!
+  placeId: String!
+  shortLabel: String
+}
+
 type Query {
   """Dành cho Admin: Lấy danh sách giấy tờ tài xế đang chờ duyệt"""
   adminPendingDriverVerifications: [DriverVerification!]!
 
   """Dành cho Admin: Lấy danh sách giấy tờ xe đang chờ duyệt"""
   adminPendingVehicleVerifications: [VehicleVerification!]!
+
+  """Tính tuyến đường lái xe (Mapbox / OSRM)"""
+  computeRoute(destination: LatLngInput!, origin: LatLngInput!): ComputedRoute!
 
   """
   Lấy pre-signed SAS URL để upload trực tiếp ảnh giấy tờ (CCCD, GPLX, Đăng ký xe) lên Azure Blob Storage
@@ -207,6 +236,12 @@ type Query {
 
   """Lấy danh sách các phương tiện đã đăng ký của người dùng hiện tại"""
   myVehicles: [Vehicle!]!
+
+  """Lấy địa chỉ từ tọa độ (reverse geocoding)"""
+  reverseGeocode(latitude: Float!, longitude: Float!): PlaceResult
+
+  """Tìm địa chỉ tại Việt Nam (Goong Autocomplete + Mapbox fallback)"""
+  searchPlaces(limit: Int = 8, query: String!): [PlaceResult!]!
 }
 
 input RegisterDriverProfileInput {
@@ -219,6 +254,11 @@ input ResetPasswordInput {
   newPassword: String!
   otp: String
   resetToken: String
+}
+
+type RoutePoint {
+  latitude: Float!
+  longitude: Float!
 }
 
 input SignInInput {

@@ -1,0 +1,475 @@
+import { Injectable, Logger } from '@nestjs/common';
+
+import { ConfigService } from '@nestjs/config';
+
+import { LatLngInput } from './dto/lat-lng.input';
+
+import { ComputedRoute, RoutePoint } from './dto/route-result.dto';
+
+
+
+type RoutingProvider = 'mapbox' | 'osrm' | 'google' | 'auto';
+
+
+
+interface GoogleRoutesResponse {
+
+  routes?: Array<{
+
+    distanceMeters?: number;
+
+    duration?: string;
+
+    polyline?: {
+
+      geoJsonLinestring?: {
+
+        coordinates?: [number, number][];
+
+      };
+
+    };
+
+  }>;
+
+}
+
+
+
+interface MapboxDirectionsResponse {
+  routes?: Array<{
+    distance?: number;
+    duration?: number;
+    geometry?: {
+      coordinates?: [number, number][];
+    };
+  }>;
+}
+
+interface OsrmRouteResponse {
+
+  routes?: Array<{
+
+    distance?: number;
+
+    duration?: number;
+
+    geometry?: {
+
+      coordinates?: [number, number][];
+
+    };
+
+  }>;
+
+}
+
+
+
+@Injectable()
+
+export class RoutingService {
+
+  private readonly logger = new Logger(RoutingService.name);
+
+  private readonly provider: RoutingProvider;
+
+  private readonly googleApiKey: string;
+
+  private readonly mapboxToken: string;
+
+  private readonly osrmBaseUrl: string;
+
+
+
+  constructor(private readonly configService: ConfigService) {
+
+    this.provider = this.configService.get<RoutingProvider>('ROUTING_PROVIDER', 'mapbox');
+
+    this.googleApiKey = this.configService.get<string>('GOOGLE_MAPS_API_KEY', '');
+
+    this.mapboxToken = this.configService.get<string>('MAPBOX_ACCESS_TOKEN', '');
+
+    this.osrmBaseUrl = this.configService
+
+      .get<string>('OSRM_BASE_URL', 'https://router.project-osrm.org')
+
+      .replace(/\/$/, '');
+
+
+
+    this.logger.log(`Routing provider: ${this.provider}`);
+
+  }
+
+
+
+  async computeRoute(origin: LatLngInput, destination: LatLngInput): Promise<ComputedRoute> {
+
+    if (this.provider === 'mapbox') {
+
+      return this.computeWithMapbox(origin, destination);
+
+    }
+
+
+
+    if (this.provider === 'osrm') {
+
+      return this.computeWithOsrm(origin, destination);
+
+    }
+
+
+
+    if (this.provider === 'google') {
+
+      return this.computeWithGoogle(origin, destination);
+
+    }
+
+
+
+    // auto: Mapbox → OSRM fallback
+
+    const mapboxRoute = await this.tryMapboxRoute(origin, destination);
+
+    if (mapboxRoute) return mapboxRoute;
+
+
+
+    const osrmRoute = await this.tryOsrmRoute(origin, destination);
+
+    if (osrmRoute) return osrmRoute;
+
+
+
+    return this.buildStraightLineFallback(origin, destination);
+
+  }
+
+
+
+  private async computeWithMapbox(
+
+    origin: LatLngInput,
+
+    destination: LatLngInput,
+
+  ): Promise<ComputedRoute> {
+
+    const route = await this.tryMapboxRoute(origin, destination);
+
+    return route ?? this.buildStraightLineFallback(origin, destination);
+
+  }
+
+
+
+  private async computeWithGoogle(
+
+    origin: LatLngInput,
+
+    destination: LatLngInput,
+
+  ): Promise<ComputedRoute> {
+
+    const route = await this.tryGoogleRoute(origin, destination);
+
+    return route ?? this.buildStraightLineFallback(origin, destination);
+
+  }
+
+
+
+  private async computeWithOsrm(
+
+    origin: LatLngInput,
+
+    destination: LatLngInput,
+
+  ): Promise<ComputedRoute> {
+
+    const route = await this.tryOsrmRoute(origin, destination);
+
+    return route ?? this.buildStraightLineFallback(origin, destination);
+
+  }
+
+
+
+  private async tryGoogleRoute(
+
+    origin: LatLngInput,
+
+    destination: LatLngInput,
+
+  ): Promise<ComputedRoute | null> {
+
+    if (!this.googleApiKey) return null;
+
+
+
+    try {
+
+      const response = await fetch('https://routes.googleapis.com/directions/v2:computeRoutes', {
+
+        method: 'POST',
+
+        headers: {
+
+          'Content-Type': 'application/json',
+
+          'X-Goog-Api-Key': this.googleApiKey,
+
+          'X-Goog-FieldMask':
+
+            'routes.distanceMeters,routes.duration,routes.polyline.geoJsonLinestring',
+
+        },
+
+        body: JSON.stringify({
+
+          origin: { location: { latLng: origin } },
+
+          destination: { location: { latLng: destination } },
+
+          travelMode: 'DRIVE',
+
+          routingPreference: 'TRAFFIC_AWARE',
+
+          languageCode: 'vi-VN',
+
+          regionCode: 'VN',
+
+          units: 'METRIC',
+
+          polylineEncoding: 'GEO_JSON_LINESTRING',
+
+        }),
+
+      });
+
+
+
+      if (!response.ok) {
+
+        const errorText = await response.text();
+
+        this.logger.warn(`Google Routes API error (${response.status}): ${errorText.slice(0, 200)}`);
+
+        return null;
+
+      }
+
+
+
+      const data = (await response.json()) as GoogleRoutesResponse;
+
+      const route = data.routes?.[0];
+
+      const coordinates = route?.polyline?.geoJsonLinestring?.coordinates ?? [];
+
+      const polyline = this.mapCoordinates(coordinates);
+
+
+
+      if (!route || polyline.length === 0) return null;
+
+
+
+      return {
+
+        distanceMeters: route.distanceMeters ?? this.estimateDistanceMeters(origin, destination),
+
+        durationSeconds: this.parseGoogleDuration(route.duration),
+
+        polyline,
+
+      };
+
+    } catch (error: any) {
+
+      this.logger.warn(`Google Routes API failed: ${error.message}`);
+
+      return null;
+
+    }
+
+  }
+
+
+
+  private async tryMapboxRoute(
+    origin: LatLngInput,
+    destination: LatLngInput,
+  ): Promise<ComputedRoute | null> {
+    if (!this.mapboxToken) return null;
+
+    const coords = `${origin.longitude},${origin.latitude};${destination.longitude},${destination.latitude}`;
+    const params = new URLSearchParams({
+      geometries: 'geojson',
+      overview: 'full',
+      language: 'vi',
+      access_token: this.mapboxToken,
+    });
+    const url = `https://api.mapbox.com/directions/v5/mapbox/driving/${coords}?${params.toString()}`;
+
+    try {
+      const response = await fetch(url, { signal: AbortSignal.timeout(10000) });
+      if (!response.ok) {
+        this.logger.warn(`Mapbox Directions error (${response.status})`);
+        return null;
+      }
+
+      const data = (await response.json()) as MapboxDirectionsResponse;
+      const route = data.routes?.[0];
+      const coordinates = route?.geometry?.coordinates ?? [];
+      const polyline = this.mapCoordinates(coordinates);
+
+      if (!route || polyline.length === 0) return null;
+
+      return {
+        distanceMeters: Math.round(route.distance ?? this.estimateDistanceMeters(origin, destination)),
+        durationSeconds: Math.round(route.duration ?? 0),
+        polyline,
+      };
+    } catch (error: any) {
+      this.logger.warn(`Mapbox Directions failed: ${error.message}`);
+      return null;
+    }
+  }
+
+  private async tryOsrmRoute(
+
+    origin: LatLngInput,
+
+    destination: LatLngInput,
+
+  ): Promise<ComputedRoute | null> {
+
+    const coords = `${origin.longitude},${origin.latitude};${destination.longitude},${destination.latitude}`;
+
+    const url = `${this.osrmBaseUrl}/route/v1/driving/${coords}?overview=full&geometries=geojson&steps=false`;
+
+
+
+    try {
+
+      const response = await fetch(url, {
+
+        signal: AbortSignal.timeout(10000),
+
+      });
+
+
+
+      if (!response.ok) {
+
+        this.logger.warn(`OSRM error (${response.status})`);
+
+        return null;
+
+      }
+
+
+
+      const data = (await response.json()) as OsrmRouteResponse;
+
+      const route = data.routes?.[0];
+
+      const coordinates = route?.geometry?.coordinates ?? [];
+
+      const polyline = this.mapCoordinates(coordinates);
+
+
+
+      if (!route || polyline.length === 0) return null;
+
+
+
+      return {
+
+        distanceMeters: Math.round(route.distance ?? this.estimateDistanceMeters(origin, destination)),
+
+        durationSeconds: Math.round(route.duration ?? 0),
+
+        polyline,
+
+      };
+
+    } catch (error: any) {
+
+      this.logger.warn(`OSRM failed: ${error.message}`);
+
+      return null;
+
+    }
+
+  }
+
+
+
+  private mapCoordinates(coordinates: [number, number][]): RoutePoint[] {
+
+    return coordinates.map(([longitude, latitude]) => ({ latitude, longitude }));
+
+  }
+
+
+
+  private parseGoogleDuration(duration?: string): number {
+
+    if (!duration) return 0;
+
+    const match = duration.match(/(\d+)s/);
+
+    return match ? parseInt(match[1], 10) : 0;
+
+  }
+
+
+
+  private buildStraightLineFallback(origin: LatLngInput, destination: LatLngInput): ComputedRoute {
+
+    const distanceMeters = this.estimateDistanceMeters(origin, destination);
+
+    return {
+
+      distanceMeters,
+
+      durationSeconds: Math.round((distanceMeters / 1000 / 30) * 3600),
+
+      polyline: [origin, destination],
+
+    };
+
+  }
+
+
+
+  private estimateDistanceMeters(a: LatLngInput, b: LatLngInput): number {
+
+    const toRad = (deg: number) => (deg * Math.PI) / 180;
+
+    const earthRadius = 6371000;
+
+    const dLat = toRad(b.latitude - a.latitude);
+
+    const dLng = toRad(b.longitude - a.longitude);
+
+    const lat1 = toRad(a.latitude);
+
+    const lat2 = toRad(b.latitude);
+
+    const h =
+
+      Math.sin(dLat / 2) ** 2 + Math.cos(lat1) * Math.cos(lat2) * Math.sin(dLng / 2) ** 2;
+
+    return Math.round(2 * earthRadius * Math.asin(Math.sqrt(h)));
+
+  }
+
+}
+
+
