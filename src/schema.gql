@@ -30,6 +30,17 @@ input CompleteGoogleOnboardingInput {
   tempToken: String!
 }
 
+type ComputedRoute {
+  """Tổng quãng đường (mét)"""
+  distanceMeters: Int!
+
+  """Thời gian dự kiến (giây)"""
+  durationSeconds: Int!
+
+  """Polyline tuyến đường"""
+  polyline: [RoutePoint!]!
+}
+
 input CreateVehicleInput {
   color: String!
   comfortFeatures: [String!]! = []
@@ -40,17 +51,6 @@ input CreateVehicleInput {
   seatCapacity: Int! = 3
   vehicleType: VehicleType! = CAR_4_SEATS
   year: Int
-}
-
-type ComputedRoute {
-  """Tổng quãng đường (mét)"""
-  distanceMeters: Int!
-
-  """Thời gian dự kiến (giây)"""
-  durationSeconds: Int!
-
-  """Polyline tuyến đường"""
-  polyline: [RoutePoint!]!
 }
 
 """
@@ -107,6 +107,11 @@ type GenericResponse {
   success: Boolean!
 }
 
+input LatLngInput {
+  latitude: Float!
+  longitude: Float!
+}
+
 """Hạng giấy phép lái xe theo quy định giao thông Việt Nam"""
 enum LicenseClass {
   A
@@ -118,11 +123,6 @@ enum LicenseClass {
   C
   D
   E
-}
-
-input LatLngInput {
-  latitude: Float!
-  longitude: Float!
 }
 
 type Mutation {
@@ -183,6 +183,16 @@ type Mutation {
   verifyPhone(otp: String!, phone: String!): User!
 }
 
+type PlaceResult {
+  city: String
+  district: String
+  label: String!
+  latitude: Float!
+  longitude: Float!
+  placeId: String!
+  shortLabel: String
+}
+
 input PresignedUrlInput {
   fileName: String!
   mimeType: String!
@@ -203,16 +213,6 @@ type PresignedUrlResponse {
   uploadUrl: String!
 }
 
-type PlaceResult {
-  city: String
-  district: String
-  label: String!
-  latitude: Float!
-  longitude: Float!
-  placeId: String!
-  shortLabel: String
-}
-
 type Query {
   """Dành cho Admin: Lấy danh sách giấy tờ tài xế đang chờ duyệt"""
   adminPendingDriverVerifications: [DriverVerification!]!
@@ -220,7 +220,7 @@ type Query {
   """Dành cho Admin: Lấy danh sách giấy tờ xe đang chờ duyệt"""
   adminPendingVehicleVerifications: [VehicleVerification!]!
 
-  """Tính tuyến đường lái xe (Mapbox / OSRM)"""
+  """Tính tuyến đường lái xe qua OSRM (OpenStreetMap, region VN)"""
   computeRoute(destination: LatLngInput!, origin: LatLngInput!): ComputedRoute!
 
   """
