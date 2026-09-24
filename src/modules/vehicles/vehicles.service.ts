@@ -278,4 +278,11 @@ export class VehiclesService {
       order: { createdAt: 'ASC' },
     });
   }
+
+  async findVehicleById(vehicleId: string): Promise<Vehicle | null> {
+    return this.vehicleRepo.findOne({
+      where: { id: vehicleId },
+      relations: ['driverProfile'],
+    });
+  }
 }
