@@ -11,6 +11,8 @@ import { UsersModule } from './modules/users/users.module';
 import { AuthModule } from './modules/auth/auth.module';
 import { DriversModule } from './modules/drivers/drivers.module';
 import { VehiclesModule } from './modules/vehicles/vehicles.module';
+import { RoutingModule } from './core/routing/routing.module';
+import { GeocodingModule } from './core/geocoding/geocoding.module';
 
 @Module({
   imports: [
@@ -22,6 +24,8 @@ import { VehiclesModule } from './modules/vehicles/vehicles.module';
     MailModule,
     SmsModule,
     StorageModule,
+    RoutingModule,
+    GeocodingModule,
     UsersModule,
     AuthModule,
     DriversModule,

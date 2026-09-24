@@ -30,6 +30,17 @@ input CompleteGoogleOnboardingInput {
   tempToken: String!
 }
 
+type ComputedRoute {
+  """Tổng quãng đường (mét)"""
+  distanceMeters: Int!
+
+  """Thời gian dự kiến (giây)"""
+  durationSeconds: Int!
+
+  """Polyline tuyến đường"""
+  polyline: [RoutePoint!]!
+}
+
 input CreateVehicleInput {
   color: String!
   comfortFeatures: [String!]! = []
@@ -94,6 +105,11 @@ type GenericResponse {
   cooldownSeconds: Float
   message: String!
   success: Boolean!
+}
+
+input LatLngInput {
+  latitude: Float!
+  longitude: Float!
 }
 
 """Hạng giấy phép lái xe theo quy định giao thông Việt Nam"""
@@ -167,6 +183,16 @@ type Mutation {
   verifyPhone(otp: String!, phone: String!): User!
 }
 
+type PlaceResult {
+  city: String
+  district: String
+  label: String!
+  latitude: Float!
+  longitude: Float!
+  placeId: String!
+  shortLabel: String
+}
+
 input PresignedUrlInput {
   fileName: String!
   mimeType: String!
@@ -194,6 +220,9 @@ type Query {
   """Dành cho Admin: Lấy danh sách giấy tờ xe đang chờ duyệt"""
   adminPendingVehicleVerifications: [VehicleVerification!]!
 
+  """Tính tuyến đường lái xe qua OSRM (OpenStreetMap, region VN)"""
+  computeRoute(destination: LatLngInput!, origin: LatLngInput!): ComputedRoute!
+
   """
   Lấy pre-signed SAS URL để upload trực tiếp ảnh giấy tờ (CCCD, GPLX, Đăng ký xe) lên Azure Blob Storage
   """
@@ -207,6 +236,12 @@ type Query {
 
   """Lấy danh sách các phương tiện đã đăng ký của người dùng hiện tại"""
   myVehicles: [Vehicle!]!
+
+  """Lấy địa chỉ từ tọa độ (reverse geocoding)"""
+  reverseGeocode(latitude: Float!, longitude: Float!): PlaceResult
+
+  """Tìm địa chỉ tại Việt Nam (Goong Autocomplete + Mapbox fallback)"""
+  searchPlaces(limit: Int = 8, query: String!): [PlaceResult!]!
 }
 
 input RegisterDriverProfileInput {
@@ -219,6 +254,11 @@ input ResetPasswordInput {
   newPassword: String!
   otp: String
   resetToken: String
+}
+
+type RoutePoint {
+  latitude: Float!
+  longitude: Float!
 }
 
 input SignInInput {
