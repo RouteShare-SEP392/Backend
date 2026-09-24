@@ -26,6 +26,7 @@
 - **Database**: TypeORM with Azure Database for PostgreSQL Flexible Server + PostGIS (Geometry & Spatial indexing).
 - **File & Media Storage**: Azure Blob Storage with SAS URL upload for KYC documents, vehicle photos, and user avatars.
 - **Caching & Queues**: Redis for Phone OTP storage (5-minute TTL), BullMQ / Cron job queue for recurring trips, and search caching.
+- **Map & Routing Subsystem**: 100% Goong Maps integration (Goong Places Autocomplete, Place Detail, Reverse Geocoding, and Direction API). Zero dependency on Mapbox/Google/OSRM to adhere strictly to KISS & YAGNI.
 - **Event Bus Subsystem (\`src/core/events/\`)**:
   - Interface: \`IEventBus\` (publish, publishAll).
   - Default Active Adapter: \`InMemoryEventBusAdapter\` powered by \`@nestjs/event-emitter\`.
@@ -903,6 +904,26 @@ Ref: system_settings.updated_by > users.id
   - Người dùng đăng nhập/đăng ký bằng Email hoặc Google chưa xác thực số điện thoại (`isPhoneVerified = false`) vẫn được vào app lướt xem chuyến đi.
   - Hiển thị Banner nhắc nhở màu vàng cam trên Home tab kèm nút bấm "Xác thực ngay".
   - Chặn và điều hướng đến màn hình `app/verify-phone.tsx` khi người dùng bấm "Đặt chuyến" hoặc "Tạo chuyến xe".
+
+### 5.7 Publish Trip & 100% Goong Maps Architecture
+- **100% Goong Maps Subsystem**:
+  - Loại bỏ hoàn toàn sự phụ thuộc Mapbox, Google Routes và OSRM để tuân thủ nguyên tắc KISS & YAGNI.
+  - Goong Places Autocomplete (`/v2/place/autocomplete`) & Place Detail (`/v2/place/detail`) với bộ nhớ đệm In-Memory cache để tối ưu hóa quota request.
+  - Goong Direction API (`https://rsapi.goong.io/Direction`) tính toán chính xác cự ly (km), thời gian di chuyển (phút) và Polyline lộ trình lái xe thực tế tại Việt Nam.
+  - Offline Fallback: Tự động nhận diện địa danh và quần đảo Hoàng Sa, Trường Sa, vùng biển Việt Nam (`vietnam-territories.ts`).
+- **PostGIS Concrete Trip Entities**:
+  - `trips`: Lưu `route_geometry` (LineString SRID 4326), `route_polyline`, cự ly, thời gian, số ghế chia sẻ và trạng thái.
+  - `trip_stops`: Lưu trạm đón/trả với `location` kiểu `geometry(Point, 4326)` được đánh chỉ mục không gian `GIST(location)`.
+  - `trip_pricing`: Lưu đơn giá cơ sở `base_cost_per_km` và tổng chi phí chia sẻ ước tính.
+- **Driver Soft-Gate & Business Invariants**:
+  - Chỉ tài xế đã được phê duyệt KYC (`isDriverApproved === true`) mới được gọi mutation `createTrip` (bảo vệ bởi `RequireApprovedDriverGuard`).
+  - Phương tiện phải thuộc sở hữu của tài xế và đã duyệt đăng ký xe (`verificationStatus === APPROVED`).
+  - Số ghế trống chia sẻ tối đa: $\text{seatCapacity} - 1$ (bắt buộc trừ 1 chỗ ngồi cho tài xế).
+  - Khởi hành tối thiểu sau thời điểm tạo 15 phút.
+  - Giá chia sẻ tuân thủ mức trần phi thương mại: 800đ - 2.500đ / km / ghế.
+- **Cross-Platform Mobile Wizard**:
+  - Giao diện Wizard 4 bước trên `app/(tabs)/publish.tsx`: 1. Chọn xe & ghế $\rightarrow$ 2. Chọn lộ trình $\rightarrow$ 3. Xem giá san sẻ $\rightarrow$ 4. Đặt giờ & Đăng.
+  - Render lộ trình bằng component SVG (`RouteMapPreview`), loại bỏ binary Mapbox giúp chạy mượt mà trên cả Expo Go lẫn Web mà không lo xung đột native build.
 
 ---
 
