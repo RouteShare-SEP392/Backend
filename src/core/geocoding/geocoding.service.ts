@@ -1,47 +1,25 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-
 import { PlaceResult } from './dto/place-result.dto';
 import {
-  mergeTerritoryResults,
+  matchVietnamTerritorySearch,
   reverseGeocodeVietnamTerritory,
 } from './vietnam-territories';
 
-/** Ho Chi Minh City — bias search toward south Vietnam */
-const HCMC_LOCATION = '10.8231,106.6297';
-
-interface MapboxContextItem {
-  id: string;
-  text: string;
-  short_code?: string;
-}
-
-interface MapboxFeature {
-  id: string;
-  place_name: string;
-  text: string;
-  center: [number, number];
-  context?: MapboxContextItem[];
-}
-
-interface MapboxGeocodeResponse {
-  features: MapboxFeature[];
-}
-
 interface GoongCompound {
-  commune?: string;
   district?: string;
+  commune?: string;
   province?: string;
 }
 
 interface GoongPrediction {
-  description: string;
   place_id: string;
+  description: string;
+  compound?: GoongCompound;
   structured_formatting?: {
-    main_text: string;
+    main_text?: string;
     secondary_text?: string;
   };
-  compound?: GoongCompound;
 }
 
 interface GoongAutocompleteResponse {
@@ -53,110 +31,76 @@ interface GoongPlaceDetailResponse {
   result?: {
     place_id: string;
     formatted_address: string;
-    name?: string;
     geometry?: {
-      location?: { lat: number; lng: number };
+      location?: {
+        lat: number;
+        lng: number;
+      };
     };
     compound?: GoongCompound;
   };
   status?: string;
 }
 
-interface GoongGeocodeResult {
-  formatted_address: string;
-  place_id: string;
-  geometry?: {
-    location?: { lat: number; lng: number };
-  };
-  compound?: GoongCompound;
-  name?: string;
-}
-
 interface GoongGeocodeResponse {
-  results?: GoongGeocodeResult[];
+  results?: Array<{
+    place_id: string;
+    formatted_address: string;
+    name?: string;
+    geometry?: {
+      location?: {
+        lat: number;
+        lng: number;
+      };
+    };
+    compound?: GoongCompound;
+  }>;
   status?: string;
 }
+
+const HCMC_LOCATION = '10.8231,106.6297';
 
 @Injectable()
 export class GeocodingService {
   private readonly logger = new Logger(GeocodingService.name);
-  private readonly mapboxToken: string;
   private readonly goongApiKey: string;
-  private readonly geocodingProvider: 'goong' | 'mapbox' | 'auto';
   private readonly placeDetailCache = new Map<string, PlaceResult>();
 
   constructor(private readonly configService: ConfigService) {
-    this.mapboxToken = this.configService.get<string>('MAPBOX_ACCESS_TOKEN', '');
     this.goongApiKey = this.configService.get<string>('GOONG_API_KEY', '');
-    this.geocodingProvider = this.resolveProvider(
-      this.configService.get<string>('GEOCODING_PROVIDER', 'auto'),
-    );
-
-    if (this.geocodingProvider === 'goong' && !this.goongApiKey) {
-      this.logger.warn('GEOCODING_PROVIDER=goong but GOONG_API_KEY is missing');
+    if (!this.goongApiKey) {
+      this.logger.warn('GOONG_API_KEY is not configured. Geocoding will use offline territory fallback.');
     }
-    if (!this.goongApiKey && !this.mapboxToken) {
-      this.logger.warn('No geocoding API key configured — search will return limited results');
-    }
-
-    this.logger.log(`Geocoding provider: ${this.activeProviderLabel()}`);
   }
 
-  async searchPlaces(query: string, limit = 8): Promise<PlaceResult[]> {
+  async searchPlaces(query: string, limit = 5): Promise<PlaceResult[]> {
     const trimmed = query.trim();
-    if (trimmed.length < 2) return [];
+    if (!trimmed) return [];
 
-    const max = Math.min(limit, 10);
-    let results: PlaceResult[] = [];
+    const normalizedLimit = Math.min(Math.max(limit, 1), 10);
 
-    if (this.shouldUseGoong()) {
-      results = await this.searchGoong(trimmed, max);
+    const territoryResults = matchVietnamTerritorySearch(trimmed);
+    if (territoryResults.length > 0) {
+      return territoryResults;
     }
 
-    if (results.length === 0 && this.shouldUseMapbox()) {
-      results = await this.searchMapbox(trimmed, max);
+    if (this.goongApiKey) {
+      const goongResults = await this.searchGoong(trimmed, normalizedLimit);
+      if (goongResults.length > 0) return goongResults;
     }
 
-    return mergeTerritoryResults(trimmed, results, max);
+    return [];
   }
 
   async reverseGeocode(latitude: number, longitude: number): Promise<PlaceResult | null> {
     const territory = reverseGeocodeVietnamTerritory(latitude, longitude);
     if (territory) return territory;
 
-    if (this.shouldUseGoong()) {
-      const goongResult = await this.reverseGeocodeGoong(latitude, longitude);
-      if (goongResult) return goongResult;
-    }
-
-    if (this.shouldUseMapbox()) {
-      return this.reverseGeocodeMapbox(latitude, longitude);
+    if (this.goongApiKey) {
+      return this.reverseGeocodeGoong(latitude, longitude);
     }
 
     return null;
-  }
-
-  private resolveProvider(value: string): 'goong' | 'mapbox' | 'auto' {
-    if (value === 'goong' || value === 'mapbox') return value;
-    return 'auto';
-  }
-
-  private activeProviderLabel(): string {
-    if (this.geocodingProvider === 'goong') return 'goong';
-    if (this.geocodingProvider === 'mapbox') return 'mapbox';
-    if (this.goongApiKey) return 'goong (auto)';
-    if (this.mapboxToken) return 'mapbox (auto)';
-    return 'none';
-  }
-
-  private shouldUseGoong(): boolean {
-    if (!this.goongApiKey) return false;
-    return this.geocodingProvider === 'goong' || this.geocodingProvider === 'auto';
-  }
-
-  private shouldUseMapbox(): boolean {
-    if (!this.mapboxToken) return false;
-    return this.geocodingProvider === 'mapbox' || this.geocodingProvider === 'auto';
   }
 
   private async searchGoong(query: string, limit: number): Promise<PlaceResult[]> {
@@ -264,7 +208,8 @@ export class GeocodingService {
       return {
         placeId: result.place_id,
         label: result.formatted_address,
-        shortLabel: [result.name, district, city].filter(Boolean).join(', ') || result.formatted_address,
+        shortLabel:
+          [result.name, district, city].filter(Boolean).join(', ') || result.formatted_address,
         latitude: lat,
         longitude: lng,
         city,
@@ -276,87 +221,6 @@ export class GeocodingService {
     }
   }
 
-  private async searchMapbox(query: string, limit: number): Promise<PlaceResult[]> {
-    const params = new URLSearchParams({
-      access_token: this.mapboxToken,
-      country: 'vn',
-      limit: String(limit),
-      proximity: '106.6297,10.8231',
-      language: 'vi',
-      types: 'address,poi,place,locality,neighborhood',
-    });
-
-    try {
-      const data = await this.fetchMapbox<MapboxGeocodeResponse>(
-        `/geocoding/v5/mapbox.places/${encodeURIComponent(query)}.json?${params.toString()}`,
-      );
-
-      return (data.features ?? []).map((feature) => this.mapMapboxFeature(feature));
-    } catch (error) {
-      this.logger.warn(`Mapbox searchPlaces failed: ${(error as Error).message}`);
-      return [];
-    }
-  }
-
-  private async reverseGeocodeMapbox(
-    latitude: number,
-    longitude: number,
-  ): Promise<PlaceResult | null> {
-    const params = new URLSearchParams({
-      access_token: this.mapboxToken,
-      language: 'vi',
-      types: 'address,poi,place,locality,neighborhood',
-    });
-
-    try {
-      const data = await this.fetchMapbox<MapboxGeocodeResponse>(
-        `/geocoding/v5/mapbox.places/${longitude},${latitude}.json?${params.toString()}`,
-      );
-
-      const feature = data.features?.[0];
-      if (!feature) return null;
-
-      return this.mapMapboxFeature(feature);
-    } catch (error) {
-      this.logger.warn(`Mapbox reverseGeocode failed: ${(error as Error).message}`);
-      return null;
-    }
-  }
-
-  private mapMapboxFeature(feature: MapboxFeature): PlaceResult {
-    const [longitude, latitude] = feature.center;
-    const { city, district } = this.parseMapboxContext(feature.context);
-    const shortParts = [feature.text, district, city].filter(Boolean);
-    const shortLabel = [...new Set(shortParts)].join(', ') || feature.place_name;
-
-    return {
-      placeId: feature.id,
-      label: feature.place_name,
-      shortLabel,
-      latitude,
-      longitude,
-      city,
-      district,
-    };
-  }
-
-  private parseMapboxContext(
-    context?: MapboxContextItem[],
-  ): { city?: string; district?: string } {
-    if (!context?.length) return {};
-
-    const city =
-      context.find((item) => item.id.startsWith('place.'))?.text ??
-      context.find((item) => item.id.startsWith('region.'))?.text;
-
-    const district =
-      context.find((item) => item.id.startsWith('locality.'))?.text ??
-      context.find((item) => item.id.startsWith('neighborhood.'))?.text ??
-      context.find((item) => item.id.startsWith('district.'))?.text;
-
-    return { city, district };
-  }
-
   private async fetchGoong<T>(path: string): Promise<T> {
     const response = await fetch(`https://rsapi.goong.io${path}`, {
       headers: { Accept: 'application/json' },
@@ -366,20 +230,6 @@ export class GeocodingService {
     if (!response.ok) {
       const body = await response.text();
       throw new Error(`Goong error (${response.status}): ${body.slice(0, 200)}`);
-    }
-
-    return (await response.json()) as T;
-  }
-
-  private async fetchMapbox<T>(path: string): Promise<T> {
-    const response = await fetch(`https://api.mapbox.com${path}`, {
-      headers: { Accept: 'application/json' },
-      signal: AbortSignal.timeout(10000),
-    });
-
-    if (!response.ok) {
-      const body = await response.text();
-      throw new Error(`Mapbox error (${response.status}): ${body.slice(0, 200)}`);
     }
 
     return (await response.json()) as T;
