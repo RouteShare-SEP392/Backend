@@ -28,6 +28,7 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
     if (!user) {
       throw new UnauthorizedException('Token không hợp lệ hoặc người dùng không tồn tại.');
     }
+    (user as any).userId = user.id;
     return user;
   }
 }

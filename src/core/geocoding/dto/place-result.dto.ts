@@ -11,11 +11,11 @@ export class PlaceResult {
   @Field({ nullable: true })
   shortLabel?: string;
 
-  @Field(() => Float)
-  latitude: number;
+  @Field(() => Float, { nullable: true })
+  latitude?: number;
 
-  @Field(() => Float)
-  longitude: number;
+  @Field(() => Float, { nullable: true })
+  longitude?: number;
 
   @Field({ nullable: true })
   city?: string;

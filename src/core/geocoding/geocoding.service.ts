@@ -1,9 +1,11 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
+import { RedisService } from '../redis/redis.service';
 import { PlaceResult } from './dto/place-result.dto';
 import {
   matchVietnamTerritorySearch,
   reverseGeocodeVietnamTerritory,
+  findVietnamTerritoryById,
 } from './vietnam-territories';
 
 interface GoongCompound {
@@ -31,6 +33,7 @@ interface GoongPlaceDetailResponse {
   result?: {
     place_id: string;
     formatted_address: string;
+    name?: string;
     geometry?: {
       location?: {
         lat: number;
@@ -59,6 +62,8 @@ interface GoongGeocodeResponse {
 }
 
 const HCMC_LOCATION = '10.8231,106.6297';
+const SEARCH_CACHE_TTL = 86400; // 24 hours
+const DETAIL_CACHE_TTL = 7 * 86400; // 7 days
 
 @Injectable()
 export class GeocodingService {
@@ -66,16 +71,24 @@ export class GeocodingService {
   private readonly goongApiKey: string;
   private readonly placeDetailCache = new Map<string, PlaceResult>();
 
-  constructor(private readonly configService: ConfigService) {
+  constructor(
+    private readonly configService: ConfigService,
+    private readonly redisService: RedisService,
+  ) {
     this.goongApiKey = this.configService.get<string>('GOONG_API_KEY', '');
     if (!this.goongApiKey) {
       this.logger.warn('GOONG_API_KEY is not configured. Geocoding will use offline territory fallback.');
     }
   }
 
+  /**
+   * Search places using Goong Autocomplete.
+   * OPTIMIZATION: Only 1 request to /v2/place/autocomplete.
+   * Does NOT call /v2/place/detail for every item. Coordinates are resolved lazily on selection.
+   */
   async searchPlaces(query: string, limit = 5): Promise<PlaceResult[]> {
     const trimmed = query.trim();
-    if (!trimmed) return [];
+    if (!trimmed || trimmed.length < 3) return [];
 
     const normalizedLimit = Math.min(Math.max(limit, 1), 10);
 
@@ -84,12 +97,86 @@ export class GeocodingService {
       return territoryResults;
     }
 
+    const cacheKey = `geo:search:${encodeURIComponent(trimmed.toLowerCase())}:${normalizedLimit}`;
+    const cached = await this.redisService.getJson<PlaceResult[]>(cacheKey);
+    if (cached && cached.length > 0) {
+      return cached;
+    }
+
     if (this.goongApiKey) {
       const goongResults = await this.searchGoong(trimmed, normalizedLimit);
-      if (goongResults.length > 0) return goongResults;
+      if (goongResults.length > 0) {
+        await this.redisService.setJson(cacheKey, goongResults, SEARCH_CACHE_TTL);
+        return goongResults;
+      }
     }
 
     return [];
+  }
+
+  /**
+   * Lazy resolve details (including lat/lng) for a specific place_id when selected by user.
+   */
+  async getPlaceDetail(placeId: string): Promise<PlaceResult | null> {
+    const trimmedId = placeId.trim();
+    if (!trimmedId) return null;
+
+    // 1. Check offline territories
+    const territory = findVietnamTerritoryById(trimmedId);
+    if (territory) return territory;
+
+    // 2. Check local memory cache
+    const memoryCached = this.placeDetailCache.get(trimmedId);
+    if (memoryCached) return memoryCached;
+
+    // 3. Check Redis cache
+    const redisKey = `geo:detail:${trimmedId}`;
+    const redisCached = await this.redisService.getJson<PlaceResult>(redisKey);
+    if (redisCached) {
+      this.placeDetailCache.set(trimmedId, redisCached);
+      return redisCached;
+    }
+
+    // 4. Fetch from Goong Place Detail API
+    if (!this.goongApiKey) return null;
+
+    const params = new URLSearchParams({
+      place_id: trimmedId,
+      api_key: this.goongApiKey,
+    });
+
+    try {
+      const data = await this.fetchGoong<GoongPlaceDetailResponse>(
+        `/v2/place/detail?${params.toString()}`,
+      );
+
+      const location = data.result?.geometry?.location;
+      if (!location) return null;
+
+      const compound = data.result?.compound;
+      const city = compound?.province;
+      const district = compound?.district ?? compound?.commune;
+      const name = data.result?.name;
+      const formattedAddress = data.result?.formatted_address || '';
+      const shortLabel = [name, district, city].filter(Boolean).join(', ') || formattedAddress;
+
+      const place: PlaceResult = {
+        placeId: trimmedId,
+        label: formattedAddress,
+        shortLabel,
+        latitude: location.lat,
+        longitude: location.lng,
+        city,
+        district,
+      };
+
+      this.placeDetailCache.set(trimmedId, place);
+      await this.redisService.setJson(redisKey, place, DETAIL_CACHE_TTL);
+      return place;
+    } catch (error) {
+      this.logger.warn(`Goong place detail failed for ${trimmedId}: ${(error as Error).message}`);
+      return null;
+    }
   }
 
   async reverseGeocode(latitude: number, longitude: number): Promise<PlaceResult | null> {
@@ -120,67 +207,26 @@ export class GeocodingService {
       const predictions = data.predictions ?? [];
       if (!predictions.length) return [];
 
-      const settled = await Promise.allSettled(
-        predictions.map((prediction) => this.resolveGoongPrediction(prediction)),
-      );
+      return predictions.map((prediction) => {
+        const compound = prediction.compound;
+        const city = compound?.province;
+        const district = compound?.district ?? compound?.commune;
+        const mainText = prediction.structured_formatting?.main_text;
+        const shortLabel =
+          [mainText, district, city].filter(Boolean).join(', ') ||
+          prediction.description;
 
-      return settled
-        .filter(
-          (item): item is PromiseFulfilledResult<PlaceResult | null> =>
-            item.status === 'fulfilled' && item.value !== null,
-        )
-        .map((item) => item.value as PlaceResult);
+        return {
+          placeId: prediction.place_id,
+          label: prediction.description,
+          shortLabel,
+          city,
+          district,
+        };
+      });
     } catch (error) {
       this.logger.warn(`Goong searchPlaces failed: ${(error as Error).message}`);
       return [];
-    }
-  }
-
-  private async resolveGoongPrediction(
-    prediction: GoongPrediction,
-  ): Promise<PlaceResult | null> {
-    const cached = this.placeDetailCache.get(prediction.place_id);
-    if (cached) return cached;
-
-    const params = new URLSearchParams({
-      place_id: prediction.place_id,
-      api_key: this.goongApiKey,
-    });
-
-    try {
-      const data = await this.fetchGoong<GoongPlaceDetailResponse>(
-        `/v2/place/detail?${params.toString()}`,
-      );
-
-      const location = data.result?.geometry?.location;
-      if (!location) return null;
-
-      const compound = data.result?.compound ?? prediction.compound;
-      const city = compound?.province;
-      const district = compound?.district ?? compound?.commune;
-      const mainText = prediction.structured_formatting?.main_text;
-      const shortLabel =
-        [mainText, district, city].filter(Boolean).join(', ') ||
-        data.result?.formatted_address ||
-        prediction.description;
-
-      const place: PlaceResult = {
-        placeId: prediction.place_id,
-        label: data.result?.formatted_address || prediction.description,
-        shortLabel,
-        latitude: location.lat,
-        longitude: location.lng,
-        city,
-        district,
-      };
-
-      this.placeDetailCache.set(prediction.place_id, place);
-      return place;
-    } catch (error) {
-      this.logger.warn(
-        `Goong place detail failed for ${prediction.place_id}: ${(error as Error).message}`,
-      );
-      return null;
     }
   }
 

@@ -80,6 +80,7 @@ describe('SmsService', () => {
 
     it('should return success: false in production when token is missing', async () => {
       const prodService = await createModule('', 'production');
+      jest.spyOn((prodService as any).logger, 'error').mockImplementation(() => {});
       const result = await prodService.sendOtp('0912345678', '123456');
 
       expect(result.success).toBe(false);
@@ -88,6 +89,7 @@ describe('SmsService', () => {
 
     it('should return success: false in production when network fails', async () => {
       const prodService = await createModule('mock_token', 'production');
+      jest.spyOn((prodService as any).logger, 'error').mockImplementation(() => {});
       global.fetch = jest.fn().mockRejectedValue(new Error('Connection timed out'));
 
       const result = await prodService.sendOtp('0912345678', '123456');

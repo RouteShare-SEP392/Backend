@@ -22,7 +22,7 @@ import { ApolloServerPluginLandingPageLocalDefault } from '@apollo/server/plugin
                 ApolloServerPluginLandingPageLocalDefault({
                   embed: true,
                   includeCookies: true,
-                }),
+                }) as any,
               ]
             : [],
           introspection: true,

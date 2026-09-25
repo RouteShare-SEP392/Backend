@@ -27,4 +27,12 @@ export class GeocodingResolver {
   ): Promise<PlaceResult | null> {
     return this.geocodingService.reverseGeocode(latitude, longitude);
   }
+
+  @Query(() => PlaceResult, {
+    nullable: true,
+    description: 'Lấy chi tiết tọa độ và địa chỉ từ placeId (Lazy Place Detail)',
+  })
+  placeDetail(@Args('placeId') placeId: string): Promise<PlaceResult | null> {
+    return this.geocodingService.getPlaceDetail(placeId);
+  }
 }

@@ -4,6 +4,7 @@ import { ConfigService } from '@nestjs/config';
 import { AppModule } from './app.module';
 import { createGlobalValidationPipe } from './common/pipes/validation.pipe';
 import { AppGqlExceptionFilter } from './common/filters/gql-exception.filter';
+import { GqlLoggingInterceptor } from './common/interceptors/gql-logging.interceptor';
 
 async function bootstrap() {
   const logger = new Logger('Bootstrap');
@@ -18,6 +19,9 @@ async function bootstrap() {
 
   // Global error masking filter for GraphQL
   app.useGlobalFilters(new AppGqlExceptionFilter());
+
+  // Global request logging interceptor for GraphQL
+  app.useGlobalInterceptors(new GqlLoggingInterceptor());
 
   // Enable CORS
   app.enableCors({

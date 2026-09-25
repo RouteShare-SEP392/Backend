@@ -30,18 +30,20 @@ export class Trip {
   @Index()
   driverId: string;
 
+  @Field(() => User, { nullable: true })
   @ManyToOne(() => User)
   @JoinColumn({ name: 'driver_id' })
-  driver: User;
+  driver?: User;
 
   @Field(() => ID)
   @Column({ name: 'vehicle_id', type: 'uuid' })
   @Index()
   vehicleId: string;
 
+  @Field(() => Vehicle, { nullable: true })
   @ManyToOne(() => Vehicle)
   @JoinColumn({ name: 'vehicle_id' })
-  vehicle: Vehicle;
+  vehicle?: Vehicle;
 
   @Field(() => Date)
   @Column({ name: 'departure_time', type: 'timestamptz' })
@@ -84,7 +86,7 @@ export class Trip {
     srid: 4326,
     nullable: true,
   })
-  routeGeometry: string;
+  routeGeometry?: any;
 
   @Field(() => Float)
   @Column({

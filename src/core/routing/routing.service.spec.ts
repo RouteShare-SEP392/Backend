@@ -77,4 +77,12 @@ describe('RoutingService (Goong Maps)', () => {
     expect(result.durationSeconds).toBeGreaterThan(0);
     expect(result.polyline).toBeDefined();
   });
+
+  it('should decode encoded polyline into array of lat/lng points', () => {
+    const encoded = '_p~iF~ps|U_ulLnnqC_mqNvxq`@';
+    const points = (service as any).decodePolyline(encoded);
+    expect(points.length).toBeGreaterThan(1);
+    expect(points[0]).toHaveProperty('latitude');
+    expect(points[0]).toHaveProperty('longitude');
+  });
 });

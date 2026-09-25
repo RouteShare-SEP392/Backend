@@ -55,7 +55,7 @@ export class TripStop {
     srid: 4326,
     nullable: true,
   })
-  location: string;
+  location: any;
 
   @Field(() => Date)
   @Column({ name: 'planned_arrival_time', type: 'timestamptz' })
