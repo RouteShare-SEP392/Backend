@@ -41,6 +41,10 @@ export class TripsService {
       throw new ForbiddenException('Phương tiện chưa được phê duyệt giấy tờ kiểm định');
     }
 
+    if (!vehicle.isActive) {
+      throw new ForbiddenException('Phương tiện này hiện đang ở trạng thái ngừng hoạt động');
+    }
+
     // 2. Kiểm tra số ghế đăng ký (trừ 1 ghế tài xế)
     const maxOfferableSeats = Math.max(1, vehicle.seatCapacity - 1);
     if (input.totalSeatsOffered > maxOfferableSeats) {
@@ -70,6 +74,14 @@ export class TripsService {
 
     // 6. Lưu vào cơ sở dữ liệu qua Transaction
     return this.dataSource.transaction(async (manager) => {
+      const routeCoordinates =
+        route.points && route.points.length > 1
+          ? route.points.map((p) => [Number(p.longitude), Number(p.latitude)])
+          : [
+              [Number(input.origin.longitude), Number(input.origin.latitude)],
+              [Number(input.destination.longitude), Number(input.destination.latitude)],
+            ];
+
       const trip = manager.create(Trip, {
         driverId,
         vehicleId: input.vehicleId,
@@ -81,6 +93,10 @@ export class TripsService {
         isInstantBooking: input.isInstantBooking ?? false,
         driverNotes: input.driverNotes,
         routePolyline: route.polyline,
+        routeGeometry: {
+          type: 'LineString',
+          coordinates: routeCoordinates,
+        },
         totalDistanceKm: route.distanceKm,
         totalDurationMinutes: route.durationMinutes,
         status: TripStatus.PUBLISHED,
@@ -97,7 +113,10 @@ export class TripsService {
         stopType: StopType.ORIGIN,
         latitude: input.origin.latitude,
         longitude: input.origin.longitude,
-        location: `POINT(${input.origin.longitude} ${input.origin.latitude})`,
+        location: {
+          type: 'Point',
+          coordinates: [Number(input.origin.longitude), Number(input.origin.latitude)],
+        },
         plannedArrivalTime: departureDate,
         plannedDepartureTime: departureDate,
       });
@@ -111,7 +130,10 @@ export class TripsService {
         stopType: StopType.DESTINATION,
         latitude: input.destination.latitude,
         longitude: input.destination.longitude,
-        location: `POINT(${input.destination.longitude} ${input.destination.latitude})`,
+        location: {
+          type: 'Point',
+          coordinates: [Number(input.destination.longitude), Number(input.destination.latitude)],
+        },
         plannedArrivalTime: arrivalDate,
         plannedDepartureTime: arrivalDate,
       });

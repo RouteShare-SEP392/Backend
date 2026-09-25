@@ -907,10 +907,10 @@ Ref: system_settings.updated_by > users.id
 
 ### 5.7 Publish Trip & 100% Goong Maps Architecture
 - **100% Goong Maps Subsystem**:
-  - Loại bỏ hoàn toàn sự phụ thuộc Mapbox, Google Routes và OSRM để tuân thủ nguyên tắc KISS & YAGNI.
-  - Goong Places Autocomplete (`/v2/place/autocomplete`) & Place Detail (`/v2/place/detail`) với bộ nhớ đệm In-Memory cache để tối ưu hóa quota request.
-  - Goong Direction API (`https://rsapi.goong.io/Direction`) tính toán chính xác cự ly (km), thời gian di chuyển (phút) và Polyline lộ trình lái xe thực tế tại Việt Nam.
-  - Offline Fallback: Tự động nhận diện địa danh và quần đảo Hoàng Sa, Trường Sa, vùng biển Việt Nam (`vietnam-territories.ts`).
+- **Hybrid Mapbox Tiles + Goong Routing Architecture**:
+  - **Hiển thị bản đồ (Map Display)**: Sử dụng Mapbox Streets v12 vector tiles (`react-map-gl/mapbox` trên Web và `react-native-maps` trên Mobile) qua component `RouteMap` tương tác đầy đủ (zoom, pan, fitBounds).
+  - **Tính toán lộ trình (Routing Engine)**: Goong Direction API (`https://rsapi.goong.io/Direction`) tính toán chính xác cự ly (km), thời gian di chuyển (phút) và Polyline lộ trình lái xe thực tế tại Việt Nam; tự động giải mã polyline sang mảng tọa độ `points: [{ latitude, longitude }]`; có cơ chế tự động chuyển hướng sang Mapbox Directions nếu Goong gián đoạn.
+  - **Chủ quyền biển đảo**: Tích hợp các điểm đánh dấu quần đảo Hoàng Sa, Trường Sa, vùng biển Việt Nam (`vietnam-territories.ts`).
 - **PostGIS Concrete Trip Entities**:
   - `trips`: Lưu `route_geometry` (LineString SRID 4326), `route_polyline`, cự ly, thời gian, số ghế chia sẻ và trạng thái.
   - `trip_stops`: Lưu trạm đón/trả với `location` kiểu `geometry(Point, 4326)` được đánh chỉ mục không gian `GIST(location)`.
@@ -922,8 +922,7 @@ Ref: system_settings.updated_by > users.id
   - Khởi hành tối thiểu sau thời điểm tạo 15 phút.
   - Giá chia sẻ tuân thủ mức trần phi thương mại: 800đ - 2.500đ / km / ghế.
 - **Cross-Platform Mobile Wizard**:
-  - Giao diện Wizard 4 bước trên `app/(tabs)/publish.tsx`: 1. Chọn xe & ghế $\rightarrow$ 2. Chọn lộ trình $\rightarrow$ 3. Xem giá san sẻ $\rightarrow$ 4. Đặt giờ & Đăng.
-  - Render lộ trình bằng component SVG (`RouteMapPreview`), loại bỏ binary Mapbox giúp chạy mượt mà trên cả Expo Go lẫn Web mà không lo xung đột native build.
+  - Giao diện Wizard 4 bước trên `app/(tabs)/publish.tsx`: 1. Chọn xe & ghế $\rightarrow$ 2. Chọn lộ trình $\rightarrow$ 3. Xem giá san sẻ (Bản đồ tương tác `RouteMap`) $\rightarrow$ 4. Đặt giờ & Đăng.
 
 ---
 

@@ -84,7 +84,7 @@ export class Trip {
     srid: 4326,
     nullable: true,
   })
-  routeGeometry: string;
+  routeGeometry?: any;
 
   @Field(() => Float)
   @Column({

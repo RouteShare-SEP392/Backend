@@ -17,6 +17,7 @@ describe('TripsService', () => {
     },
     seatCapacity: 5,
     verificationStatus: VerificationStatus.APPROVED,
+    isActive: true,
   };
 
   const mockRouteResult: any = {
@@ -77,6 +78,24 @@ describe('TripsService', () => {
     jest.spyOn(vehiclesService, 'findVehicleById').mockResolvedValueOnce({
       ...mockVehicle,
       verificationStatus: VerificationStatus.PENDING,
+    });
+
+    const input = {
+      vehicleId: 'vehicle-123',
+      departureTime: new Date(Date.now() + 3600000),
+      totalSeatsOffered: 3,
+      origin: { stopName: 'A', stopAddress: 'A', latitude: 10, longitude: 106 },
+      destination: { stopName: 'B', stopAddress: 'B', latitude: 10.1, longitude: 106.1 },
+      costPerKm: 1200,
+    };
+
+    await expect(service.createTrip('driver-123', input as any)).rejects.toThrow(ForbiddenException);
+  });
+
+  it('should reject trip creation if vehicle is inactive', async () => {
+    jest.spyOn(vehiclesService, 'findVehicleById').mockResolvedValueOnce({
+      ...mockVehicle,
+      isActive: false,
     });
 
     const input = {
