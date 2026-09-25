@@ -219,8 +219,8 @@ type PlaceResult {
   city: String
   district: String
   label: String!
-  latitude: Float!
-  longitude: Float!
+  latitude: Float
+  longitude: Float
   placeId: String!
   shortLabel: String
 }
@@ -271,6 +271,9 @@ type Query {
 
   """Lấy danh sách các phương tiện đã đăng ký của người dùng hiện tại"""
   myVehicles: [Vehicle!]!
+
+  """Lấy chi tiết tọa độ và địa chỉ từ placeId (Lazy Place Detail)"""
+  placeDetail(placeId: String!): PlaceResult
 
   """Lấy địa chỉ từ tọa độ (reverse geocoding)"""
   reverseGeocode(latitude: Float!, longitude: Float!): PlaceResult
@@ -340,6 +343,7 @@ type Trip {
   availableSeats: Int!
   createdAt: DateTime!
   departureTime: DateTime!
+  driver: User
   driverId: ID!
   driverNotes: String
   estimatedArrivalTime: DateTime!
@@ -354,6 +358,7 @@ type Trip {
   totalDurationMinutes: Int!
   totalSeatsOffered: Int!
   updatedAt: DateTime!
+  vehicle: Vehicle
   vehicleId: ID!
 }
 
