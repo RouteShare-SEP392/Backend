@@ -1,23 +1,34 @@
 import { Test, TestingModule } from '@nestjs/testing';
 import { INestApplication } from '@nestjs/common';
 import { DataSource } from 'typeorm';
-import { AppModule } from '../../app.module';
-import { createGlobalValidationPipe } from '../../common/pipes/validation.pipe';
-import { AppGqlExceptionFilter } from '../../common/filters/gql-exception.filter';
-import { GeocodingService } from '../../core/geocoding/geocoding.service';
-import { RoutingService } from '../../core/routing/routing.service';
-import { TripsService } from './trips.service';
-import { User } from '../users/entities/user.entity';
-import { UserRole } from '../users/enums/user-role.enum';
-import { DriverProfile } from '../drivers/entities/driver-profile.entity';
-import { Vehicle } from '../vehicles/entities/vehicle.entity';
-import { VehicleType } from '../vehicles/enums/vehicle-type.enum';
-import { VerificationStatus } from '../../common/enums/verification-status.enum';
-import { LuggageCapacity } from './enums/luggage-capacity.enum';
-import { StopType } from './enums/stop-type.enum';
-import { TripStatus } from './enums/trip-status.enum';
+import * as dotenv from 'dotenv';
+import { AppModule } from '../src/app.module';
+import { createGlobalValidationPipe } from '../src/common/pipes/validation.pipe';
+import { AppGqlExceptionFilter } from '../src/common/filters/gql-exception.filter';
+import { GeocodingService } from '../src/core/geocoding/geocoding.service';
+import { RoutingService } from '../src/core/routing/routing.service';
+import { TripsService } from '../src/modules/trips/trips.service';
+import { User } from '../src/modules/users/entities/user.entity';
+import { UserRole } from '../src/modules/users/enums/user-role.enum';
+import { DriverProfile } from '../src/modules/drivers/entities/driver-profile.entity';
+import { Vehicle } from '../src/modules/vehicles/entities/vehicle.entity';
+import { VehicleType } from '../src/modules/vehicles/enums/vehicle-type.enum';
+import { VerificationStatus } from '../src/common/enums/verification-status.enum';
+import { LuggageCapacity } from '../src/modules/trips/enums/luggage-capacity.enum';
+import { StopType } from '../src/modules/trips/enums/stop-type.enum';
+import { TripStatus } from '../src/modules/trips/enums/trip-status.enum';
 
-describe('Publish Trip Flow (End-to-End)', () => {
+dotenv.config();
+
+const shouldRunLiveDbTest =
+  process.env.RUN_LIVE_DB_TESTS === 'true' ||
+  (Boolean(process.env.DB_HOST) &&
+    !['localhost', '127.0.0.1'].includes(process.env.DB_HOST!) &&
+    process.env.CI !== 'true');
+
+const testSuite = shouldRunLiveDbTest ? describe : describe.skip;
+
+testSuite('Publish Trip Flow (End-to-End)', () => {
   let app: INestApplication;
   let dataSource: DataSource;
   let geocodingService: GeocodingService;
@@ -44,7 +55,6 @@ describe('Publish Trip Flow (End-to-End)', () => {
     routingService = moduleFixture.get<RoutingService>(RoutingService);
     tripsService = moduleFixture.get<TripsService>(TripsService);
 
-    // Setup a clean test driver and approved vehicle in the database
     const userRepo = dataSource.getRepository(User);
     const driverRepo = dataSource.getRepository(DriverProfile);
     const vehicleRepo = dataSource.getRepository(Vehicle);
@@ -81,7 +91,6 @@ describe('Publish Trip Flow (End-to-End)', () => {
   }, 60000);
 
   afterAll(async () => {
-    // Clean up created test entities
     try {
       if (dataSource?.isInitialized) {
         if (createdTripId) {
@@ -117,14 +126,13 @@ describe('Publish Trip Flow (End-to-End)', () => {
   });
 
   it('Step 2: Routing - computeRoute should calculate distance, duration and polyline between 2 points', async () => {
-    // Bến xe Miền Đông (10.8142, 106.7118) to Đại học FPT TP.HCM (10.8411, 106.8099)
     const origin = { latitude: 10.8142, longitude: 106.7118 };
     const destination = { latitude: 10.8411, longitude: 106.8099 };
 
     const route = await routingService.computeRoute(origin, destination);
 
     expect(route).toBeDefined();
-    expect(route.distanceMeters).toBeGreaterThan(5000); // Khoảng cách > 5km
+    expect(route.distanceMeters).toBeGreaterThan(5000);
     expect(route.distanceKm).toBeGreaterThan(5);
     expect(route.durationSeconds).toBeGreaterThan(0);
     expect(route.polyline).toBeDefined();
@@ -132,16 +140,16 @@ describe('Publish Trip Flow (End-to-End)', () => {
   });
 
   it('Step 3: Publish Trip - createTrip should store Trip with PostGIS LineString, Stops, and Pricing', async () => {
-    const departureTime = new Date(Date.now() + 2 * 3600000); // 2 hours in future
+    const departureTime = new Date(Date.now() + 2 * 3600000);
 
     const createTripInput = {
       vehicleId: testVehicle.id,
       departureTime,
-      totalSeatsOffered: 3, // Xe 5 chỗ, max 4 chỗ, chọn 3
+      totalSeatsOffered: 3,
       luggageAllowed: LuggageCapacity.MEDIUM,
       isInstantBooking: true,
       driverNotes: 'Chuyến đi thử nghiệm E2E - Đón đúng giờ',
-      costPerKm: 1500, // 1.500đ / km
+      costPerKm: 1500,
       origin: {
         stopName: 'Bến xe Miền Đông',
         stopAddress: '292 Đinh Bộ Lĩnh, Phường 26, Bình Thạnh, TP.HCM',
@@ -173,7 +181,6 @@ describe('Publish Trip Flow (End-to-End)', () => {
     expect(Array.isArray(trip.routeGeometry.coordinates)).toBe(true);
     expect(trip.routeGeometry.coordinates.length).toBeGreaterThan(1);
 
-    // Verify stops were created in database
     const stops = await dataSource.query(
       `SELECT * FROM trip_stops WHERE trip_id = $1 ORDER BY sequence_order ASC`,
       [trip.id],
@@ -184,7 +191,6 @@ describe('Publish Trip Flow (End-to-End)', () => {
     expect(stops[1].stop_type).toBe(StopType.DESTINATION);
     expect(stops[1].stop_name).toBe('Đại học FPT TP.HCM');
 
-    // Verify PostGIS geometry column on stops
     const stopGeomCheck = await dataSource.query(
       `SELECT ST_AsText(location) as wkt FROM trip_stops WHERE trip_id = $1 ORDER BY sequence_order ASC`,
       [trip.id],
@@ -192,7 +198,6 @@ describe('Publish Trip Flow (End-to-End)', () => {
     expect(stopGeomCheck[0].wkt).toContain('POINT(106.7118 10.8142)');
     expect(stopGeomCheck[1].wkt).toContain('POINT(106.8099 10.8411)');
 
-    // Verify trip_pricing was created in database
     const pricing = await dataSource.query(
       `SELECT * FROM trip_pricing WHERE trip_id = $1`,
       [trip.id],
