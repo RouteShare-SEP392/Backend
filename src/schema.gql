@@ -281,6 +281,11 @@ type Query {
   """Tìm địa chỉ tại Việt Nam (Goong Autocomplete + Mapbox fallback)"""
   searchPlaces(limit: Int = 8, query: String!): [PlaceResult!]!
 
+  """
+  Tìm chuyến PUBLISHED phù hợp (v1: query trực tiếp bảng trips theo điểm đón/đến, giờ, số ghế)
+  """
+  searchTrips(input: SearchTripsInput!): [TripSearchMatch!]!
+
   """Chi tiết chuyến đi"""
   tripDetail(id: ID!): Trip!
 }
@@ -300,6 +305,32 @@ input ResetPasswordInput {
 type RoutePoint {
   latitude: Float!
   longitude: Float!
+}
+
+input SearchTripsInput {
+  """Thời gian khởi hành mong muốn (UTC ISO)"""
+  departureTime: DateTime!
+
+  """Tọa độ điểm đến hành khách muốn xuống xe"""
+  destination: LatLngInput!
+
+  """Bán kính tối đa (km) từ điểm đến hành khách đến điểm kết thúc chuyến"""
+  maxDropoffRadiusKm: Float! = 10
+
+  """Bán kính tối đa (km) từ điểm đón hành khách đến điểm xuất phát chuyến"""
+  maxPickupRadiusKm: Float! = 10
+
+  """Tọa độ điểm đón hành khách muốn lên xe"""
+  origin: LatLngInput!
+
+  """Số ghế hành khách cần đặt"""
+  seatsNeeded: Int! = 1
+
+  """Khoảng thời gian chấp nhận quanh giờ tìm kiếm (phút)"""
+  timeWindowMinutes: Int! = 60
+
+  """Lọc theo loại phương tiện (tùy chọn — v2 UI)"""
+  vehicleType: VehicleType
 }
 
 input SignInInput {
@@ -366,6 +397,23 @@ type TripPricing {
   baseCostPerKm: Float!
   id: ID!
   totalEstimatedFare: Float!
+}
+
+type TripSearchMatch {
+  """Chuyến khớp tốt nhất (gần giờ + gần điểm đón/đến)"""
+  isBestMatch: Boolean!
+
+  """Khoảng cách (km) từ điểm đến hành khách đến điểm kết thúc chuyến"""
+  nearestDropoffDistanceKm: Float!
+
+  """Khoảng cách (km) từ điểm đón hành khách đến điểm xuất phát chuyến"""
+  nearestPickupDistanceKm: Float!
+
+  """Tên/địa chỉ điểm đón gần hành khách nhất trên chuyến"""
+  nearestPickupLabel: String!
+
+  """Chuyến đi PUBLISHED khớp tiêu chí tìm kiếm"""
+  trip: Trip!
 }
 
 """Trạng thái chuyến đi"""

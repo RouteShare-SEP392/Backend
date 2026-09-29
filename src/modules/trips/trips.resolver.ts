@@ -3,7 +3,10 @@ import { UseGuards } from '@nestjs/common';
 import { TripsService } from './trips.service';
 import { Trip } from './entities/trip.entity';
 import { CreateTripInput } from './dto/create-trip.input';
+import { SearchTripsInput } from './dto/search-trips.input';
+import { TripSearchMatch } from './dto/trip-search-match.dto';
 import { TripStatus } from './enums/trip-status.enum';
+import { Public } from '../../common/decorators/public.decorator';
 import { GqlJwtGuard } from '../../common/guards/gql-jwt.guard';
 import { RequireApprovedDriverGuard } from '../../common/guards/require-approved-driver.guard';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
@@ -33,5 +36,14 @@ export class TripsResolver {
   @Query(() => Trip, { description: 'Chi tiết chuyến đi' })
   async tripDetail(@Args('id', { type: () => ID }) id: string): Promise<Trip> {
     return this.tripsService.findTripById(id);
+  }
+
+  @Public()
+  @Query(() => [TripSearchMatch], {
+    description:
+      'Tìm chuyến PUBLISHED phù hợp (v1: query trực tiếp bảng trips theo điểm đón/đến, giờ, số ghế)',
+  })
+  async searchTrips(@Args('input') input: SearchTripsInput): Promise<TripSearchMatch[]> {
+    return this.tripsService.searchTrips(input);
   }
 }
