@@ -5,10 +5,13 @@ import { TripsService } from './trips.service';
 import { RoutingService } from '../../core/routing/routing.service';
 import { VehiclesService } from '../vehicles/vehicles.service';
 import { VerificationStatus } from '../../common/enums/verification-status.enum';
+import { TripStatus } from './enums/trip-status.enum';
+import { StopType } from './enums/stop-type.enum';
 
 describe('TripsService', () => {
   let service: TripsService;
   let vehiclesService: VehiclesService;
+  let mockGetMany: jest.Mock;
 
   const mockVehicle: any = {
     id: 'vehicle-123',
@@ -46,21 +49,38 @@ describe('TripsService', () => {
         },
         {
           provide: DataSource,
-          useValue: {
-            transaction: jest.fn(async (cb) => {
-              const mockEntityManager = {
-                create: jest.fn((entityClass, data) => ({ ...data })),
-                save: jest.fn((entityClassOrData, maybeData) => {
-                  const data = maybeData ?? entityClassOrData;
-                  if (Array.isArray(data)) {
-                    return Promise.resolve(data.map((item, idx) => ({ id: `stop-${idx}`, ...item })));
-                  }
-                  return Promise.resolve({ id: 'trip-123', ...data });
-                }),
-              };
-              return cb(mockEntityManager);
-            }),
-            getRepository: jest.fn(),
+          useFactory: () => {
+            mockGetMany = jest.fn().mockResolvedValue([]);
+            const queryBuilder = {
+              innerJoinAndSelect: jest.fn().mockReturnThis(),
+              leftJoinAndSelect: jest.fn().mockReturnThis(),
+              where: jest.fn().mockReturnThis(),
+              andWhere: jest.fn().mockReturnThis(),
+              orderBy: jest.fn().mockReturnThis(),
+              getMany: mockGetMany,
+            };
+            return {
+              transaction: jest.fn(async (cb) => {
+                const mockEntityManager = {
+                  create: jest.fn((entityClass, data) => ({ ...data })),
+                  save: jest.fn((entityClassOrData, maybeData) => {
+                    const data = maybeData ?? entityClassOrData;
+                    if (Array.isArray(data)) {
+                      return Promise.resolve(
+                        data.map((item, idx) => ({ id: `stop-${idx}`, ...item })),
+                      );
+                    }
+                    return Promise.resolve({ id: 'trip-123', ...data });
+                  }),
+                };
+                return cb(mockEntityManager);
+              }),
+              getRepository: jest.fn(() => ({
+                find: jest.fn(),
+                findOne: jest.fn(),
+                createQueryBuilder: jest.fn(() => queryBuilder),
+              })),
+            };
           },
         },
       ],
@@ -154,5 +174,84 @@ describe('TripsService', () => {
     expect(trip.totalDistanceKm).toBe(20);
     expect(trip.availableSeats).toBe(3);
     expect(trip.totalDurationMinutes).toBe(30);
+  });
+
+  describe('searchTrips', () => {
+    const passengerOrigin = { latitude: 10.77, longitude: 106.69 };
+    const passengerDestination = { latitude: 10.78, longitude: 106.7 };
+    const departureTime = new Date('2026-10-01T07:30:00.000Z');
+
+    const publishedTrip = {
+      id: 'trip-search-1',
+      status: TripStatus.PUBLISHED,
+      availableSeats: 2,
+      departureTime,
+      totalDistanceKm: 25,
+      driver: { id: 'd1', fullName: 'Driver A' },
+      vehicle: { id: 'v1', make: 'Toyota', model: 'Vios', plateNumber: '51A-12345' },
+      stops: [
+        {
+          stopType: StopType.ORIGIN,
+          stopName: 'FPT HCM',
+          stopAddress: 'FPT HCM',
+          latitude: 10.7701,
+          longitude: 106.6901,
+        },
+        {
+          stopType: StopType.DESTINATION,
+          stopName: 'Bến Thành',
+          stopAddress: 'Bến Thành',
+          latitude: 10.7801,
+          longitude: 106.7001,
+        },
+      ],
+    };
+
+    it('should return trips within pickup/dropoff radius and time window', async () => {
+      mockGetMany.mockResolvedValueOnce([publishedTrip]);
+
+      const results = await service.searchTrips({
+        origin: passengerOrigin,
+        destination: passengerDestination,
+        departureTime,
+        seatsNeeded: 1,
+        timeWindowMinutes: 60,
+        maxPickupRadiusKm: 10,
+        maxDropoffRadiusKm: 10,
+      });
+
+      expect(results).toHaveLength(1);
+      expect(results[0].trip.id).toBe('trip-search-1');
+      expect(results[0].nearestPickupLabel).toBe('FPT HCM');
+      expect(results[0].nearestPickupDistanceKm).toBeLessThan(1);
+      expect(results[0].isBestMatch).toBe(true);
+    });
+
+    it('should exclude trips when pickup is too far from passenger origin', async () => {
+      mockGetMany.mockResolvedValueOnce([
+        {
+          ...publishedTrip,
+          stops: [
+            {
+              ...publishedTrip.stops[0],
+              latitude: 10.9,
+              longitude: 106.9,
+            },
+            publishedTrip.stops[1],
+          ],
+        },
+      ]);
+
+      const results = await service.searchTrips({
+        origin: passengerOrigin,
+        destination: passengerDestination,
+        departureTime,
+        seatsNeeded: 1,
+        maxPickupRadiusKm: 5,
+        maxDropoffRadiusKm: 10,
+      });
+
+      expect(results).toHaveLength(0);
+    });
   });
 });
