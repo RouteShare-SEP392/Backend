@@ -95,3 +95,8 @@ export function mergeTerritoryResults(
   return merged;
 }
 
+export function findVietnamTerritoryById(placeId: string): PlaceResult | null {
+  if (placeId === 'vn-hoang-sa') return HOANG_SA;
+  if (placeId === 'vn-truong-sa') return TRUONG_SA;
+  return null;
+}

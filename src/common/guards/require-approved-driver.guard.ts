@@ -19,13 +19,14 @@ export class RequireApprovedDriverGuard implements CanActivate {
     const gqlContext = GqlExecutionContext.create(context);
     const req = gqlContext.getContext().req;
     const user = req?.user;
+    const userId = user?.id || user?.userId;
 
-    if (!user || !user.userId) {
+    if (!user || !userId) {
       throw new ForbiddenException('Yêu cầu đăng nhập để thực hiện hành động này.');
     }
 
     const driverProfile = await this.driverProfileRepo.findOne({
-      where: { userId: user.userId },
+      where: { userId },
     });
 
     if (!driverProfile || driverProfile.verificationStatus !== VerificationStatus.APPROVED) {

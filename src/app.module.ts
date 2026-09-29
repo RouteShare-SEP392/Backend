@@ -11,6 +11,7 @@ import { UsersModule } from './modules/users/users.module';
 import { AuthModule } from './modules/auth/auth.module';
 import { DriversModule } from './modules/drivers/drivers.module';
 import { VehiclesModule } from './modules/vehicles/vehicles.module';
+import { TripsModule } from './modules/trips/trips.module';
 import { RoutingModule } from './core/routing/routing.module';
 import { GeocodingModule } from './core/geocoding/geocoding.module';
 
@@ -30,6 +31,7 @@ import { GeocodingModule } from './core/geocoding/geocoding.module';
     AuthModule,
     DriversModule,
     VehiclesModule,
+    TripsModule,
   ],
 })
 export class AppModule {}

@@ -352,4 +352,53 @@ export class RedisService implements OnModuleInit, OnModuleDestroy {
     }
     return { allowed: true, remaining: maxAttempts - current };
   }
+
+  /**
+   * Generic JSON get with TTL support and in-memory fallback
+   */
+  async getJson<T>(key: string): Promise<T | null> {
+    if (this.isConnected && this.client) {
+      try {
+        const raw = await this.client.get(key);
+        if (raw) {
+          return JSON.parse(raw) as T;
+        }
+        return null;
+      } catch (err: any) {
+        this.logger.warn(`Redis getJson failed for ${key} (${err.message}), reading from in-memory`);
+      }
+    }
+
+    this.cleanExpiredInMemory();
+    const entry = this.inMemoryStore.get(key);
+    if (entry && entry.expiresAt > Date.now()) {
+      try {
+        return JSON.parse(entry.value) as T;
+      } catch {
+        return null;
+      }
+    }
+    return null;
+  }
+
+  /**
+   * Generic JSON set with TTL support and in-memory fallback
+   */
+  async setJson<T>(key: string, data: T, ttlSeconds: number): Promise<void> {
+    const raw = JSON.stringify(data);
+    if (this.isConnected && this.client) {
+      try {
+        await this.client.set(key, raw, 'EX', ttlSeconds);
+        return;
+      } catch (err: any) {
+        this.logger.warn(`Redis setJson failed for ${key} (${err.message}), using in-memory store`);
+      }
+    }
+
+    this.cleanExpiredInMemory();
+    this.inMemoryStore.set(key, {
+      value: raw,
+      expiresAt: Date.now() + ttlSeconds * 1000,
+    });
+  }
 }

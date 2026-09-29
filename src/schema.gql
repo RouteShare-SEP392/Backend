@@ -31,14 +31,35 @@ input CompleteGoogleOnboardingInput {
 }
 
 type ComputedRoute {
+  """Tổng quãng đường (km)"""
+  distanceKm: Float!
+
   """Tổng quãng đường (mét)"""
   distanceMeters: Int!
+
+  """Thời gian dự kiến (phút)"""
+  durationMinutes: Int!
 
   """Thời gian dự kiến (giây)"""
   durationSeconds: Int!
 
-  """Polyline tuyến đường"""
-  polyline: [RoutePoint!]!
+  """Danh sách tọa độ các điểm trên tuyến đường"""
+  points: [RoutePoint!]
+
+  """Chuỗi polyline mã hoá tọa độ lộ trình"""
+  polyline: String!
+}
+
+input CreateTripInput {
+  costPerKm: Float!
+  departureTime: DateTime!
+  destination: TripStopInput!
+  driverNotes: String
+  isInstantBooking: Boolean! = false
+  luggageAllowed: LuggageCapacity! = MEDIUM
+  origin: TripStopInput!
+  totalSeatsOffered: Int!
+  vehicleId: ID!
 }
 
 input CreateVehicleInput {
@@ -125,6 +146,14 @@ enum LicenseClass {
   E
 }
 
+"""Khả năng chứa hành lý"""
+enum LuggageCapacity {
+  LARGE
+  MEDIUM
+  NO_LUGGAGE
+  SMALL
+}
+
 type Mutation {
   """Dành cho Admin: Phê duyệt hoặc từ chối giấy tờ xác thực tài xế"""
   adminReviewDriverVerification(input: AdminReviewDriverVerificationInput!): DriverVerification!
@@ -136,6 +165,9 @@ type Mutation {
 
   """Hoàn tất liên kết số điện thoại cho tài khoản Google"""
   completeGoogleOnboarding(input: CompleteGoogleOnboardingInput!): AuthResponse!
+
+  """Tạo và đăng chuyến đi mới (Yêu cầu tài xế đã duyệt KYC)"""
+  createTrip(input: CreateTripInput!): Trip!
 
   """Đăng ký phương tiện di chuyển mới"""
   createVehicle(input: CreateVehicleInput!): Vehicle!
@@ -187,8 +219,8 @@ type PlaceResult {
   city: String
   district: String
   label: String!
-  latitude: Float!
-  longitude: Float!
+  latitude: Float
+  longitude: Float
   placeId: String!
   shortLabel: String
 }
@@ -234,14 +266,28 @@ type Query {
   """Lấy thông tin hồ sơ tài xế của người dùng hiện tại"""
   myDriverProfile: DriverProfile
 
+  """Danh sách chuyến đi của tài xế hiện tại"""
+  myPublishedTrips(status: TripStatus): [Trip!]!
+
   """Lấy danh sách các phương tiện đã đăng ký của người dùng hiện tại"""
   myVehicles: [Vehicle!]!
+
+  """Lấy chi tiết tọa độ và địa chỉ từ placeId (Lazy Place Detail)"""
+  placeDetail(placeId: String!): PlaceResult
 
   """Lấy địa chỉ từ tọa độ (reverse geocoding)"""
   reverseGeocode(latitude: Float!, longitude: Float!): PlaceResult
 
   """Tìm địa chỉ tại Việt Nam (Goong Autocomplete + Mapbox fallback)"""
   searchPlaces(limit: Int = 8, query: String!): [PlaceResult!]!
+
+  """
+  Tìm chuyến PUBLISHED phù hợp (v1: query trực tiếp bảng trips theo điểm đón/đến, giờ, số ghế)
+  """
+  searchTrips(input: SearchTripsInput!): [TripSearchMatch!]!
+
+  """Chi tiết chuyến đi"""
+  tripDetail(id: ID!): Trip!
 }
 
 input RegisterDriverProfileInput {
@@ -261,6 +307,32 @@ type RoutePoint {
   longitude: Float!
 }
 
+input SearchTripsInput {
+  """Thời gian khởi hành mong muốn (UTC ISO)"""
+  departureTime: DateTime!
+
+  """Tọa độ điểm đến hành khách muốn xuống xe"""
+  destination: LatLngInput!
+
+  """Bán kính tối đa (km) từ điểm đến hành khách đến điểm kết thúc chuyến"""
+  maxDropoffRadiusKm: Float! = 10
+
+  """Bán kính tối đa (km) từ điểm đón hành khách đến điểm xuất phát chuyến"""
+  maxPickupRadiusKm: Float! = 10
+
+  """Tọa độ điểm đón hành khách muốn lên xe"""
+  origin: LatLngInput!
+
+  """Số ghế hành khách cần đặt"""
+  seatsNeeded: Int! = 1
+
+  """Khoảng thời gian chấp nhận quanh giờ tìm kiếm (phút)"""
+  timeWindowMinutes: Int! = 60
+
+  """Lọc theo loại phương tiện (tùy chọn — v2 UI)"""
+  vehicleType: VehicleType
+}
+
 input SignInInput {
   """Email hoặc Số điện thoại của người dùng"""
   identifier: String!
@@ -273,6 +345,13 @@ input SignUpInput {
   otp: String!
   password: String!
   phone: String
+}
+
+"""Loại điểm dừng"""
+enum StopType {
+  DESTINATION
+  INTERMEDIATE_STOP
+  ORIGIN
 }
 
 input SubmitDriverVerificationInput {
@@ -289,6 +368,80 @@ input SubmitVehicleVerificationInput {
   documentType: VehicleVerificationType! = VEHICLE_REGISTRATION
   frontPhotoUrl: String!
   vehicleId: ID!
+}
+
+type Trip {
+  availableSeats: Int!
+  createdAt: DateTime!
+  departureTime: DateTime!
+  driver: User
+  driverId: ID!
+  driverNotes: String
+  estimatedArrivalTime: DateTime!
+  id: ID!
+  isInstantBooking: Boolean!
+  luggageAllowed: LuggageCapacity!
+  pricing: TripPricing
+  routePolyline: String
+  status: TripStatus!
+  stops: [TripStop]!
+  totalDistanceKm: Float!
+  totalDurationMinutes: Int!
+  totalSeatsOffered: Int!
+  updatedAt: DateTime!
+  vehicle: Vehicle
+  vehicleId: ID!
+}
+
+type TripPricing {
+  baseCostPerKm: Float!
+  id: ID!
+  totalEstimatedFare: Float!
+}
+
+type TripSearchMatch {
+  """Chuyến khớp tốt nhất (gần giờ + gần điểm đón/đến)"""
+  isBestMatch: Boolean!
+
+  """Khoảng cách (km) từ điểm đến hành khách đến điểm kết thúc chuyến"""
+  nearestDropoffDistanceKm: Float!
+
+  """Khoảng cách (km) từ điểm đón hành khách đến điểm xuất phát chuyến"""
+  nearestPickupDistanceKm: Float!
+
+  """Tên/địa chỉ điểm đón gần hành khách nhất trên chuyến"""
+  nearestPickupLabel: String!
+
+  """Chuyến đi PUBLISHED khớp tiêu chí tìm kiếm"""
+  trip: Trip!
+}
+
+"""Trạng thái chuyến đi"""
+enum TripStatus {
+  CANCELLED
+  COMPLETED
+  DRAFT
+  IN_PROGRESS
+  PUBLISHED
+}
+
+type TripStop {
+  id: ID!
+  latitude: Float!
+  longitude: Float!
+  plannedArrivalTime: DateTime!
+  plannedDepartureTime: DateTime!
+  sequenceOrder: Int!
+  stopAddress: String!
+  stopName: String!
+  stopType: StopType!
+}
+
+input TripStopInput {
+  latitude: Float!
+  longitude: Float!
+  stopAddress: String!
+  stopName: String!
 }
 
 type User {
