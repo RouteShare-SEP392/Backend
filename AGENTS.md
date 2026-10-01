@@ -86,3 +86,11 @@ Every agent modifying this repository MUST ensure the following production-grade
 - **Immediate Direct Response (No Wandering)**: Focus directly on the user's core intent. Read only the specific target file(s) needed for modification instead of scanning the entire codebase.
 - **Inline Execution Only (Zero Subagent Overhead)**: Do NOT spawn background subagents for normal interactive tasks. Always execute edits, creations, and commands directly (Inline) within the current conversation session for instant feedback.
 - **Lean Test Discipline (No Heavy Suite Spams)**: Do NOT run full Jest test suites touching remote Azure PostgreSQL for minor logic tweaks, single-file fixes, or UI changes. Only run full test suites during major workflow completions, core domain engine refactors, or before production commits.
+
+## 9. Rigorous Peer & Self Code Review Invariant (Vulnerabilities, Bottlenecks & Quality Assessment)
+- **Review Mindset**: Every code inspection, modification, or proposed implementation MUST apply rigorous peer review and self-review standards.
+- **Three Core Evaluation Pillars**:
+  1. **Lỗ hổng (Vulnerabilities & Security/State Flaws)**: Identify race conditions in seat booking/wallet transactions, authorization/ownership bypass (never trust client `userId`), missing input validations, state machine discrepancies, broken transaction rollbacks, and PII/credential leaks.
+  2. **Nút thắt cổ chai (Bottlenecks & Performance Pitfalls)**: Detect N+1 queries in GraphQL resolvers/relations, unindexed database columns, long pessimistic lock durations (`FOR UPDATE`), synchronous blocking of the Node.js event loop, and React Native render cascades.
+  3. **Điểm mạnh & Điểm yếu (Strengths & Weaknesses)**: Evaluate architectural alignment with the Modular Monolith & Domain Engines, clean separation of concerns, maintainability, technical debt, and 100% Vietnamese error masking compliance.
+- **Review Output Standards**: Categorize findings by severity (`Critical`, `Important`, `Minor`), pinpoint precise `file:line` locations, explain the concrete impact ("Why it matters"), acknowledge well-built patterns, and provide actionable remediation.

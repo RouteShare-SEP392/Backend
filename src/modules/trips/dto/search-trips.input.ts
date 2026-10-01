@@ -9,7 +9,7 @@ import {
   Min,
   ValidateNested,
 } from 'class-validator';
-import { LatLngInput } from '../../../core/routing/dto/lat-lng.input';
+import { LatLngInput } from '../../maps/dto/lat-lng.input';
 import { VehicleType } from '../../vehicles/enums/vehicle-type.enum';
 
 @InputType()

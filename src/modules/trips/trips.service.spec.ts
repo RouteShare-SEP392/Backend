@@ -2,7 +2,7 @@ import { Test, TestingModule } from '@nestjs/testing';
 import { BadRequestException, ForbiddenException } from '@nestjs/common';
 import { DataSource } from 'typeorm';
 import { TripsService } from './trips.service';
-import { RoutingService } from '../../core/routing/routing.service';
+import { RoutingService } from '../maps/routing.service';
 import { VehiclesService } from '../vehicles/vehicles.service';
 import { VerificationStatus } from '../../common/enums/verification-status.enum';
 import { TripStatus } from './enums/trip-status.enum';

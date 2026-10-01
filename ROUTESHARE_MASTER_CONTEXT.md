@@ -911,6 +911,7 @@ Ref: system_settings.updated_by > users.id
   - **Hiển thị bản đồ (Map Display)**: Sử dụng Mapbox Streets v12 vector tiles (`react-map-gl/mapbox` trên Web và `react-native-maps` trên Mobile) qua component `RouteMap` tương tác đầy đủ (zoom, pan, fitBounds).
   - **Tính toán lộ trình (Routing Engine)**: Goong Direction API (`https://rsapi.goong.io/Direction`) tính toán chính xác cự ly (km), thời gian di chuyển (phút) và Polyline lộ trình lái xe thực tế tại Việt Nam; tự động giải mã polyline sang mảng tọa độ `points: [{ latitude, longitude }]`; có cơ chế tự động chuyển hướng sang Mapbox Directions nếu Goong gián đoạn.
   - **Chủ quyền biển đảo**: Tích hợp các điểm đánh dấu quần đảo Hoàng Sa, Trường Sa, vùng biển Việt Nam (`vietnam-territories.ts`).
+  - **Backend Module Architecture (`src/modules/maps/`)**: Gom toàn bộ logic định vị và bản đồ vào `MapsModule` độc lập, bao gồm `GeocodingService` (Goong Autocomplete, Reverse Geocode, Territory matching, Redis cache 7 ngày), `RoutingService` (Goong Direction, Mapbox fallback, Redis cache 24h), `GeocodingResolver` và `RoutingResolver`. Thư mục `src/core/` giữ nguyên tính chất 100% thuần Infrastructure không chứa Resolver.
 - **PostGIS Concrete Trip Entities**:
   - `trips`: Lưu `route_geometry` (LineString SRID 4326), `route_polyline`, cự ly, thời gian, số ghế chia sẻ và trạng thái.
   - `trip_stops`: Lưu trạm đón/trả với `location` kiểu `geometry(Point, 4326)` được đánh chỉ mục không gian `GIST(location)`.
@@ -945,4 +946,9 @@ Ref: system_settings.updated_by > users.id
 
 1. **Direct Inline Execution**: Execute edits directly in the chat session for instant feedback; do not spawn subagents for normal interactive tasks.
 2. **Lean Testing**: Only run heavy test suites for major workflow completions or core engine refactors; do not spam test suites against remote RDS for simple tweaks.
-3. **Zero-Trust Security**: No unwhitelisted inputs (\`ValidationPipe\`), zero credential leaks in logs or git, 100% Vietnamese UI and error messages.
+3. **Zero-Trust Security**: No unwhitelisted inputs (`ValidationPipe`), zero credential leaks in logs or git, 100% Vietnamese UI and error messages.
+4. **Peer & Self Code Review Discipline**: Mọi đánh giá và triển khai mã nguồn phải luôn thực hiện theo tiêu chuẩn review nghiêm ngặt:
+   - **Lỗ hổng (Vulnerabilities)**: Rà soát race condition (đặt ghế, thanh toán ví), bypass phân quyền (`@CurrentUser()`), lỗi transaction rollback, hở PII, và vi phạm state machine.
+   - **Nút thắt cổ chai (Bottlenecks)**: Phát hiện N+1 queries trong GraphQL/TypeORM (bắt buộc dùng DataLoader), thiếu index (GIST PostGIS / B-tree), transaction locking (`FOR UPDATE`) quá mức, block event loop và render cascade trên mobile.
+   - **Điểm mạnh & Điểm yếu (Quality Assessment)**: Đánh giá tuân thủ Modular Monolith & Domain Engines (`CostSharingEngine`, `RouteMatchingEngine`), tách bạch trách nhiệm, nợ kỹ thuật và chuẩn hóa thông báo tiếng Việt.
+

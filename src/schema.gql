@@ -252,7 +252,9 @@ type Query {
   """Dành cho Admin: Lấy danh sách giấy tờ xe đang chờ duyệt"""
   adminPendingVehicleVerifications: [VehicleVerification!]!
 
-  """Tính tuyến đường lái xe qua OSRM (OpenStreetMap, region VN)"""
+  """
+  Tính tuyến đường lái xe qua Goong Maps (Direction API) kèm Mapbox fallback
+  """
   computeRoute(destination: LatLngInput!, origin: LatLngInput!): ComputedRoute!
 
   """

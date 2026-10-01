@@ -1,6 +1,6 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { RedisService } from '../redis/redis.service';
+import { RedisService } from '../../core/redis/redis.service';
 import { PlaceResult } from './dto/place-result.dto';
 import {
   matchVietnamTerritorySearch,
@@ -69,7 +69,6 @@ const DETAIL_CACHE_TTL = 7 * 86400; // 7 days
 export class GeocodingService {
   private readonly logger = new Logger(GeocodingService.name);
   private readonly goongApiKey: string;
-  private readonly placeDetailCache = new Map<string, PlaceResult>();
 
   constructor(
     private readonly configService: ConfigService,
@@ -125,15 +124,10 @@ export class GeocodingService {
     const territory = findVietnamTerritoryById(trimmedId);
     if (territory) return territory;
 
-    // 2. Check local memory cache
-    const memoryCached = this.placeDetailCache.get(trimmedId);
-    if (memoryCached) return memoryCached;
-
-    // 3. Check Redis cache
+    // 2. Check Redis cache
     const redisKey = `geo:detail:${trimmedId}`;
     const redisCached = await this.redisService.getJson<PlaceResult>(redisKey);
     if (redisCached) {
-      this.placeDetailCache.set(trimmedId, redisCached);
       return redisCached;
     }
 
@@ -170,7 +164,6 @@ export class GeocodingService {
         district,
       };
 
-      this.placeDetailCache.set(trimmedId, place);
       await this.redisService.setJson(redisKey, place, DETAIL_CACHE_TTL);
       return place;
     } catch (error) {

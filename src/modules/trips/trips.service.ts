@@ -15,7 +15,7 @@ import { TripPricing } from './entities/trip-pricing.entity';
 import { StopType } from './enums/stop-type.enum';
 import { TripStatus } from './enums/trip-status.enum';
 import { VehiclesService } from '../vehicles/vehicles.service';
-import { RoutingService } from '../../core/routing/routing.service';
+import { RoutingService } from '../maps/routing.service';
 import { VerificationStatus } from '../../common/enums/verification-status.enum';
 import { haversineKm } from './utils/geo-distance';
 
