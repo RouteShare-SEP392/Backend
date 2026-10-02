@@ -10,7 +10,7 @@ export class RoutingResolver {
 
   @Public()
   @Query(() => ComputedRoute, {
-    description: 'Tính tuyến đường lái xe qua OSRM (OpenStreetMap, region VN)',
+    description: 'Tính tuyến đường lái xe qua Goong Maps (Direction API) kèm Mapbox fallback',
   })
   computeRoute(
     @Args('origin') origin: LatLngInput,

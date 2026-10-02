@@ -35,10 +35,12 @@ All AI agents working in this repository MUST strictly follow these rules:
   - Seat reservations MUST run inside database transactions using pessimistic locking on the trip record (`SELECT * FROM trips WHERE id = $tripId FOR UPDATE`).
   - Prevent overselling by verifying `SUM(seats_booked) + requested_seats <= trips.total_seats_offered` on every overlapping leg.
   - Booking status (`PENDING`, `CONFIRMED`, `REJECTED`, `CANCELLED`, `COMPLETED`, `EXPIRED`), Trip status (`DRAFT`, `PUBLISHED`, `IN_PROGRESS`, `COMPLETED`, `CANCELLED`), and Payment status (`PENDING`, `PAID`, `PARTIALLY_REFUNDED`, `REFUNDED`, `FAILED`, `CANCELLED`) must be tracked in distinct state machines.
-- **Dynamic Cost Sharing & Operational Event Invariant**:
-  - Operational event log (`booking_stop_events`: `BOARD`, `ALIGHT`) records actual boarding.
-  - Finalized fare is calculated post-trip based on actual leg occupants: $SegmentPrice = \frac{LegDistance \times CostPerKm}{1 + ActualBoardedPassengers}$.
-  - Wishlist discount (from `driver_passenger_preferences`) is borne by the driver; platform fee is calculated on original base fare.
+- **Stop-Based Overlap & Spatial PostGIS Invariant**:
+  - Passenger search MUST use native PostGIS `ST_DWithin` on `trip_stops.location::geography` with `pickup_stop.sequence_order < dropoff_stop.sequence_order` and time window matching against `pickup_stop.planned_arrival_time`. Never load full trip lists into Node.js RAM to filter with JavaScript loops.
+  - Search radius default is 5km, capped at 5km maximum ceiling (`MAX_SEARCH_RADIUS_KM = 5`).
+  - Waypoints support: `CreateTripInput` accepts optional 1..N intermediate waypoints with sequence orders assigned incrementally between Origin (0) and Destination (N+1).
+  - Anti-Double-Booking / Schedule Conflict: Trip creation MUST strictly reject overlapping trips for the same driver or vehicle within a 30-minute buffer (`SCHEDULE_CONFLICT_BUFFER_MINUTES = 30`).
+  - Legal Stopping Responsibility: Driver is responsible for legal and safe stopping points in accordance with Vietnam Traffic Law (prohibiting pickup/dropoff on motorway lanes).
 
 ## 4. Engineering Discipline
 - Follow **YAGNI**, **DRY**, **KISS**. Use Redis for OTP caching and BullMQ for recurring trip generation. Do not prematurely introduce Kafka or microservices.
@@ -86,3 +88,11 @@ Every agent modifying this repository MUST ensure the following production-grade
 - **Immediate Direct Response (No Wandering)**: Focus directly on the user's core intent. Read only the specific target file(s) needed for modification instead of scanning the entire codebase.
 - **Inline Execution Only (Zero Subagent Overhead)**: Do NOT spawn background subagents for normal interactive tasks. Always execute edits, creations, and commands directly (Inline) within the current conversation session for instant feedback.
 - **Lean Test Discipline (No Heavy Suite Spams)**: Do NOT run full Jest test suites touching remote Azure PostgreSQL for minor logic tweaks, single-file fixes, or UI changes. Only run full test suites during major workflow completions, core domain engine refactors, or before production commits.
+
+## 9. Rigorous Peer & Self Code Review Invariant (Vulnerabilities, Bottlenecks & Quality Assessment)
+- **Review Mindset**: Every code inspection, modification, or proposed implementation MUST apply rigorous peer review and self-review standards.
+- **Three Core Evaluation Pillars**:
+  1. **Lỗ hổng (Vulnerabilities & Security/State Flaws)**: Identify race conditions in seat booking/wallet transactions, authorization/ownership bypass (never trust client `userId`), missing input validations, state machine discrepancies, broken transaction rollbacks, and PII/credential leaks.
+  2. **Nút thắt cổ chai (Bottlenecks & Performance Pitfalls)**: Detect N+1 queries in GraphQL resolvers/relations, unindexed database columns, long pessimistic lock durations (`FOR UPDATE`), synchronous blocking of the Node.js event loop, and React Native render cascades.
+  3. **Điểm mạnh & Điểm yếu (Strengths & Weaknesses)**: Evaluate architectural alignment with the Modular Monolith & Domain Engines, clean separation of concerns, maintainability, technical debt, and 100% Vietnamese error masking compliance.
+- **Review Output Standards**: Categorize findings by severity (`Critical`, `Important`, `Minor`), pinpoint precise `file:line` locations, explain the concrete impact ("Why it matters"), acknowledge well-built patterns, and provide actionable remediation.

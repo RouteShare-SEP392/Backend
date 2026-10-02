@@ -843,17 +843,25 @@ Ref: system_settings.updated_by > users.id
 
 ## 5. CORE BUSINESS LOGIC & ENGINES
 
-### 5.1 Route Matching Engine (Spatial PostGIS)
-1. **Trip Route Creation**:
+### 5.1 Route Matching Engine (Spatial PostGIS) & Schedule Conflict Invariant
+1. **Trip Route Creation & Waypoints Support**:
    - External Routing API generates polyline $\\to$ PostGIS \`geometry(LineString, 4326)\`.
-   - Stops stored as \`geometry(Point, 4326)\` with \`sequence_order\`.
-   - Legs (\`trip_legs\`) created for every consecutive stop pair with \`distance_km\`, \`cost_per_km\`, and \`segment_cost\`.
-2. **Passenger Search & Overlapping Buffer**:
-   - Spatial buffer matching:
+   - Stops stored as \`geometry(Point, 4326)\` with \`sequence_order\`:
+     - Origin: \`sequence_order = 0\`, \`stop_type = StopType.ORIGIN\`.
+     - Waypoints: \`sequence_order = 1..N\`, \`stop_type = StopType.INTERMEDIATE_STOP\`.
+     - Destination: \`sequence_order = N + 1\`, \`stop_type = StopType.DESTINATION\`.
+   - **Tài xế tự do chọn điểm dừng & Tự chịu trách nhiệm dừng đỗ**: Tài xế có thể chọn trạm dừng trung gian trên bản đồ; tài xế chịu trách nhiệm pháp lý tuân thủ Luật Giao thông Đường bộ (tuyệt đối không đón/trả trên lòng đường cao tốc).
+   - **Schedule Conflict Guard (Chống trùng lịch 30 phút)**: Chặn tạo chuyến nếu tài xế hoặc phương tiện đã có chuyến ở trạng thái \`PUBLISHED\` hoặc \`IN_PROGRESS\` giao thoa thời gian:
+     \`[departure_time - 30 phút, estimated_arrival_time + 30 phút]\` (\`SCHEDULE_CONFLICT_BUFFER_MINUTES = 30\`).
+2. **Passenger Search & Stop-Based Overlap (Native PostGIS Query)**:
+   - **Bán kính tìm kiếm**: Mặc định 5km, áp dụng trần tối đa 5km (\`MAX_SEARCH_RADIUS_KM = 5\`).
+   - **Khớp thời gian thực tế**: So sánh thời gian tìm kiếm với \`planned_arrival_time\` của chính trạm đón đó trong khung giờ \`[departure_time - timeWindowMinutes, departure_time + timeWindowMinutes]\`.
+   - **Spatial PostGIS Matching**:
      \`\`\`sql
-     WHERE ST_DWithin(ts_pickup.location, ST_SetSRID(ST_Point(lng1, lat1), 4326), radius)
-       AND ST_DWithin(ts_dropoff.location, ST_SetSRID(ST_Point(lng2, lat2), 4326), radius)
+     WHERE ST_DWithin(ts_pickup.location::geography, ST_SetSRID(ST_Point(lng1, lat1), 4326)::geography, radius_meters)
+       AND ST_DWithin(ts_dropoff.location::geography, ST_SetSRID(ST_Point(lng2, lat2), 4326)::geography, radius_meters)
        AND ts_pickup.sequence_order < ts_dropoff.sequence_order
+       AND ts_pickup.planned_arrival_time BETWEEN window_start AND window_end
      \`\`\`
 
 ### 5.2 Dynamic Seat Reservation & Overselling Prevention Invariant
@@ -911,6 +919,7 @@ Ref: system_settings.updated_by > users.id
   - **Hiển thị bản đồ (Map Display)**: Sử dụng Mapbox Streets v12 vector tiles (`react-map-gl/mapbox` trên Web và `react-native-maps` trên Mobile) qua component `RouteMap` tương tác đầy đủ (zoom, pan, fitBounds).
   - **Tính toán lộ trình (Routing Engine)**: Goong Direction API (`https://rsapi.goong.io/Direction`) tính toán chính xác cự ly (km), thời gian di chuyển (phút) và Polyline lộ trình lái xe thực tế tại Việt Nam; tự động giải mã polyline sang mảng tọa độ `points: [{ latitude, longitude }]`; có cơ chế tự động chuyển hướng sang Mapbox Directions nếu Goong gián đoạn.
   - **Chủ quyền biển đảo**: Tích hợp các điểm đánh dấu quần đảo Hoàng Sa, Trường Sa, vùng biển Việt Nam (`vietnam-territories.ts`).
+  - **Backend Module Architecture (`src/modules/maps/`)**: Gom toàn bộ logic định vị và bản đồ vào `MapsModule` độc lập, bao gồm `GeocodingService` (Goong Autocomplete, Reverse Geocode, Territory matching, Redis cache 7 ngày), `RoutingService` (Goong Direction, Mapbox fallback, Redis cache 24h), `GeocodingResolver` và `RoutingResolver`. Thư mục `src/core/` giữ nguyên tính chất 100% thuần Infrastructure không chứa Resolver.
 - **PostGIS Concrete Trip Entities**:
   - `trips`: Lưu `route_geometry` (LineString SRID 4326), `route_polyline`, cự ly, thời gian, số ghế chia sẻ và trạng thái.
   - `trip_stops`: Lưu trạm đón/trả với `location` kiểu `geometry(Point, 4326)` được đánh chỉ mục không gian `GIST(location)`.
@@ -945,4 +954,9 @@ Ref: system_settings.updated_by > users.id
 
 1. **Direct Inline Execution**: Execute edits directly in the chat session for instant feedback; do not spawn subagents for normal interactive tasks.
 2. **Lean Testing**: Only run heavy test suites for major workflow completions or core engine refactors; do not spam test suites against remote RDS for simple tweaks.
-3. **Zero-Trust Security**: No unwhitelisted inputs (\`ValidationPipe\`), zero credential leaks in logs or git, 100% Vietnamese UI and error messages.
+3. **Zero-Trust Security**: No unwhitelisted inputs (`ValidationPipe`), zero credential leaks in logs or git, 100% Vietnamese UI and error messages.
+4. **Peer & Self Code Review Discipline**: Mọi đánh giá và triển khai mã nguồn phải luôn thực hiện theo tiêu chuẩn review nghiêm ngặt:
+   - **Lỗ hổng (Vulnerabilities)**: Rà soát race condition (đặt ghế, thanh toán ví), bypass phân quyền (`@CurrentUser()`), lỗi transaction rollback, hở PII, và vi phạm state machine.
+   - **Nút thắt cổ chai (Bottlenecks)**: Phát hiện N+1 queries trong GraphQL/TypeORM (bắt buộc dùng DataLoader), thiếu index (GIST PostGIS / B-tree), transaction locking (`FOR UPDATE`) quá mức, block event loop và render cascade trên mobile.
+   - **Điểm mạnh & Điểm yếu (Quality Assessment)**: Đánh giá tuân thủ Modular Monolith & Domain Engines (`CostSharingEngine`, `RouteMatchingEngine`), tách bạch trách nhiệm, nợ kỹ thuật và chuẩn hóa thông báo tiếng Việt.
+

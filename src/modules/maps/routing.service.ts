@@ -1,5 +1,6 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
+import { RedisService } from '../../core/redis/redis.service';
 import { LatLngInput } from './dto/lat-lng.input';
 import { ComputedRoute } from './dto/route-result.dto';
 
@@ -17,13 +18,18 @@ interface GoongDirectionResponse {
   routes?: GoongDirectionRoute[];
 }
 
+const ROUTE_CACHE_TTL = 86400; // 24 hours
+
 @Injectable()
 export class RoutingService {
   private readonly logger = new Logger(RoutingService.name);
   private readonly goongApiKey: string;
   private readonly mapboxToken: string;
 
-  constructor(private readonly configService: ConfigService) {
+  constructor(
+    private readonly configService: ConfigService,
+    private readonly redisService: RedisService,
+  ) {
     this.goongApiKey = this.configService.get<string>('GOONG_API_KEY', '');
     this.mapboxToken = this.configService.get<string>('MAPBOX_ACCESS_TOKEN', '');
     if (!this.goongApiKey && !this.mapboxToken) {
@@ -32,17 +38,28 @@ export class RoutingService {
   }
 
   async computeRoute(origin: LatLngInput, destination: LatLngInput): Promise<ComputedRoute> {
+    const cacheKey = `route:${origin.latitude.toFixed(4)},${origin.longitude.toFixed(4)}:${destination.latitude.toFixed(4)},${destination.longitude.toFixed(4)}`;
+    const cached = await this.redisService.getJson<ComputedRoute>(cacheKey);
+    if (cached) {
+      return cached;
+    }
+
+    let result: ComputedRoute | null = null;
+
     if (this.goongApiKey) {
-      const goongResult = await this.tryGoongRoute(origin, destination);
-      if (goongResult) return goongResult;
+      result = await this.tryGoongRoute(origin, destination);
     }
 
-    if (this.mapboxToken) {
-      const mapboxResult = await this.tryMapboxRoute(origin, destination);
-      if (mapboxResult) return mapboxResult;
+    if (!result && this.mapboxToken) {
+      result = await this.tryMapboxRoute(origin, destination);
     }
 
-    return this.buildStraightLineFallback(origin, destination);
+    if (!result) {
+      result = this.buildStraightLineFallback(origin, destination);
+    }
+
+    await this.redisService.setJson(cacheKey, result, ROUTE_CACHE_TTL);
+    return result;
   }
 
   private async tryGoongRoute(
@@ -99,7 +116,7 @@ export class RoutingService {
 
     const coords = `${origin.longitude},${origin.latitude};${destination.longitude},${destination.latitude}`;
     const params = new URLSearchParams({
-      geometries: 'geojson',
+      geometries: 'polyline',
       overview: 'full',
       language: 'vi',
       access_token: this.mapboxToken,
@@ -107,7 +124,7 @@ export class RoutingService {
     const url = `https://api.mapbox.com/directions/v5/mapbox/driving/${coords}?${params.toString()}`;
 
     try {
-      const response = await fetch(url, { signal: AbortSignal.timeout(10000) });
+      const response = await fetch(url, { signal: AbortSignal.timeout(5000) });
       if (!response.ok) {
         this.logger.warn(`Mapbox Directions HTTP ${response.status}`);
         return null;
@@ -121,18 +138,18 @@ export class RoutingService {
         route.distance ?? this.estimateDistanceMeters(origin, destination),
       );
       const durationSeconds = Math.round(route.duration ?? 0);
-      const coordinates: [number, number][] = route.geometry?.coordinates ?? [];
-      const points = coordinates.map(([longitude, latitude]) => ({ latitude, longitude }));
+      const polyline = (typeof route.geometry === 'string' ? route.geometry : '') ?? '';
+      const decodedPoints = polyline ? this.decodePolyline(polyline) : [];
 
       return {
         distanceMeters,
         distanceKm: Math.round((distanceMeters / 1000) * 10) / 10,
         durationSeconds,
         durationMinutes: Math.ceil(durationSeconds / 60),
-        polyline: '',
+        polyline,
         points:
-          points.length > 0
-            ? points
+          decodedPoints.length > 0
+            ? decodedPoints
             : [
                 { latitude: origin.latitude, longitude: origin.longitude },
                 { latitude: destination.latitude, longitude: destination.longitude },
@@ -180,20 +197,50 @@ export class RoutingService {
     return coordinates;
   }
 
+  private encodePolyline(points: { latitude: number; longitude: number }[], precision = 5): string {
+    const factor = Math.pow(10, precision);
+    let output = '';
+    let prevLat = 0;
+    let prevLng = 0;
+
+    for (const point of points) {
+      const lat = Math.round(point.latitude * factor);
+      const lng = Math.round(point.longitude * factor);
+      output += this.encodeSignedNumber(lat - prevLat);
+      output += this.encodeSignedNumber(lng - prevLng);
+      prevLat = lat;
+      prevLng = lng;
+    }
+    return output;
+  }
+
+  private encodeSignedNumber(num: number): string {
+    let sgnNum = num < 0 ? ~(num << 1) : num << 1;
+    let encodeString = '';
+    while (sgnNum >= 0x20) {
+      encodeString += String.fromCharCode((0x20 | (sgnNum & 0x1f)) + 63);
+      sgnNum >>= 5;
+    }
+    encodeString += String.fromCharCode(sgnNum + 63);
+    return encodeString;
+  }
+
   private buildStraightLineFallback(origin: LatLngInput, destination: LatLngInput): ComputedRoute {
     const distanceMeters = this.estimateDistanceMeters(origin, destination);
     const durationSeconds = Math.round((distanceMeters / 1000 / 30) * 3600); // Giả định vận tốc 30 km/h
+    const points = [
+      { latitude: origin.latitude, longitude: origin.longitude },
+      { latitude: destination.latitude, longitude: destination.longitude },
+    ];
+    const polyline = this.encodePolyline(points);
 
     return {
       distanceMeters,
       distanceKm: Math.round((distanceMeters / 1000) * 10) / 10,
       durationSeconds,
       durationMinutes: Math.ceil(durationSeconds / 60),
-      polyline: '',
-      points: [
-        { latitude: origin.latitude, longitude: origin.longitude },
-        { latitude: destination.latitude, longitude: destination.longitude },
-      ],
+      polyline,
+      points,
     };
   }
 

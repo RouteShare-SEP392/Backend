@@ -9,7 +9,7 @@ import {
   Min,
   ValidateNested,
 } from 'class-validator';
-import { LatLngInput } from '../../../core/routing/dto/lat-lng.input';
+import { LatLngInput } from '../../maps/dto/lat-lng.input';
 import { VehicleType } from '../../vehicles/enums/vehicle-type.enum';
 
 @InputType()
@@ -46,22 +46,22 @@ export class SearchTripsInput {
   timeWindowMinutes?: number = 60;
 
   @Field(() => Float, {
-    defaultValue: 10,
-    description: 'Bán kính tối đa (km) từ điểm đón hành khách đến điểm xuất phát chuyến',
+    defaultValue: 5,
+    description: 'Bán kính tối đa (km) từ điểm đón hành khách đến trạm đón (mặc định 5km, tối đa 5km)',
   })
   @IsOptional()
-  @Min(1)
+  @Min(0.5)
   @Max(50)
-  maxPickupRadiusKm?: number = 10;
+  maxPickupRadiusKm?: number = 5;
 
   @Field(() => Float, {
-    defaultValue: 10,
-    description: 'Bán kính tối đa (km) từ điểm đến hành khách đến điểm kết thúc chuyến',
+    defaultValue: 5,
+    description: 'Bán kính tối đa (km) từ điểm đến hành khách đến trạm trả (mặc định 5km, tối đa 5km)',
   })
   @IsOptional()
-  @Min(1)
+  @Min(0.5)
   @Max(50)
-  maxDropoffRadiusKm?: number = 10;
+  maxDropoffRadiusKm?: number = 5;
 
   @Field(() => VehicleType, {
     nullable: true,

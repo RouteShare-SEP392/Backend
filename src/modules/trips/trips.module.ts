@@ -6,14 +6,14 @@ import { Trip } from './entities/trip.entity';
 import { TripStop } from './entities/trip-stop.entity';
 import { TripPricing } from './entities/trip-pricing.entity';
 import { VehiclesModule } from '../vehicles/vehicles.module';
-import { RoutingModule } from '../../core/routing/routing.module';
+import { MapsModule } from '../maps/maps.module';
 import { DriversModule } from '../drivers/drivers.module';
 
 @Module({
   imports: [
     TypeOrmModule.forFeature([Trip, TripStop, TripPricing]),
     VehiclesModule,
-    RoutingModule,
+    MapsModule,
     DriversModule,
   ],
   providers: [TripsService, TripsResolver],
