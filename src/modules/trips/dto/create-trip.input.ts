@@ -57,6 +57,15 @@ export class CreateTripInput {
   @Type(() => TripStopInput)
   destination: TripStopInput;
 
+  @Field(() => [TripStopInput], {
+    nullable: true,
+    description: 'Danh sách các trạm dừng trung gian dọc lộ trình (tùy chọn)',
+  })
+  @IsOptional()
+  @ValidateNested({ each: true })
+  @Type(() => TripStopInput)
+  waypoints?: TripStopInput[];
+
   @Field(() => Float)
   @IsNumber({}, { message: 'Đơn giá chia sẻ chi phí không hợp lệ' })
   @Min(500, { message: 'Đơn giá tối thiểu là 500 VNĐ / km' })

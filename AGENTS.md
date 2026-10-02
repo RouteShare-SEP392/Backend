@@ -35,10 +35,12 @@ All AI agents working in this repository MUST strictly follow these rules:
   - Seat reservations MUST run inside database transactions using pessimistic locking on the trip record (`SELECT * FROM trips WHERE id = $tripId FOR UPDATE`).
   - Prevent overselling by verifying `SUM(seats_booked) + requested_seats <= trips.total_seats_offered` on every overlapping leg.
   - Booking status (`PENDING`, `CONFIRMED`, `REJECTED`, `CANCELLED`, `COMPLETED`, `EXPIRED`), Trip status (`DRAFT`, `PUBLISHED`, `IN_PROGRESS`, `COMPLETED`, `CANCELLED`), and Payment status (`PENDING`, `PAID`, `PARTIALLY_REFUNDED`, `REFUNDED`, `FAILED`, `CANCELLED`) must be tracked in distinct state machines.
-- **Dynamic Cost Sharing & Operational Event Invariant**:
-  - Operational event log (`booking_stop_events`: `BOARD`, `ALIGHT`) records actual boarding.
-  - Finalized fare is calculated post-trip based on actual leg occupants: $SegmentPrice = \frac{LegDistance \times CostPerKm}{1 + ActualBoardedPassengers}$.
-  - Wishlist discount (from `driver_passenger_preferences`) is borne by the driver; platform fee is calculated on original base fare.
+- **Stop-Based Overlap & Spatial PostGIS Invariant**:
+  - Passenger search MUST use native PostGIS `ST_DWithin` on `trip_stops.location::geography` with `pickup_stop.sequence_order < dropoff_stop.sequence_order` and time window matching against `pickup_stop.planned_arrival_time`. Never load full trip lists into Node.js RAM to filter with JavaScript loops.
+  - Search radius default is 5km, capped at 5km maximum ceiling (`MAX_SEARCH_RADIUS_KM = 5`).
+  - Waypoints support: `CreateTripInput` accepts optional 1..N intermediate waypoints with sequence orders assigned incrementally between Origin (0) and Destination (N+1).
+  - Anti-Double-Booking / Schedule Conflict: Trip creation MUST strictly reject overlapping trips for the same driver or vehicle within a 30-minute buffer (`SCHEDULE_CONFLICT_BUFFER_MINUTES = 30`).
+  - Legal Stopping Responsibility: Driver is responsible for legal and safe stopping points in accordance with Vietnam Traffic Law (prohibiting pickup/dropoff on motorway lanes).
 
 ## 4. Engineering Discipline
 - Follow **YAGNI**, **DRY**, **KISS**. Use Redis for OTP caching and BullMQ for recurring trip generation. Do not prematurely introduce Kafka or microservices.

@@ -843,17 +843,25 @@ Ref: system_settings.updated_by > users.id
 
 ## 5. CORE BUSINESS LOGIC & ENGINES
 
-### 5.1 Route Matching Engine (Spatial PostGIS)
-1. **Trip Route Creation**:
+### 5.1 Route Matching Engine (Spatial PostGIS) & Schedule Conflict Invariant
+1. **Trip Route Creation & Waypoints Support**:
    - External Routing API generates polyline $\\to$ PostGIS \`geometry(LineString, 4326)\`.
-   - Stops stored as \`geometry(Point, 4326)\` with \`sequence_order\`.
-   - Legs (\`trip_legs\`) created for every consecutive stop pair with \`distance_km\`, \`cost_per_km\`, and \`segment_cost\`.
-2. **Passenger Search & Overlapping Buffer**:
-   - Spatial buffer matching:
+   - Stops stored as \`geometry(Point, 4326)\` with \`sequence_order\`:
+     - Origin: \`sequence_order = 0\`, \`stop_type = StopType.ORIGIN\`.
+     - Waypoints: \`sequence_order = 1..N\`, \`stop_type = StopType.INTERMEDIATE_STOP\`.
+     - Destination: \`sequence_order = N + 1\`, \`stop_type = StopType.DESTINATION\`.
+   - **Tài xế tự do chọn điểm dừng & Tự chịu trách nhiệm dừng đỗ**: Tài xế có thể chọn trạm dừng trung gian trên bản đồ; tài xế chịu trách nhiệm pháp lý tuân thủ Luật Giao thông Đường bộ (tuyệt đối không đón/trả trên lòng đường cao tốc).
+   - **Schedule Conflict Guard (Chống trùng lịch 30 phút)**: Chặn tạo chuyến nếu tài xế hoặc phương tiện đã có chuyến ở trạng thái \`PUBLISHED\` hoặc \`IN_PROGRESS\` giao thoa thời gian:
+     \`[departure_time - 30 phút, estimated_arrival_time + 30 phút]\` (\`SCHEDULE_CONFLICT_BUFFER_MINUTES = 30\`).
+2. **Passenger Search & Stop-Based Overlap (Native PostGIS Query)**:
+   - **Bán kính tìm kiếm**: Mặc định 5km, áp dụng trần tối đa 5km (\`MAX_SEARCH_RADIUS_KM = 5\`).
+   - **Khớp thời gian thực tế**: So sánh thời gian tìm kiếm với \`planned_arrival_time\` của chính trạm đón đó trong khung giờ \`[departure_time - timeWindowMinutes, departure_time + timeWindowMinutes]\`.
+   - **Spatial PostGIS Matching**:
      \`\`\`sql
-     WHERE ST_DWithin(ts_pickup.location, ST_SetSRID(ST_Point(lng1, lat1), 4326), radius)
-       AND ST_DWithin(ts_dropoff.location, ST_SetSRID(ST_Point(lng2, lat2), 4326), radius)
+     WHERE ST_DWithin(ts_pickup.location::geography, ST_SetSRID(ST_Point(lng1, lat1), 4326)::geography, radius_meters)
+       AND ST_DWithin(ts_dropoff.location::geography, ST_SetSRID(ST_Point(lng2, lat2), 4326)::geography, radius_meters)
        AND ts_pickup.sequence_order < ts_dropoff.sequence_order
+       AND ts_pickup.planned_arrival_time BETWEEN window_start AND window_end
      \`\`\`
 
 ### 5.2 Dynamic Seat Reservation & Overselling Prevention Invariant

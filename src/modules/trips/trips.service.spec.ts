@@ -12,6 +12,8 @@ describe('TripsService', () => {
   let service: TripsService;
   let vehiclesService: VehiclesService;
   let mockGetMany: jest.Mock;
+  let mockGetOne: jest.Mock;
+  let savedStopsRecord: any[] = [];
 
   const mockVehicle: any = {
     id: 'vehicle-123',
@@ -32,6 +34,7 @@ describe('TripsService', () => {
   };
 
   beforeEach(async () => {
+    savedStopsRecord = [];
     const module: TestingModule = await Test.createTestingModule({
       providers: [
         TripsService,
@@ -51,13 +54,16 @@ describe('TripsService', () => {
           provide: DataSource,
           useFactory: () => {
             mockGetMany = jest.fn().mockResolvedValue([]);
+            mockGetOne = jest.fn().mockResolvedValue(null);
             const queryBuilder = {
               innerJoinAndSelect: jest.fn().mockReturnThis(),
               leftJoinAndSelect: jest.fn().mockReturnThis(),
+              innerJoin: jest.fn().mockReturnThis(),
               where: jest.fn().mockReturnThis(),
               andWhere: jest.fn().mockReturnThis(),
               orderBy: jest.fn().mockReturnThis(),
               getMany: mockGetMany,
+              getOne: mockGetOne,
             };
             return {
               transaction: jest.fn(async (cb) => {
@@ -66,6 +72,7 @@ describe('TripsService', () => {
                   save: jest.fn((entityClassOrData, maybeData) => {
                     const data = maybeData ?? entityClassOrData;
                     if (Array.isArray(data)) {
+                      savedStopsRecord = data;
                       return Promise.resolve(
                         data.map((item, idx) => ({ id: `stop-${idx}`, ...item })),
                       );
@@ -134,7 +141,7 @@ describe('TripsService', () => {
     const input = {
       vehicleId: 'vehicle-123',
       departureTime: new Date(Date.now() + 3600000),
-      totalSeatsOffered: 5, // Vehicle has 5 seats, max allowed is 4 (seatCapacity - 1)
+      totalSeatsOffered: 5,
       origin: { stopName: 'A', stopAddress: 'A', latitude: 10, longitude: 106 },
       destination: { stopName: 'B', stopAddress: 'B', latitude: 10.1, longitude: 106.1 },
       costPerKm: 1200,
@@ -146,7 +153,26 @@ describe('TripsService', () => {
   it('should reject trip creation if departure time is in the past', async () => {
     const input = {
       vehicleId: 'vehicle-123',
-      departureTime: new Date(Date.now() - 3600000), // In the past
+      departureTime: new Date(Date.now() - 3600000),
+      totalSeatsOffered: 3,
+      origin: { stopName: 'A', stopAddress: 'A', latitude: 10, longitude: 106 },
+      destination: { stopName: 'B', stopAddress: 'B', latitude: 10.1, longitude: 106.1 },
+      costPerKm: 1200,
+    };
+
+    await expect(service.createTrip('driver-123', input as any)).rejects.toThrow(BadRequestException);
+  });
+
+  it('should reject trip creation if driver or vehicle has a conflicting trip within 30-min buffer', async () => {
+    mockGetOne.mockResolvedValueOnce({
+      id: 'existing-conflict-trip',
+      status: TripStatus.PUBLISHED,
+    });
+
+    const departureTime = new Date(Date.now() + 3600000);
+    const input = {
+      vehicleId: 'vehicle-123',
+      departureTime,
       totalSeatsOffered: 3,
       origin: { stopName: 'A', stopAddress: 'A', latitude: 10, longitude: 106 },
       destination: { stopName: 'B', stopAddress: 'B', latitude: 10.1, longitude: 106.1 },
@@ -176,6 +202,40 @@ describe('TripsService', () => {
     expect(trip.totalDurationMinutes).toBe(30);
   });
 
+  it('should support creating trip with intermediate waypoints and assign correct sequences', async () => {
+    const departureTime = new Date(Date.now() + 3600000);
+    const input = {
+      vehicleId: 'vehicle-123',
+      departureTime,
+      totalSeatsOffered: 3,
+      origin: { stopName: 'Hà Nội', stopAddress: 'Hà Nội', latitude: 21.0, longitude: 105.8 },
+      destination: { stopName: 'Hải Phòng', stopAddress: 'Hải Phòng', latitude: 20.8, longitude: 106.6 },
+      waypoints: [
+        { stopName: 'Hưng Yên', stopAddress: 'Hưng Yên', latitude: 20.9, longitude: 106.0 },
+        { stopName: 'Hải Dương', stopAddress: 'Hải Dương', latitude: 20.94, longitude: 106.3 },
+      ],
+      costPerKm: 1200,
+    };
+
+    const trip = await service.createTrip('driver-123', input as any);
+
+    expect(trip).toBeDefined();
+    expect(savedStopsRecord).toHaveLength(4);
+    expect(savedStopsRecord[0].sequenceOrder).toBe(0);
+    expect(savedStopsRecord[0].stopType).toBe(StopType.ORIGIN);
+
+    expect(savedStopsRecord[1].sequenceOrder).toBe(1);
+    expect(savedStopsRecord[1].stopName).toBe('Hưng Yên');
+    expect(savedStopsRecord[1].stopType).toBe(StopType.INTERMEDIATE_STOP);
+
+    expect(savedStopsRecord[2].sequenceOrder).toBe(2);
+    expect(savedStopsRecord[2].stopName).toBe('Hải Dương');
+
+    expect(savedStopsRecord[3].sequenceOrder).toBe(3);
+    expect(savedStopsRecord[3].stopName).toBe('Hải Phòng');
+    expect(savedStopsRecord[3].stopType).toBe(StopType.DESTINATION);
+  });
+
   describe('searchTrips', () => {
     const passengerOrigin = { latitude: 10.77, longitude: 106.69 };
     const passengerDestination = { latitude: 10.78, longitude: 106.7 };
@@ -191,18 +251,22 @@ describe('TripsService', () => {
       vehicle: { id: 'v1', make: 'Toyota', model: 'Vios', plateNumber: '51A-12345' },
       stops: [
         {
+          sequenceOrder: 0,
           stopType: StopType.ORIGIN,
           stopName: 'FPT HCM',
           stopAddress: 'FPT HCM',
           latitude: 10.7701,
           longitude: 106.6901,
+          plannedArrivalTime: departureTime,
         },
         {
+          sequenceOrder: 1,
           stopType: StopType.DESTINATION,
           stopName: 'Bến Thành',
           stopAddress: 'Bến Thành',
           latitude: 10.7801,
           longitude: 106.7001,
+          plannedArrivalTime: new Date(departureTime.getTime() + 1800000),
         },
       ],
     };
@@ -216,8 +280,8 @@ describe('TripsService', () => {
         departureTime,
         seatsNeeded: 1,
         timeWindowMinutes: 60,
-        maxPickupRadiusKm: 10,
-        maxDropoffRadiusKm: 10,
+        maxPickupRadiusKm: 5,
+        maxDropoffRadiusKm: 5,
       });
 
       expect(results).toHaveLength(1);
@@ -225,6 +289,99 @@ describe('TripsService', () => {
       expect(results[0].nearestPickupLabel).toBe('FPT HCM');
       expect(results[0].nearestPickupDistanceKm).toBeLessThan(1);
       expect(results[0].isBestMatch).toBe(true);
+    });
+
+    it('should match passenger boarding at an intermediate waypoint (Stop-Based Overlap)', async () => {
+      const tripWithWaypoint = {
+        ...publishedTrip,
+        id: 'trip-overlap-waypoint',
+        stops: [
+          {
+            sequenceOrder: 0,
+            stopType: StopType.ORIGIN,
+            stopName: 'Thủ Đức',
+            stopAddress: 'Thủ Đức',
+            latitude: 10.85,
+            longitude: 106.75, // > 10km from passenger origin
+            plannedArrivalTime: new Date(departureTime.getTime() - 1800000),
+          },
+          {
+            sequenceOrder: 1,
+            stopType: StopType.INTERMEDIATE_STOP,
+            stopName: 'FPT HCM (Trạm đón)',
+            stopAddress: 'FPT HCM',
+            latitude: 10.7701,
+            longitude: 106.6901, // Near passenger origin!
+            plannedArrivalTime: departureTime,
+          },
+          {
+            sequenceOrder: 2,
+            stopType: StopType.DESTINATION,
+            stopName: 'Bến Thành (Trạm trả)',
+            stopAddress: 'Bến Thành',
+            latitude: 10.7801,
+            longitude: 106.7001, // Near passenger destination!
+            plannedArrivalTime: new Date(departureTime.getTime() + 1800000),
+          },
+        ],
+      };
+
+      mockGetMany.mockResolvedValueOnce([tripWithWaypoint]);
+
+      const results = await service.searchTrips({
+        origin: passengerOrigin,
+        destination: passengerDestination,
+        departureTime,
+        seatsNeeded: 1,
+      });
+
+      expect(results).toHaveLength(1);
+      expect(results[0].nearestPickupLabel).toBe('FPT HCM (Trạm đón)');
+      expect(results[0].nearestPickupDistanceKm).toBeLessThan(1);
+      expect(results[0].isBestMatch).toBe(true);
+    });
+
+    it('should reject trip if passenger travels backwards against trip direction', async () => {
+      const hanoiCoords = { latitude: 21.03, longitude: 105.85 };
+      const bacNinhCoords = { latitude: 21.18, longitude: 106.07 }; // ~25km away from Hanoi
+
+      const reversedTrip = {
+        ...publishedTrip,
+        id: 'trip-reversed',
+        stops: [
+          {
+            sequenceOrder: 0,
+            stopType: StopType.ORIGIN,
+            stopName: 'Bắc Ninh (Xuất phát)',
+            stopAddress: 'Bắc Ninh',
+            latitude: bacNinhCoords.latitude,
+            longitude: bacNinhCoords.longitude,
+            plannedArrivalTime: departureTime,
+          },
+          {
+            sequenceOrder: 1,
+            stopType: StopType.DESTINATION,
+            stopName: 'Hà Nội (Đích đến)',
+            stopAddress: 'Hà Nội',
+            latitude: hanoiCoords.latitude,
+            longitude: hanoiCoords.longitude,
+            plannedArrivalTime: new Date(departureTime.getTime() + 1800000),
+          },
+        ],
+      };
+
+      mockGetMany.mockResolvedValueOnce([reversedTrip]);
+
+      const results = await service.searchTrips({
+        origin: hanoiCoords,
+        destination: bacNinhCoords,
+        departureTime,
+        seatsNeeded: 1,
+      });
+
+      // Passenger wants Hanoi -> Bac Ninh, but trip goes Bac Ninh (0) -> Hanoi (1)
+      // Sequence order condition prevents reverse travel -> 0 matches!
+      expect(results).toHaveLength(0);
     });
 
     it('should exclude trips when pickup is too far from passenger origin', async () => {
@@ -248,7 +405,7 @@ describe('TripsService', () => {
         departureTime,
         seatsNeeded: 1,
         maxPickupRadiusKm: 5,
-        maxDropoffRadiusKm: 10,
+        maxDropoffRadiusKm: 5,
       });
 
       expect(results).toHaveLength(0);
