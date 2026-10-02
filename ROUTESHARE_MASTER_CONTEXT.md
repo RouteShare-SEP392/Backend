@@ -148,6 +148,7 @@ enum trip_status {
   IN_PROGRESS
   COMPLETED
   CANCELLED
+  EXPIRED
 }
 
 enum stop_type {
@@ -247,6 +248,21 @@ enum report_status {
   REJECTED
 }
 
+enum violation_type {
+  NO_SHOW_WITH_PASSENGERS
+  EXPIRED_WITHOUT_PASSENGERS
+  LATE_CANCELLATION
+  PASSENGER_REPORT
+}
+
+enum penalty_action {
+  NONE
+  WARNING_SENT
+  SUSPENDED_24H
+  SUSPENDED_72H
+  REVOKED_DRIVER_LICENSE
+}
+
 // =====================================================
 // 2. USER & PREFERENCES
 // =====================================================
@@ -290,6 +306,8 @@ Table user_preferences {
 Table driver_profiles {
   id uuid [pk]
   user_id uuid [unique, not null]
+  no_show_strike_count int [not null, default: 0]
+  suspended_until timestamp
   created_at timestamp [default: \`now()\`]
   updated_at timestamp [default: \`now()\`]
 }
@@ -755,6 +773,27 @@ Table reports {
   }
 }
 
+Table driver_violations {
+  id uuid [pk]
+  driver_id uuid [not null]
+  trip_id uuid [not null]
+  violation_type violation_type [not null]
+  penalty_action penalty_action [not null, default: 'NONE']
+  affected_passengers_count int [not null, default: 0]
+  penalty_until timestamp
+  is_forgiven boolean [not null, default: false]
+  forgiven_by uuid
+  forgiven_reason text
+  created_at timestamp [not null, default: \`now()\`]
+
+  indexes {
+    driver_id
+    trip_id
+    violation_type
+    created_at
+  }
+}
+
 Table system_settings {
   id uuid [pk]
   setting_key varchar [unique, not null]
@@ -833,9 +872,27 @@ Ref: sos_events.trip_id > trips.id
 Ref: sos_events.user_id > users.id
 Ref: reports.reporter_id > users.id
 Ref: reports.reported_user_id > users.id
+Table user_push_tokens {
+  id uuid [pk]
+  user_id uuid [not null]
+  token text [unique, not null]
+  device_type varchar(50)
+  created_at timestamp [not null, default: `now()`]
+  updated_at timestamp [not null, default: `now()`]
+
+  indexes {
+    user_id
+    token [unique]
+  }
+}
+
 Ref: reports.trip_id > trips.id
 Ref: reports.booking_id > bookings.id
 Ref: reports.resolved_by > users.id
+Ref: driver_violations.driver_id > users.id
+Ref: driver_violations.trip_id > trips.id
+Ref: driver_violations.forgiven_by > users.id
+Ref: user_push_tokens.user_id > users.id
 Ref: system_settings.updated_by > users.id
 \`\`\`
 
@@ -933,13 +990,53 @@ Ref: system_settings.updated_by > users.id
 - **Cross-Platform Mobile Wizard**:
   - Giao diện Wizard 4 bước trên `app/(tabs)/publish.tsx`: 1. Chọn xe & ghế $\rightarrow$ 2. Chọn lộ trình $\rightarrow$ 3. Xem giá san sẻ (Bản đồ tương tác `RouteMap`) $\rightarrow$ 4. Đặt giờ & Đăng.
 
+### 5.8 Trip Lifecycle Automation & Driver No-Show Invariant
+- **Hai Delayed Jobs BullMQ (Lên lịch khi tạo chuyến)**:
+  - Job 1 (`departure_time - 15m`): Gửi Push Notification nhắc nhở tài xế chuẩn bị xuất phát.
+  - Job 2 (`departure_time + 15m`): Quét kiểm tra trạng thái chuyến bên trong transaction với pessimistic lock (`SELECT ... FOR UPDATE`).
+- **Xử lý No-Show & Hết hạn**:
+  - Nếu `trip.status !== PUBLISHED`: Bỏ qua (job vô hiệu nếu chuyến đã bắt đầu hoặc hủy trước).
+  - Nếu chuyến **KHÔNG có khách đặt**: Chuyển trạng thái sang `EXPIRED`, gửi thông báo cho tài xế xác nhận chuyến đã hết hạn. Lưu log `driver_violations` loại `EXPIRED_WITHOUT_PASSENGERS` (không phạt).
+  - Nếu chuyến **CÓ khách đặt**: Kích hoạt quy trình Driver No-Show:
+    - Chuyển `trips.status = CANCELLED` với lý do `cancellation_reason = 'DRIVER_NO_SHOW'`.
+    - Toàn bộ booking chuyển sang `CANCELLED` với lý do `Tài xế không khởi hành đúng giờ`.
+    - Gửi thông báo khẩn cấp cho hành khách kèm link gợi ý các chuyến đi tương đồng cùng tuyến đường.
+    - Lưu bản ghi vi phạm vào bảng `driver_violations` (`violation_type = 'NO_SHOW_WITH_PASSENGERS'`).
+    - Kích hoạt chế tài bậc thang đối với tài xế (`driver_profiles`):
+      - Strike 1: Cảnh báo + tạm khóa quyền tạo chuyến 24h + giảm tỷ lệ hoàn thành chuyến.
+      - Strike 2: Cảnh báo nghiêm khắc + tạm khóa quyền tạo chuyến 72h.
+      - Strike 3: Thu hồi tư cách tài xế (`isApproved = false`, bắt buộc Admin xét duyệt lại thủ công).
+- **Admin Compliance & Risk Monitoring Portal**:
+  - **Driver Health Scorecard**: Hiển thị tổng quan uy tín trên trang cá nhân tài xế (Tỷ lệ hoàn thành, Tỷ lệ tự hủy, Tỷ lệ bỏ rơi No-Show, Số Strike vi phạm hiện tại, Thời gian tạm khóa `suspended_until`).
+  - **Problematic Trips Feed**: Bộ lọc chuyến xe bất thường trên Admin Dashboard (`status IN ('CANCELLED', 'EXPIRED')` có khách đặt) để CSKH can thiệp hỗ trợ hành khách.
+  - **Admin Action Controls**: Quyền gỡ phạt khiếu nại (`is_forgiven = true`, ghi chú lý do và admin giải quyết), khóa tài xế thủ công, và gửi cảnh báo trực tiếp.
+- **Trip Lifecycle Stakeholder Notification Invariant**:
+  - Mọi sự thay đổi trạng thái của Chuyến xe (`PUBLISHED`, `IN_PROGRESS`, `COMPLETED`, `CANCELLED`, `EXPIRED`) BẮT BUỘC phải phát sinh Domain Event tương ứng để gửi thông báo kịp thời đến tất cả các bên liên quan (Tài xế và tất cả Hành khách có chỗ).
+
+### 5.9 Push Notifications Architecture & Firebase Cloud Messaging (FCM) Integration
+- **Mobile Device Push Token Flow**:
+  - Sử dụng `expo-notifications` và `expo-device` để xin quyền thông báo hệ điều hành và trích xuất native FCM registration token (`Notifications.getDevicePushTokenAsync()`).
+  - Thiết lập Android Notification Channel `routeshare_default` (High Importance, rung, chuông mặc định, badge).
+  - Tự động gọi GraphQL mutation `registerPushToken(token, deviceType)` khi người dùng đăng nhập thành công (`usePushNotifications` hook tại root layout).
+  - Gọi `unregisterPushToken(token)` khi đăng xuất.
+- **Account Switching & Shared Device Security Invariant**:
+  - Khi người dùng B đăng nhập trên thiết bị đã từng được người dùng A sử dụng, hệ thống tự động gán lại `user_push_tokens.user_id = B.id`, đảm bảo tuyệt đối không rò rỉ thông báo của tài khoản cũ sang tài khoản mới.
+- **Backend Multicast & Automatic Token Pruning**:
+  - `FirebaseNotificationService` sử dụng Firebase Admin SDK v13 (`firebase-admin/app`, `firebase-admin/messaging`) với batch multicast (tối đa 500 tokens/lô).
+  - Tự động dọn dẹp các token hết hạn hoặc do người dùng gỡ ứng dụng khi Firebase trả về mã lỗi `messaging/registration-token-not-registered` hoặc `messaging/invalid-registration-token`.
+- **Domain Event Handlers (`NotificationListener`)**:
+  - `trip.departure.reminder`: Bắn push thông báo nhắc tài xế xuất phát trước 15 phút kèm deep-link mở chi tiết chuyến (`/trips/:id`).
+  - `trip.no_show`: Bắn push cảnh báo vi phạm cho tài xế, đồng thời gửi thông báo xin lỗi & hoàn tiền 100% kèm gợi ý chuyến đi khác cho toàn bộ hành khách bị ảnh hưởng.
+  - `trip.expired`: Bắn push thông báo đóng chuyến tự động khi hết hạn 15 phút mà không có người đặt.
+
 ---
 
 ## 6. THREE SEPARATE STATE MACHINES
 
 1. **Trip Lifecycle**:
    $$\\text{DRAFT} \\longrightarrow \\text{PUBLISHED} \\longrightarrow \\text{IN\\_PROGRESS} \\longrightarrow \\text{COMPLETED}$$
-   $$\\text{PUBLISHED} \\longrightarrow \\text{CANCELLED}$$
+   $$\\text{PUBLISHED} \\longrightarrow \\text{EXPIRED} \\quad (\\text{quá hạn khởi hành 15 phút mà không có khách})$$
+   $$\\text{PUBLISHED} \\longrightarrow \\text{CANCELLED} \\quad (\\text{tài xế hủy hoặc Driver No-Show})$$
 2. **Booking Lifecycle**:
    $$\\text{PENDING} \\longrightarrow \\text{CONFIRMED} \\longrightarrow \\text{COMPLETED}$$
    $$\\text{PENDING} \\longrightarrow \\text{REJECTED} \\mid \\text{EXPIRED}$$
