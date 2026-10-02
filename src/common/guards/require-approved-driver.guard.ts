@@ -33,6 +33,13 @@ export class RequireApprovedDriverGuard implements CanActivate {
       throw new ForbiddenException('Bạn chưa hoàn tất xác thực hồ sơ tài xế (CCCD & GPLX) để thực hiện hành động này.');
     }
 
+    if (driverProfile.suspendedUntil && new Date(driverProfile.suspendedUntil) > new Date()) {
+      const suspendedUntilStr = new Date(driverProfile.suspendedUntil).toLocaleString('vi-VN');
+      throw new ForbiddenException(
+        `Tài khoản tài xế của bạn đang bị tạm khóa quyền tạo chuyến đến ${suspendedUntilStr} do vi phạm quy chế hoạt động.`,
+      );
+    }
+
     const approvedVehicle = await this.vehicleRepo.findOne({
       where: {
         driverProfileId: driverProfile.id,

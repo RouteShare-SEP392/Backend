@@ -80,6 +80,19 @@ describe('RequireApprovedDriverGuard', () => {
     );
   });
 
+  it('should throw ForbiddenException if driver is currently suspended', async () => {
+    const futureDate = new Date(Date.now() + 24 * 60 * 60 * 1000);
+    driverProfileRepo.findOne.mockResolvedValue({
+      id: 'uuid-driver-1',
+      verificationStatus: VerificationStatus.APPROVED,
+      suspendedUntil: futureDate,
+    });
+
+    await expect(guard.canActivate(mockContext)).rejects.toThrow(
+      ForbiddenException,
+    );
+  });
+
   it('should return true and attach driverProfile and primaryVehicle when all checks pass', async () => {
     const mockProfile = {
       id: 'uuid-driver-1',

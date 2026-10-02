@@ -54,6 +54,14 @@ export class DriverProfile {
   @Column({ name: 'rejection_reason', type: 'text', nullable: true })
   rejectionReason?: string;
 
+  @Field(() => Int)
+  @Column({ name: 'no_show_strike_count', type: 'int', default: 0 })
+  noShowStrikeCount: number;
+
+  @Field({ nullable: true })
+  @Column({ name: 'suspended_until', type: 'timestamptz', nullable: true })
+  suspendedUntil?: Date;
+
   @Field(() => [DriverVerification], { nullable: true })
   @OneToMany(() => DriverVerification, (dv) => dv.driverProfile)
   verifications: DriverVerification[];
