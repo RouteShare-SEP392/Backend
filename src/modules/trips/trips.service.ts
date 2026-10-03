@@ -4,7 +4,10 @@ import {
   ForbiddenException,
   NotFoundException,
   Logger,
+  Optional,
 } from '@nestjs/common';
+import { InjectQueue } from '@nestjs/bullmq';
+import { Queue } from 'bullmq';
 import { DataSource } from 'typeorm';
 import { CreateTripInput } from './dto/create-trip.input';
 import { SearchTripsInput } from './dto/search-trips.input';
@@ -18,6 +21,11 @@ import { VehiclesService } from '../vehicles/vehicles.service';
 import { RoutingService } from '../maps/routing.service';
 import { VerificationStatus } from '../../common/enums/verification-status.enum';
 import { haversineKm } from './utils/geo-distance';
+import {
+  TRIP_LIFECYCLE_QUEUE,
+  JOB_TRIP_DEPARTURE_REMINDER,
+  JOB_TRIP_NO_SHOW_CHECK,
+} from './queues/trip-lifecycle.constants';
 
 /** Bán kính tối đa (km) cho phép tìm kiếm chuyến đi. */
 export const DEFAULT_SEARCH_RADIUS_KM = 5;
@@ -37,6 +45,9 @@ export class TripsService {
     private readonly dataSource: DataSource,
     private readonly vehiclesService: VehiclesService,
     private readonly routingService: RoutingService,
+    @Optional()
+    @InjectQueue(TRIP_LIFECYCLE_QUEUE)
+    private readonly tripLifecycleQueue?: Queue,
   ) {}
 
   async createTrip(driverId: string, input: CreateTripInput): Promise<Trip> {
@@ -89,7 +100,7 @@ export class TripsService {
     const totalEstimatedFare = Math.round(route.distanceKm * input.costPerKm);
 
     // 7. Lưu vào cơ sở dữ liệu qua Transaction nguyên tử
-    return this.dataSource.transaction(async (manager) => {
+    const resultTrip = await this.dataSource.transaction(async (manager) => {
       const routeCoordinates =
         route.points && route.points.length > 1
           ? route.points.map((p) => [Number(p.longitude), Number(p.latitude)])
@@ -206,6 +217,42 @@ export class TripsService {
 
       return savedTrip;
     });
+
+    // 8. Lên lịch BullMQ Delayed Jobs cho vòng đời chuyến đi
+    await this.scheduleTripLifecycleJobs(resultTrip, driverId);
+
+    return resultTrip;
+  }
+
+  private async scheduleTripLifecycleJobs(trip: Trip, driverId: string): Promise<void> {
+    if (!this.tripLifecycleQueue) {
+      return;
+    }
+
+    try {
+      const nowMs = Date.now();
+      const depMs = new Date(trip.departureTime).getTime();
+      const reminderDelay = Math.max(0, depMs - 15 * 60000 - nowMs);
+      const noShowDelay = Math.max(0, depMs + 15 * 60000 - nowMs);
+
+      await this.tripLifecycleQueue.add(
+        JOB_TRIP_DEPARTURE_REMINDER,
+        { tripId: trip.id, driverId },
+        { delay: reminderDelay, jobId: `reminder:${trip.id}`, removeOnComplete: true },
+      );
+
+      await this.tripLifecycleQueue.add(
+        JOB_TRIP_NO_SHOW_CHECK,
+        { tripId: trip.id },
+        { delay: noShowDelay, jobId: `no-show:${trip.id}`, removeOnComplete: true },
+      );
+
+      this.logger.log(
+        `Đã lên lịch 2 lifecycle jobs cho chuyến xe ${trip.id} (Nhắc nhở: ${reminderDelay}ms, No-Show: ${noShowDelay}ms)`,
+      );
+    } catch (err: any) {
+      this.logger.warn(`Không thể lên lịch BullMQ job cho chuyến xe ${trip.id}: ${err.message}`);
+    }
   }
 
   /**

@@ -9,10 +9,13 @@ yarn-error.log*
 lerna-debug.log*
 .pnpm-debug.log*
 
-# Environment variables
+# Environment variables & secrets
 .env
 .env.production
 .env.staging
+*firebase-key.json
+firebase-key.json
+src/core/config/firebase-key.json
 
 # Coverage directory used by tools like istanbul
 coverage

@@ -1,3 +1,11 @@
+jest.mock('@nestjs/bullmq', () => ({
+  Processor: () => () => {},
+  WorkerHost: class {
+    process() {}
+  },
+  InjectQueue: () => () => {},
+}));
+
 import { Test, TestingModule } from '@nestjs/testing';
 import { BadRequestException, ForbiddenException } from '@nestjs/common';
 import { DataSource } from 'typeorm';

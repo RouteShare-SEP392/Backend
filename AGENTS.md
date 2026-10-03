@@ -34,7 +34,14 @@ All AI agents working in this repository MUST strictly follow these rules:
 - **Dynamic Seat Reservation & Concurrency Invariant**:
   - Seat reservations MUST run inside database transactions using pessimistic locking on the trip record (`SELECT * FROM trips WHERE id = $tripId FOR UPDATE`).
   - Prevent overselling by verifying `SUM(seats_booked) + requested_seats <= trips.total_seats_offered` on every overlapping leg.
-  - Booking status (`PENDING`, `CONFIRMED`, `REJECTED`, `CANCELLED`, `COMPLETED`, `EXPIRED`), Trip status (`DRAFT`, `PUBLISHED`, `IN_PROGRESS`, `COMPLETED`, `CANCELLED`), and Payment status (`PENDING`, `PAID`, `PARTIALLY_REFUNDED`, `REFUNDED`, `FAILED`, `CANCELLED`) must be tracked in distinct state machines.
+  - Booking status (`PENDING`, `CONFIRMED`, `REJECTED`, `CANCELLED`, `COMPLETED`, `EXPIRED`), Trip status (`DRAFT`, `PUBLISHED`, `IN_PROGRESS`, `COMPLETED`, `CANCELLED`, `EXPIRED`), and Payment status (`PENDING`, `PAID`, `PARTIALLY_REFUNDED`, `REFUNDED`, `FAILED`, `CANCELLED`) must be tracked in distinct state machines.
+- **Trip Lifecycle Stakeholder Notification Invariant**:
+  - Every state transition of a Trip (`PUBLISHED`, `IN_PROGRESS`, `COMPLETED`, `CANCELLED`, `EXPIRED`) MUST emit a corresponding domain event to notify all relevant parties (driver and any booked passengers).
+  - When transitioning to `EXPIRED` (due to no bookings after the 15-minute departure grace period): the Driver MUST receive a notification confirming the trip has expired.
+  - When transitioning to `CANCELLED` (due to driver cancellation or driver no-show): the Driver receives appropriate penalty/warning notices, and all booked Passengers MUST receive urgent cancellation notifications along with suggested alternative trips.
+- **Push Notification Token & Multicast Invariant**:
+  - Store push tokens in `user_push_tokens` (unique per device token). When user B logs into device X, re-assign token X to user B to prevent cross-account notification leakage.
+  - Multicast batching via Firebase Admin SDK with automatic pruning for unregistered/stale tokens (`messaging/registration-token-not-registered`).
 - **Stop-Based Overlap & Spatial PostGIS Invariant**:
   - Passenger search MUST use native PostGIS `ST_DWithin` on `trip_stops.location::geography` with `pickup_stop.sequence_order < dropoff_stop.sequence_order` and time window matching against `pickup_stop.planned_arrival_time`. Never load full trip lists into Node.js RAM to filter with JavaScript loops.
   - Search radius default is 5km, capped at 5km maximum ceiling (`MAX_SEARCH_RADIUS_KM = 5`).
@@ -96,3 +103,14 @@ Every agent modifying this repository MUST ensure the following production-grade
   2. **Nút thắt cổ chai (Bottlenecks & Performance Pitfalls)**: Detect N+1 queries in GraphQL resolvers/relations, unindexed database columns, long pessimistic lock durations (`FOR UPDATE`), synchronous blocking of the Node.js event loop, and React Native render cascades.
   3. **Điểm mạnh & Điểm yếu (Strengths & Weaknesses)**: Evaluate architectural alignment with the Modular Monolith & Domain Engines, clean separation of concerns, maintainability, technical debt, and 100% Vietnamese error masking compliance.
 - **Review Output Standards**: Categorize findings by severity (`Critical`, `Important`, `Minor`), pinpoint precise `file:line` locations, explain the concrete impact ("Why it matters"), acknowledge well-built patterns, and provide actionable remediation.
+
+<!-- CODEGRAPH_START -->
+## CodeGraph
+
+In repositories indexed by CodeGraph (a `.codegraph/` directory exists at the repo root), reach for it BEFORE grep/find or reading files when you need to understand or locate code:
+
+- **MCP tool** (when available): `codegraph_explore` answers most code questions in one call — the relevant symbols' verbatim source plus the call paths between them, including dynamic-dispatch hops grep can't follow. Name a file or symbol in the query to read its current line-numbered source. If it's listed but deferred, load it by name via tool search.
+- **Shell** (always works): `codegraph explore "<symbol names or question>"` prints the same output.
+
+If there is no `.codegraph/` directory, skip CodeGraph entirely — indexing is the user's decision.
+<!-- CODEGRAPH_END -->

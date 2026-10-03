@@ -114,6 +114,14 @@ export class Trip {
   @Column({ name: 'driver_notes', type: 'text', nullable: true })
   driverNotes?: string;
 
+  @Field(() => String, { nullable: true })
+  @Column({ name: 'cancellation_reason', type: 'text', nullable: true })
+  cancellationReason?: string;
+
+  @Field(() => ID, { nullable: true })
+  @Column({ name: 'cancelled_by', type: 'uuid', nullable: true })
+  cancelledBy?: string;
+
   @Field(() => [TripStop], { nullable: 'items' })
   @OneToMany(() => TripStop, (stop) => stop.trip, { cascade: true })
   stops: TripStop[];

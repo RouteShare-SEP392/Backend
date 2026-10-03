@@ -9,14 +9,21 @@ import { VehiclesModule } from '../vehicles/vehicles.module';
 import { MapsModule } from '../maps/maps.module';
 import { DriversModule } from '../drivers/drivers.module';
 
+import { BullModule } from '@nestjs/bullmq';
+import { TRIP_LIFECYCLE_QUEUE } from './queues/trip-lifecycle.constants';
+import { TripLifecycleProcessor } from './queues/trip-lifecycle.processor';
+
 @Module({
   imports: [
     TypeOrmModule.forFeature([Trip, TripStop, TripPricing]),
+    BullModule.registerQueue({
+      name: TRIP_LIFECYCLE_QUEUE,
+    }),
     VehiclesModule,
     MapsModule,
     DriversModule,
   ],
-  providers: [TripsService, TripsResolver],
-  exports: [TripsService],
+  providers: [TripsService, TripsResolver, TripLifecycleProcessor],
+  exports: [TripsService, BullModule],
 })
 export class TripsModule {}

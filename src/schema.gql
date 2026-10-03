@@ -60,6 +60,9 @@ input CreateTripInput {
   origin: TripStopInput!
   totalSeatsOffered: Int!
   vehicleId: ID!
+
+  """Danh sách các trạm dừng trung gian dọc lộ trình (tùy chọn)"""
+  waypoints: [TripStopInput!]
 }
 
 input CreateVehicleInput {
@@ -84,7 +87,9 @@ type DriverProfile {
   createdAt: DateTime!
   experienceYears: Int!
   id: ID!
+  noShowStrikeCount: Int!
   rejectionReason: String
+  suspendedUntil: DateTime
   updatedAt: DateTime!
   user: User!
   vehicles: [Vehicle!]
@@ -178,6 +183,9 @@ type Mutation {
   """Đăng ký hoặc cập nhật hồ sơ tài xế ban đầu"""
   registerDriverProfile(input: RegisterDriverProfileInput!): DriverProfile!
 
+  """Đăng ký hoặc cập nhật FCM Push Token cho thiết bị"""
+  registerPushToken(deviceType: String, token: String!): Boolean!
+
   """Yêu cầu gửi mã OTP để đặt lại mật khẩu"""
   requestForgotPasswordOtp(email: String!): GenericResponse!
 
@@ -193,6 +201,9 @@ type Mutation {
   """Xác thực và đặt lại mật khẩu mới"""
   resetPassword(input: ResetPasswordInput!): GenericResponse!
 
+  """Gửi thử nghiệm Push Notification cho chính người dùng hiện tại"""
+  sendTestNotification(body: String = "Đây là thông báo thử nghiệm từ hệ thống Firebase Cloud Messaging!", title: String = "RouteShare: Thử nghiệm thông báo 🔔"): Boolean!
+
   """Đăng nhập bằng Email hoặc Số điện thoại và Mật khẩu"""
   signIn(input: SignInInput!): AuthResponse!
 
@@ -207,6 +218,9 @@ type Mutation {
 
   """Bật/tắt trạng thái hoạt động của phương tiện"""
   toggleVehicleActive(vehicleId: ID!): Vehicle!
+
+  """Hủy đăng ký FCM Push Token khi đăng xuất"""
+  unregisterPushToken(token: String!): Boolean!
 
   """Xác thực mã OTP trước khi cho phép đặt mật khẩu mới"""
   verifyForgotPasswordOtp(email: String!, otp: String!): VerifyOtpResponse!
@@ -316,11 +330,15 @@ input SearchTripsInput {
   """Tọa độ điểm đến hành khách muốn xuống xe"""
   destination: LatLngInput!
 
-  """Bán kính tối đa (km) từ điểm đến hành khách đến điểm kết thúc chuyến"""
-  maxDropoffRadiusKm: Float! = 10
+  """
+  Bán kính tối đa (km) từ điểm đến hành khách đến trạm trả (mặc định 5km, tối đa 5km)
+  """
+  maxDropoffRadiusKm: Float! = 5
 
-  """Bán kính tối đa (km) từ điểm đón hành khách đến điểm xuất phát chuyến"""
-  maxPickupRadiusKm: Float! = 10
+  """
+  Bán kính tối đa (km) từ điểm đón hành khách đến trạm đón (mặc định 5km, tối đa 5km)
+  """
+  maxPickupRadiusKm: Float! = 5
 
   """Tọa độ điểm đón hành khách muốn lên xe"""
   origin: LatLngInput!
@@ -374,6 +392,8 @@ input SubmitVehicleVerificationInput {
 
 type Trip {
   availableSeats: Int!
+  cancellationReason: String
+  cancelledBy: ID
   createdAt: DateTime!
   departureTime: DateTime!
   driver: User
@@ -423,6 +443,7 @@ enum TripStatus {
   CANCELLED
   COMPLETED
   DRAFT
+  EXPIRED
   IN_PROGRESS
   PUBLISHED
 }
