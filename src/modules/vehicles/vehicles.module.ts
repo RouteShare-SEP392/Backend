@@ -5,7 +5,7 @@ import { VehicleVerification } from './entities/vehicle-verification.entity';
 import { DriverProfile } from '../drivers/entities/driver-profile.entity';
 import { DriverVerification } from '../drivers/entities/driver-verification.entity';
 import { VehiclesService } from './vehicles.service';
-import { VehiclesResolver } from './vehicles.resolver';
+import { VehiclesResolver, VehicleVerificationResolver } from './vehicles.resolver';
 
 @Module({
   imports: [
@@ -16,7 +16,8 @@ import { VehiclesResolver } from './vehicles.resolver';
       DriverVerification,
     ]),
   ],
-  providers: [VehiclesService, VehiclesResolver],
+  providers: [VehiclesService, VehiclesResolver, VehicleVerificationResolver],
   exports: [VehiclesService, TypeOrmModule],
 })
 export class VehiclesModule {}
+

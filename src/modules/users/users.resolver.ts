@@ -1,24 +1,42 @@
-import { Resolver, Query, ResolveField, Parent } from '@nestjs/graphql';
+import { Resolver, Query, Mutation, Args, ResolveField, Parent } from '@nestjs/graphql';
 import { UseGuards } from '@nestjs/common';
 import { UsersService } from './users.service';
 import { User } from './entities/user.entity';
 import { DriverProfile } from '../drivers/entities/driver-profile.entity';
 import { DriversService } from '../drivers/drivers.service';
+import { StorageService } from '../../core/storage/storage.service';
 import { GqlJwtGuard } from '../../common/guards/gql-jwt.guard';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import { VerificationStatus } from '../../common/enums/verification-status.enum';
+import { UpdateProfileInput } from './dto/update-profile.input';
 
 @Resolver(() => User)
 export class UsersResolver {
   constructor(
     private readonly usersService: UsersService,
     private readonly driversService: DriversService,
+    private readonly storageService: StorageService,
   ) {}
 
   @Query(() => User, { description: 'Lấy thông tin tài khoản người dùng hiện tại' })
   @UseGuards(GqlJwtGuard)
   async me(@CurrentUser() user: { userId: string }): Promise<User | null> {
     return this.usersService.findById(user.userId);
+  }
+
+  @Mutation(() => User, { description: 'Cập nhật thông tin cá nhân và ảnh đại diện' })
+  @UseGuards(GqlJwtGuard)
+  async updateProfile(
+    @CurrentUser() user: { userId: string },
+    @Args('input') input: UpdateProfileInput,
+  ): Promise<User> {
+    return this.usersService.updateProfile(user.userId, input);
+  }
+
+  @ResolveField(() => String, { nullable: true, description: 'Đường dẫn ảnh đại diện (kèm SAS token bảo mật)' })
+  async avatarUrl(@Parent() user: User): Promise<string | null | undefined> {
+    if (!user.avatarUrl) return null;
+    return this.storageService.getReadSasUrl(user.avatarUrl);
   }
 
   @ResolveField(() => DriverProfile, { nullable: true })
@@ -32,3 +50,5 @@ export class UsersResolver {
     return profile?.verificationStatus === VerificationStatus.APPROVED;
   }
 }
+
+

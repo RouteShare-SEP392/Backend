@@ -46,9 +46,9 @@ export class User {
   @Column({ type: 'text', nullable: true })
   bio?: string;
 
-  @Field({ nullable: true })
+  @Field(() => String, { nullable: true })
   @Column({ name: 'date_of_birth', type: 'date', nullable: true })
-  dateOfBirth?: Date;
+  dateOfBirth?: string;
 
   @Field(() => Gender, { nullable: true })
   @Column({

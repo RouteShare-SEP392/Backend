@@ -1,4 +1,4 @@
-import { Resolver, Query, Mutation, Args, ID } from '@nestjs/graphql';
+import { Resolver, Query, Mutation, Args, ResolveField, Parent, ID } from '@nestjs/graphql';
 import { UseGuards } from '@nestjs/common';
 import { VehiclesService } from './vehicles.service';
 import { Vehicle } from './entities/vehicle.entity';
@@ -6,6 +6,7 @@ import { VehicleVerification } from './entities/vehicle-verification.entity';
 import { CreateVehicleInput } from './dto/create-vehicle.input';
 import { SubmitVehicleVerificationInput } from './dto/submit-vehicle-verification.input';
 import { AdminReviewVehicleVerificationInput } from './dto/admin-review-vehicle-verification.input';
+import { StorageService } from '../../core/storage/storage.service';
 import { GqlJwtGuard } from '../../common/guards/gql-jwt.guard';
 import { RolesGuard } from '../../common/guards/roles.guard';
 import { Roles } from '../../common/decorators/roles.decorator';
@@ -14,7 +15,10 @@ import { UserRole } from '../users/enums/user-role.enum';
 
 @Resolver(() => Vehicle)
 export class VehiclesResolver {
-  constructor(private readonly vehiclesService: VehiclesService) {}
+  constructor(
+    private readonly vehiclesService: VehiclesService,
+    private readonly storageService: StorageService,
+  ) {}
 
   @Query(() => [Vehicle], {
     description: 'Lấy danh sách các phương tiện đã đăng ký của người dùng hiện tại',
@@ -33,6 +37,12 @@ export class VehiclesResolver {
     @Args('input') input: CreateVehicleInput,
   ): Promise<Vehicle> {
     return this.vehiclesService.createVehicle(user.userId, input);
+  }
+
+  @ResolveField(() => String, { nullable: true, description: 'Ảnh phương tiện (kèm SAS token bảo mật)' })
+  async photoUrl(@Parent() vehicle: Vehicle): Promise<string | null | undefined> {
+    if (!vehicle.photoUrl) return null;
+    return this.storageService.getReadSasUrl(vehicle.photoUrl);
   }
 
   @Mutation(() => VehicleVerification, {
@@ -78,3 +88,21 @@ export class VehiclesResolver {
     return this.vehiclesService.adminReviewVerification(admin.userId, input);
   }
 }
+
+@Resolver(() => VehicleVerification)
+export class VehicleVerificationResolver {
+  constructor(private readonly storageService: StorageService) {}
+
+  @ResolveField(() => String, { description: 'Ảnh mặt trước giấy đăng ký xe (kèm SAS token bảo mật)' })
+  async frontPhotoUrl(@Parent() doc: VehicleVerification): Promise<string> {
+    const signed = await this.storageService.getReadSasUrl(doc.frontPhotoUrl);
+    return signed || doc.frontPhotoUrl;
+  }
+
+  @ResolveField(() => String, { nullable: true, description: 'Ảnh mặt sau giấy đăng ký xe (kèm SAS token bảo mật)' })
+  async backPhotoUrl(@Parent() doc: VehicleVerification): Promise<string | null | undefined> {
+    if (!doc.backPhotoUrl) return null;
+    return this.storageService.getReadSasUrl(doc.backPhotoUrl);
+  }
+}
+

@@ -61,7 +61,11 @@ export class StorageService {
           contentType: input.mimeType,
         });
 
-        const fileUrl = blockBlobClient.url;
+        // Tạo Read SAS URL có thời hạn (5 năm) để mobile app và client hiển thị ảnh trực tiếp mà không bị lỗi PublicAccessNotPermitted
+        const fileUrl = await blockBlobClient.generateSasUrl({
+          permissions: BlobSASPermissions.parse('r'),
+          expiresOn: new Date(Date.now() + 5 * 365 * 24 * 60 * 60 * 1000),
+        });
 
         return {
           uploadUrl,
@@ -84,4 +88,48 @@ export class StorageService {
       expiresInSeconds,
     };
   }
+
+  /**
+   * Tự động ký Read SAS URL (thời hạn 5 năm) cho bất kỳ URL ảnh nào được lưu trữ trên Azure Blob
+   * Đảm bảo mobile app và web app luôn load được ảnh thực tế mà không bị chặn lỗi PublicAccessNotPermitted
+   */
+  async getReadSasUrl(blobUrlOrKey?: string | null): Promise<string | null> {
+    if (!blobUrlOrKey) return null;
+
+    // Nếu là ảnh từ bên ngoài (Google Avatar, CDN bên ngoài...) hoặc đã có SAS token
+    if (blobUrlOrKey.includes('?sv=')) {
+      return blobUrlOrKey;
+    }
+    if (!blobUrlOrKey.includes('blob.core.windows.net') && !blobUrlOrKey.startsWith('uploads/')) {
+      return blobUrlOrKey;
+    }
+
+    if (this.storageProvider === 'AZURE' && this.containerClient) {
+      try {
+        let key = blobUrlOrKey;
+        if (blobUrlOrKey.includes(this.azureContainerName + '/')) {
+          key = blobUrlOrKey.split(this.azureContainerName + '/')[1]?.split('?')[0] || blobUrlOrKey;
+        } else if (blobUrlOrKey.startsWith('https://')) {
+          const parts = blobUrlOrKey.split('.blob.core.windows.net/')[1];
+          if (parts) {
+            const afterContainer = parts.substring(parts.indexOf('/') + 1).split('?')[0];
+            key = afterContainer;
+          }
+        }
+
+        const blockBlobClient = this.containerClient.getBlockBlobClient(key);
+        const expiresOn = new Date(Date.now() + 5 * 365 * 24 * 60 * 60 * 1000); // 5 năm
+        return await blockBlobClient.generateSasUrl({
+          permissions: BlobSASPermissions.parse('r'),
+          expiresOn,
+        });
+      } catch (err: any) {
+        this.logger.warn(`Không thể sinh Read SAS URL cho ${blobUrlOrKey}: ${err.message}`);
+        return blobUrlOrKey;
+      }
+    }
+
+    return blobUrlOrKey;
+  }
 }
+
