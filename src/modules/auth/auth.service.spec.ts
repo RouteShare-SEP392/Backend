@@ -187,6 +187,17 @@ describe('AuthService', () => {
       expect(result.user).toEqual(mockUser);
     });
 
+    it('should look up email case-insensitively', async () => {
+      (usersService.findByEmailOrPhone as jest.Mock).mockResolvedValue(mockUser);
+
+      await service.signIn({
+        identifier: '  Test.User@Gmail.COM ',
+        password: 'password123',
+      });
+
+      expect(usersService.findByEmailOrPhone).toHaveBeenCalledWith('test.user@gmail.com');
+    });
+
     it('should throw UnauthorizedException for wrong password', async () => {
       (usersService.findByEmailOrPhone as jest.Mock).mockResolvedValue(mockUser);
 
