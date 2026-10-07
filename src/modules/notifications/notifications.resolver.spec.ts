@@ -33,10 +33,10 @@ describe('NotificationsResolver', () => {
   });
 
   it('should call unregisterToken with token', async () => {
-    const result = await resolver.unregisterPushToken('token-123');
+    const result = await resolver.unregisterPushToken('user-1', 'token-123');
 
     expect(result).toBe(true);
-    expect(service.unregisterToken).toHaveBeenCalledWith('token-123');
+    expect(service.unregisterToken).toHaveBeenCalledWith('user-1', 'token-123');
   });
 
   it('should call sendToUsers with current user id', async () => {

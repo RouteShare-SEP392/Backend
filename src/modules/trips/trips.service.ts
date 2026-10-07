@@ -238,13 +238,13 @@ export class TripsService {
       await this.tripLifecycleQueue.add(
         JOB_TRIP_DEPARTURE_REMINDER,
         { tripId: trip.id, driverId },
-        { delay: reminderDelay, jobId: `reminder:${trip.id}`, removeOnComplete: true },
+        { delay: reminderDelay, jobId: `reminder-${trip.id}`, removeOnComplete: true, attempts: 3, backoff: { type: 'exponential', delay: 1000 } },
       );
 
       await this.tripLifecycleQueue.add(
         JOB_TRIP_NO_SHOW_CHECK,
         { tripId: trip.id },
-        { delay: noShowDelay, jobId: `no-show:${trip.id}`, removeOnComplete: true },
+        { delay: noShowDelay, jobId: `no-show-${trip.id}`, removeOnComplete: true, attempts: 3, backoff: { type: 'exponential', delay: 1000 } },
       );
 
       this.logger.log(

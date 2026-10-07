@@ -114,3 +114,9 @@ In repositories indexed by CodeGraph (a `.codegraph/` directory exists at the re
 
 If there is no `.codegraph/` directory, skip CodeGraph entirely — indexing is the user's decision.
 <!-- CODEGRAPH_END -->
+
+## Lifecycle/Notification Integrity — 08/10/2026
+- Trip state and driver violation writes must share a database transaction; push events are dispatched only after commit. Driver strike increments require a profile write lock and deduplication by trip/type.
+- Strike three revokes driver approval until admin review; a temporary suspension alone is insufficient.
+- Push token registration uses atomic upsert; logout deletes only the authenticated user's token.
+- Until booking cancellation and passenger lookup are implemented, booked-trip no-show jobs must fail visibly without cancelling the trip or penalizing the driver. Never claim a refund was completed without an actual payment/refund result.

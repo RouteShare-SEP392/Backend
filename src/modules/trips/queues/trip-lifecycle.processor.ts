@@ -14,7 +14,7 @@ import { TripStatus } from '../enums/trip-status.enum';
 import { IEventBus } from '../../../core/events/interfaces/event-bus.interface';
 import { EVENT_BUS_TOKEN } from '../../../core/events/constants/events.constants';
 import { TripExpiredEvent } from '../events/trip-expired.event';
-import { TripNoShowDetectedEvent } from '../events/trip-no-show.event';
+import { DriverViolationService } from '../../drivers/driver-violation.service';
 import { TripDepartureReminderEvent } from '../events/trip-departure-reminder.event';
 
 @Processor(TRIP_LIFECYCLE_QUEUE)
@@ -26,6 +26,7 @@ export class TripLifecycleProcessor extends WorkerHost {
     private readonly dataSource: DataSource,
     @Inject(EVENT_BUS_TOKEN)
     private readonly eventBus: IEventBus,
+    private readonly violations: DriverViolationService,
   ) {
     super();
   }
@@ -61,61 +62,25 @@ export class TripLifecycleProcessor extends WorkerHost {
   async handleNoShowCheck(data: TripNoShowCheckPayload): Promise<void> {
     const { tripId } = data;
 
-    await this.dataSource.transaction(async (manager) => {
-      // 1. Khóa bi quan (Pessimistic Write Lock) trên chuyến đi
+    const event = await this.dataSource.transaction(async (manager) => {
       const trip = await manager.findOne(Trip, {
-        where: { id: tripId },
-        lock: { mode: 'pessimistic_write' },
+        where: { id: tripId }, lock: { mode: 'pessimistic_write' },
       });
-
-      if (!trip) {
-        this.logger.warn(`Không tìm thấy chuyến đi ${tripId} trong job No-Show check`);
-        return;
+      if (!trip) return null;
+      // A retry after a post-commit event failure must still deliver the expiry.
+      if (trip.status === TripStatus.EXPIRED) {
+        return new TripExpiredEvent(trip.id, trip.driverId, trip.departureTime);
       }
-
-      // Nếu chuyến đã chuyển trạng thái (đã bắt đầu, đã hủy hoặc đã hết hạn trước đó)
-      if (trip.status !== TripStatus.PUBLISHED) {
-        this.logger.log(
-          `Chuyến đi ${tripId} hiện có trạng thái ${trip.status}. Bỏ qua kiểm tra No-Show.`,
-        );
-        return;
+      if (trip.status !== TripStatus.PUBLISHED) return null;
+      if (trip.totalSeatsOffered !== trip.availableSeats) {
+        throw new Error('Chưa thể xử lý chuyến có khách: cần tích hợp nghiệp vụ đặt chỗ.');
       }
-
-      // 2. Kiểm tra xem chuyến có hành khách hay không
-      const bookedSeats = trip.totalSeatsOffered - trip.availableSeats;
-      const hasPassengers = bookedSeats > 0;
-
-      if (!hasPassengers) {
-        // TRƯỜNG HỢP 1: Không có khách đặt chỗ -> Chuyển sang EXPIRED
-        trip.status = TripStatus.EXPIRED;
-        await manager.save(Trip, trip);
-
-        this.logger.log(
-          `Chuyến xe ${tripId} đã quá hạn 15 phút không có người đặt chỗ -> Chuyển sang EXPIRED.`,
-        );
-
-        await this.eventBus.publish(
-          new TripExpiredEvent(trip.id, trip.driverId, trip.departureTime),
-        );
-      } else {
-        // TRƯỜNG HỢP 2: Có khách đặt chỗ nhưng tài xế không bắt đầu -> DRIVER NO-SHOW
-        trip.status = TripStatus.CANCELLED;
-        trip.cancellationReason = 'DRIVER_NO_SHOW';
-        await manager.save(Trip, trip);
-
-        this.logger.warn(
-          `Tài xế ${trip.driverId} bỏ rơi chuyến đi ${tripId} (có ${bookedSeats} ghế đã đặt) -> CANCELLED (DRIVER_NO_SHOW).`,
-        );
-
-        await this.eventBus.publish(
-          new TripNoShowDetectedEvent(
-            trip.id,
-            trip.driverId,
-            [],
-            [],
-          ),
-        );
-      }
+      const expired = new TripExpiredEvent(trip.id, trip.driverId, trip.departureTime);
+      await this.violations.recordExpiry(manager, expired);
+      trip.status = TripStatus.EXPIRED;
+      await manager.save(Trip, trip);
+      return expired;
     });
+    if (event) await this.eventBus.publish(event);
   }
 }

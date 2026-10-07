@@ -14,7 +14,7 @@ export class NotificationListener {
   /**
    * 1. Nhắc nhở tài xế chuẩn bị xuất phát trước 15 phút
    */
-  @OnEvent('trip.departure.reminder')
+  @OnEvent('trip.departure.reminder', { suppressErrors: false })
   async handleTripDepartureReminder(event: TripDepartureReminderEvent): Promise<void> {
     this.logger.log(`Gửi thông báo nhắc nhở khởi hành tới tài xế: ${event.driverId} (Chuyến: ${event.tripId})`);
 
@@ -33,7 +33,7 @@ export class NotificationListener {
    * 2. Xử lý khi tài xế không xuất phát (No-Show có khách)
    * Thông báo tới cả Tài xế (cảnh cáo) và Hành khách (hoàn tiền)
    */
-  @OnEvent('trip.no_show')
+  @OnEvent('trip.no_show', { suppressErrors: false })
   async handleTripNoShow(event: TripNoShowDetectedEvent): Promise<void> {
     this.logger.warn(`Phát thông báo hủy chuyến do No-Show cho tài xế và ${event.passengerIds.length} hành khách`);
 
@@ -52,7 +52,7 @@ export class NotificationListener {
     if (event.passengerIds && event.passengerIds.length > 0) {
       await this.notificationService.sendToUsers(event.passengerIds, {
         title: 'Chuyến đi đã bị hủy 😔',
-        body: 'Tài xế không xuất phát đúng giờ. Toàn bộ tiền giữ chỗ của bạn đã được hoàn trả 100%.',
+        body: 'Tài xế không xuất phát đúng giờ. Vui lòng tìm chuyến đi khác hoặc liên hệ hỗ trợ nếu cần.',
         data: {
           tripId: event.tripId,
           type: 'TRIP_NO_SHOW_PASSENGER',
@@ -65,7 +65,7 @@ export class NotificationListener {
   /**
    * 3. Chuyến đi hết hạn tự động (0 khách, quá 15 phút)
    */
-  @OnEvent('trip.expired')
+  @OnEvent('trip.expired', { suppressErrors: false })
   async handleTripExpired(event: TripExpiredEvent): Promise<void> {
     this.logger.log(`Thông báo chuyến đi hết hạn cho tài xế: ${event.driverId}`);
 
