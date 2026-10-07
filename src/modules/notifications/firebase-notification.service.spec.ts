@@ -27,6 +27,7 @@ describe('FirebaseNotificationService', () => {
   beforeEach(async () => {
     pushTokenRepo = {
       findOne: jest.fn(),
+      upsert: jest.fn().mockResolvedValue({}),
       find: jest.fn(),
       create: jest.fn(),
       save: jest.fn(),
@@ -51,42 +52,9 @@ describe('FirebaseNotificationService', () => {
   });
 
   describe('registerToken', () => {
-    it('should create and save a new push token if not existing', async () => {
-      pushTokenRepo.findOne.mockResolvedValue(null);
-      pushTokenRepo.create.mockReturnValue({
-        userId: 'user-1',
-        token: 'token-abc',
-        deviceType: 'android',
-      } as any);
-      pushTokenRepo.save.mockResolvedValue({} as any);
-
-      const result = await service.registerToken('user-1', 'token-abc', 'android');
-
-      expect(result).toBe(true);
-      expect(pushTokenRepo.create).toHaveBeenCalledWith({
-        userId: 'user-1',
-        token: 'token-abc',
-        deviceType: 'android',
-      });
-      expect(pushTokenRepo.save).toHaveBeenCalled();
-    });
-
-    it('should update existing token to new user on account switch', async () => {
-      const existing = {
-        id: 'token-id-1',
-        userId: 'user-old',
-        token: 'token-shared',
-        deviceType: 'ios',
-      } as UserPushToken;
-
-      pushTokenRepo.findOne.mockResolvedValue(existing);
-      pushTokenRepo.save.mockResolvedValue({} as any);
-
-      const result = await service.registerToken('user-new', 'token-shared', 'ios');
-
-      expect(result).toBe(true);
-      expect(existing.userId).toBe('user-new');
-      expect(pushTokenRepo.save).toHaveBeenCalledWith(existing);
+    it('atomically assigns a device token to the authenticated account', async () => {
+      expect(await service.registerToken('user-new', 'token-shared', 'ios')).toBe(true);
+      expect(pushTokenRepo.upsert).toHaveBeenCalledWith({ userId: 'user-new', token: 'token-shared', deviceType: 'ios' }, ['token']);
     });
   });
 
@@ -94,11 +62,17 @@ describe('FirebaseNotificationService', () => {
     it('should delete token from database', async () => {
       pushTokenRepo.delete.mockResolvedValue({ affected: 1 } as any);
 
-      const result = await service.unregisterToken('token-to-delete');
+      const result = await service.unregisterToken('user-1', 'token-to-delete');
 
       expect(result).toBe(true);
-      expect(pushTokenRepo.delete).toHaveBeenCalledWith({ token: 'token-to-delete' });
+      expect(pushTokenRepo.delete).toHaveBeenCalledWith({ userId: 'user-1', token: 'token-to-delete' });
     });
+  });
+
+  it('a stale logout cannot delete a token now owned by another account', async () => {
+    pushTokenRepo.delete.mockResolvedValue({ affected: 0 } as any);
+    expect(await service.unregisterToken('old-user', 'shared-device')).toBe(true);
+    expect(pushTokenRepo.delete).toHaveBeenCalledWith({ userId: 'old-user', token: 'shared-device' });
   });
 
   describe('sendToUsers', () => {
@@ -132,6 +106,19 @@ describe('FirebaseNotificationService', () => {
           data: expect.objectContaining({ tripId: 'trip-123' }),
         }),
       );
+    });
+
+    it('propagates delivery failure so the lifecycle job can retry', async () => {
+      pushTokenRepo.find.mockResolvedValue([{ token: 'device', userId: 'user' }] as any);
+      (messaging.getMessaging() as any).sendEachForMulticast.mockRejectedValue(new Error('provider unavailable'));
+      await expect(service.sendToUsers(['user'], { title: 'Thông báo', body: 'Nội dung' })).rejects.toThrow('Không thể gửi thông báo');
+    });
+
+    it('retries transient per-device failures instead of treating them as successful', async () => {
+      pushTokenRepo.find.mockResolvedValue([{ token: 'device', userId: 'user' }] as any);
+      (messaging.getMessaging() as any).sendEachForMulticast.mockResolvedValue({ successCount: 0, failureCount: 1, responses: [{ success: false, error: { code: 'messaging/server-unavailable' } }] });
+      await expect(service.sendToUsers(['user'], { title: 'Thông báo', body: 'Nội dung' })).rejects.toThrow('Không thể gửi thông báo');
+      expect(pushTokenRepo.delete).not.toHaveBeenCalled();
     });
 
     it('should clean up invalid tokens when FCM returns token-not-registered error', async () => {

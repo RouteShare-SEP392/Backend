@@ -1057,3 +1057,10 @@ Ref: system_settings.updated_by > users.id
    - **Nút thắt cổ chai (Bottlenecks)**: Phát hiện N+1 queries trong GraphQL/TypeORM (bắt buộc dùng DataLoader), thiếu index (GIST PostGIS / B-tree), transaction locking (`FOR UPDATE`) quá mức, block event loop và render cascade trên mobile.
    - **Điểm mạnh & Điểm yếu (Quality Assessment)**: Đánh giá tuân thủ Modular Monolith & Domain Engines (`CostSharingEngine`, `RouteMatchingEngine`), tách bạch trách nhiệm, nợ kỹ thuật và chuẩn hóa thông báo tiếng Việt.
 
+
+## Implementation boundary: lifecycle/notification hardening (08/10/2026)
+- Trip expiry and its unpenalized violation record are committed atomically. Notification events run after commit; delivery retries are at-least-once, not exactly-once or a durable outbox.
+- Driver no-show recording locks the driver profile and deduplicates by trip/type; strike three changes approval to REJECTED until admin review.
+- Token registration is an atomic upsert. Unregistration requires authenticated ownership, protecting a shared device from stale logout requests.
+- Booking/payment modules are not implemented yet. A no-show job with reserved seats fails visibly and leaves trip state unchanged until atomic booking cancellation and real passenger lookup are available. This is an implementation limitation, not a replacement for the full no-show business flow above.
+- Passenger notifications do not claim completed refunds without a recorded refund result.

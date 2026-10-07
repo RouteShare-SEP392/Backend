@@ -75,22 +75,7 @@ export class FirebaseNotificationService implements OnModuleInit {
    */
   async registerToken(userId: string, token: string, deviceType?: string): Promise<boolean> {
     try {
-      let pushToken = await this.pushTokenRepo.findOne({ where: { token } });
-
-      if (pushToken) {
-        pushToken.userId = userId;
-        if (deviceType) {
-          pushToken.deviceType = deviceType;
-        }
-      } else {
-        pushToken = this.pushTokenRepo.create({
-          userId,
-          token,
-          deviceType: deviceType || 'android',
-        });
-      }
-
-      await this.pushTokenRepo.save(pushToken);
+      await this.pushTokenRepo.upsert({ userId, token, deviceType: deviceType || 'android' }, ['token']);
       this.logger.log(`📱 Đã lưu Push Token cho user: ${userId} (Thiết bị: ${deviceType || 'unknown'})`);
       return true;
     } catch (error: any) {
@@ -102,9 +87,9 @@ export class FirebaseNotificationService implements OnModuleInit {
   /**
    * Xóa Device Push Token khi người dùng đăng xuất
    */
-  async unregisterToken(token: string): Promise<boolean> {
+  async unregisterToken(userId: string, token: string): Promise<boolean> {
     try {
-      await this.pushTokenRepo.delete({ token });
+      await this.pushTokenRepo.delete({ userId, token });
       this.logger.log(`🗑️ Đã xóa Push Token khỏi hệ thống.`);
       return true;
     } catch (error: any) {
@@ -121,8 +106,7 @@ export class FirebaseNotificationService implements OnModuleInit {
 
     const apps = getApps();
     if (!this.firebaseApp && apps.length === 0) {
-      this.logger.warn('Firebase Admin chưa được khởi tạo, bỏ qua gửi Push Notification.');
-      return;
+      throw new Error('Dịch vụ thông báo chưa sẵn sàng. Vui lòng thử lại sau.');
     }
 
     try {
@@ -198,10 +182,14 @@ export class FirebaseNotificationService implements OnModuleInit {
             await this.pushTokenRepo.delete({ token: In(invalidTokens) });
             this.logger.warn(`🧹 Đã dọn dẹp ${invalidTokens.length} push tokens không còn hợp lệ khỏi CSDL.`);
           }
+          if (response.failureCount > invalidTokens.length) {
+            throw new Error('Một số thông báo chưa được gửi. Vui lòng thử lại sau.');
+          }
         }
       }
     } catch (error: any) {
       this.logger.error(`❌ Lỗi gửi thông báo FCM: ${error?.message}`, error?.stack);
+      throw new Error('Không thể gửi thông báo. Vui lòng thử lại sau.');
     }
   }
 }
