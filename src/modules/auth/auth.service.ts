@@ -158,6 +158,9 @@ export class AuthService {
     const isPhone = /^(0|\+84|84)[0-9]{8,11}$/.test(identifier.replace(/[\s.-]/g, ''));
     if (isPhone) {
       identifier = this.smsService.normalizePhoneNumber(identifier);
+    } else {
+      // Emails are stored lower-cased at sign-up; "Abc@Gmail.com" must still match.
+      identifier = identifier.toLowerCase();
     }
 
     const user = await this.usersService.findByEmailOrPhone(identifier);

@@ -222,6 +222,9 @@ type Mutation {
   """Hủy đăng ký FCM Push Token khi đăng xuất"""
   unregisterPushToken(token: String!): Boolean!
 
+  """Cập nhật thông tin cá nhân và ảnh đại diện"""
+  updateProfile(input: UpdateProfileInput!): User!
+
   """Xác thực mã OTP trước khi cho phép đặt mật khẩu mới"""
   verifyForgotPasswordOtp(email: String!, otp: String!): VerifyOtpResponse!
 
@@ -467,11 +470,29 @@ input TripStopInput {
   stopName: String!
 }
 
+"""Dữ liệu cập nhật thông tin cá nhân của người dùng"""
+input UpdateProfileInput {
+  """Đường dẫn ảnh đại diện (Azure Blob URL)"""
+  avatarUrl: String
+
+  """Tiểu sử / giới thiệu ngắn gọn"""
+  bio: String
+
+  """Ngày tháng năm sinh (YYYY-MM-DD)"""
+  dateOfBirth: String
+
+  """Họ và tên đầy đủ"""
+  fullName: String
+
+  """Giới tính"""
+  gender: Gender
+}
+
 type User {
   avatarUrl: String
   bio: String
   createdAt: DateTime!
-  dateOfBirth: DateTime
+  dateOfBirth: String
   driverProfile: DriverProfile
   email: String
   fullName: String!

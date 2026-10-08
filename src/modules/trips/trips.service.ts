@@ -17,6 +17,8 @@ import { TripStop } from './entities/trip-stop.entity';
 import { TripPricing } from './entities/trip-pricing.entity';
 import { StopType } from './enums/stop-type.enum';
 import { TripStatus } from './enums/trip-status.enum';
+import { LuggageCapacity } from './enums/luggage-capacity.enum';
+import { VehicleType } from '../vehicles/enums/vehicle-type.enum';
 import { VehiclesService } from '../vehicles/vehicles.service';
 import { RoutingService } from '../maps/routing.service';
 import { VerificationStatus } from '../../common/enums/verification-status.enum';
@@ -77,6 +79,16 @@ export class TripsService {
       );
     }
 
+    // 2.1 Kiểm tra quy định hành lý xe máy
+    if (
+      vehicle.vehicleType === VehicleType.MOTORBIKE &&
+      input.luggageAllowed &&
+      input.luggageAllowed !== LuggageCapacity.SMALL &&
+      input.luggageAllowed !== LuggageCapacity.NO_LUGGAGE
+    ) {
+      throw new BadRequestException('Phương tiện xe máy chỉ cho phép mang theo tối đa balo nhỏ.');
+    }
+
     // 3. Kiểm tra thời gian xuất phát
     const now = new Date();
     const minDepartureTime = new Date(now.getTime() + 15 * 60000); // Tối thiểu 15 phút tới
@@ -116,7 +128,12 @@ export class TripsService {
         estimatedArrivalTime: arrivalDate,
         totalSeatsOffered: input.totalSeatsOffered,
         availableSeats: input.totalSeatsOffered,
-        luggageAllowed: input.luggageAllowed,
+        luggageAllowed:
+          vehicle.vehicleType === VehicleType.MOTORBIKE
+            ? (input.luggageAllowed === LuggageCapacity.NO_LUGGAGE
+                ? LuggageCapacity.NO_LUGGAGE
+                : LuggageCapacity.SMALL)
+            : (input.luggageAllowed ?? LuggageCapacity.MEDIUM),
         isInstantBooking: input.isInstantBooking ?? false,
         driverNotes: input.driverNotes,
         routePolyline: route.polyline,

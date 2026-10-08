@@ -1,4 +1,4 @@
-import { Resolver, Query, Mutation, Args } from '@nestjs/graphql';
+import { Resolver, Query, Mutation, Args, ResolveField, Parent } from '@nestjs/graphql';
 import { UseGuards } from '@nestjs/common';
 import { DriversService } from './drivers.service';
 import { DriverProfile } from './entities/driver-profile.entity';
@@ -6,6 +6,7 @@ import { DriverVerification } from './entities/driver-verification.entity';
 import { RegisterDriverProfileInput } from './dto/register-driver-profile.input';
 import { SubmitDriverVerificationInput } from './dto/submit-driver-verification.input';
 import { AdminReviewDriverVerificationInput } from './dto/admin-review-driver-verification.input';
+import { StorageService } from '../../core/storage/storage.service';
 import { GqlJwtGuard } from '../../common/guards/gql-jwt.guard';
 import { RolesGuard } from '../../common/guards/roles.guard';
 import { Roles } from '../../common/decorators/roles.decorator';
@@ -68,3 +69,21 @@ export class DriversResolver {
     return this.driversService.adminReviewVerification(admin.userId, input);
   }
 }
+
+@Resolver(() => DriverVerification)
+export class DriverVerificationResolver {
+  constructor(private readonly storageService: StorageService) {}
+
+  @ResolveField(() => String, { description: 'Ảnh mặt trước giấy tờ (kèm SAS token bảo mật)' })
+  async frontPhotoUrl(@Parent() doc: DriverVerification): Promise<string> {
+    const signed = await this.storageService.getReadSasUrl(doc.frontPhotoUrl);
+    return signed || doc.frontPhotoUrl;
+  }
+
+  @ResolveField(() => String, { nullable: true, description: 'Ảnh mặt sau giấy tờ (kèm SAS token bảo mật)' })
+  async backPhotoUrl(@Parent() doc: DriverVerification): Promise<string | null | undefined> {
+    if (!doc.backPhotoUrl) return null;
+    return this.storageService.getReadSasUrl(doc.backPhotoUrl);
+  }
+}
+

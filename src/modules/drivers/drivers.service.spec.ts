@@ -124,6 +124,23 @@ describe('DriversService', () => {
       expect(result.status).toBe(VerificationStatus.PENDING);
       expect(driverVerificationRepo.save).toHaveBeenCalled();
     });
+
+    it('should mark the profile PENDING without re-saving its stale verifications', async () => {
+      // Loaded with relations, as getOrCreateProfile does — saving this entity
+      // would make TypeORM null out driver_profile_id of the new verification.
+      driverProfileRepo.findOne.mockResolvedValue({ ...mockProfile, verifications: [] });
+
+      await service.submitVerification('uuid-user-1', {
+        type: DriverVerificationType.IDENTITY_CARD,
+        documentNumber: '043020006781',
+        frontPhotoUrl: 'https://s3.aws.com/front.jpg',
+      });
+
+      expect(driverProfileRepo.update).toHaveBeenCalledWith('uuid-driver-1', {
+        verificationStatus: VerificationStatus.PENDING,
+      });
+      expect(driverProfileRepo.save).not.toHaveBeenCalled();
+    });
   });
 
   describe('adminReviewVerification', () => {
