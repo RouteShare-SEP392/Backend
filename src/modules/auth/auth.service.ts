@@ -213,7 +213,7 @@ export class AuthService {
       // Sync latest Google avatar if user has none
       if (!existingUser.avatarUrl && googleAvatar) {
         existingUser.avatarUrl = googleAvatar;
-        await this.usersService.updateProfile(existingUser.id, { avatarUrl: googleAvatar });
+        await this.usersService.syncGoogleAvatar(existingUser.id, googleAvatar);
       }
       const accessToken = this.generateToken(existingUser);
       return {
@@ -518,10 +518,7 @@ export class AuthService {
     }
 
     // Update user profile with verified phone
-    const updatedUser = await this.usersService.updateProfile(userId, {
-      phone: cleanPhone,
-      isPhoneVerified: true,
-    });
+    const updatedUser = await this.usersService.updateVerifiedPhone(userId, cleanPhone);
 
     return updatedUser;
   }

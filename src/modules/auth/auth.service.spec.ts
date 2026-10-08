@@ -266,16 +266,13 @@ describe('AuthService', () => {
   describe('verifyPhone', () => {
     it('should verify OTP and update user phone and isPhoneVerified to true', async () => {
       const updatedUser = { ...mockUser, phone: '0912345678', isPhoneVerified: true };
-      usersService.updateProfile = jest.fn().mockResolvedValue(updatedUser);
+      usersService.updateVerifiedPhone = jest.fn().mockResolvedValue(updatedUser);
 
       const result = await service.verifyPhone('uuid-1234', '0912345678', '123456');
 
       expect(result.isPhoneVerified).toBe(true);
       expect(result.phone).toBe('0912345678');
-      expect(usersService.updateProfile).toHaveBeenCalledWith('uuid-1234', {
-        phone: '0912345678',
-        isPhoneVerified: true,
-      });
+      expect(usersService.updateVerifiedPhone).toHaveBeenCalledWith('uuid-1234', '0912345678');
     });
 
     it('should throw BadRequestException with remaining attempts when OTP is invalid', async () => {
