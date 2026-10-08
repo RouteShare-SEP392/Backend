@@ -120,3 +120,10 @@ If there is no `.codegraph/` directory, skip CodeGraph entirely — indexing is 
 - Strike three revokes driver approval until admin review; a temporary suspension alone is insufficient.
 - Push token registration uses atomic upsert; logout deletes only the authenticated user's token.
 - Until booking cancellation and passenger lookup are implemented, booked-trip no-show jobs must fail visibly without cancelling the trip or penalizing the driver. Never claim a refund was completed without an actual payment/refund result.
+
+## Profile and KYC media security — 08/10/2026
+- User-submitted media must resolve to this application's storage account/container, authenticated owner's uploads namespace, and exact purpose. Persist canonical blob keys; never persist newly submitted SAS URLs or sign arbitrary client URLs.
+- KYC collections, document numbers, and read URLs are restricted to the document owner or verified ADMIN. Read SAS lifetime is 15 minutes; existing long-lived tokens require a separate Azure revocation operation and are not revoked by a code change.
+- Profile updates whitelist fullName/avatarUrl/bio/dateOfBirth/gender. fullName cannot be null or blank; dateOfBirth is a real YYYY-MM-DD date no later than today in Vietnam. Omitted values are unchanged; null clears only nullable fields. Verified phone and Google avatar synchronization use dedicated internal methods.
+- GraphQL does not default trip luggage globally: service defaults MOTORBIKE to SMALL and cars to MEDIUM; explicit MEDIUM/LARGE is rejected for MOTORBIKE.
+- Driver reset is a dev/test-only, explicit-target maintenance operation: preview by default, one transaction for apply, rollback on any error, refuse accounts with trip/violation history rather than erase accountability.
