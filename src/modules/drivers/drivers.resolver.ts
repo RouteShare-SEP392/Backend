@@ -2,6 +2,7 @@ import { Resolver, Query, Mutation, Args, ResolveField, Parent } from '@nestjs/g
 import { UseGuards } from '@nestjs/common';
 import { DriversService } from './drivers.service';
 import { DriverProfile } from './entities/driver-profile.entity';
+import { Vehicle } from '../vehicles/entities/vehicle.entity';
 import { DriverVerification } from './entities/driver-verification.entity';
 import { RegisterDriverProfileInput } from './dto/register-driver-profile.input';
 import { SubmitDriverVerificationInput } from './dto/submit-driver-verification.input';
@@ -15,7 +16,21 @@ import { UserRole } from '../users/enums/user-role.enum';
 
 @Resolver(() => DriverProfile)
 export class DriversResolver {
-  constructor(private readonly driversService: DriversService) {}
+  constructor(
+    private readonly driversService: DriversService,
+    private readonly storageService: StorageService,
+  ) {}
+
+  @ResolveField(() => [DriverVerification], { nullable: true })
+  verifications(@Parent() profile: DriverProfile, @CurrentUser() actor: { userId: string; role?: string }) {
+    this.storageService.assertPrivateAccess(profile.userId, actor);
+    return (profile.verifications ?? []).map((doc) => Object.assign(doc, { driverProfile: profile }));
+  }
+
+  @ResolveField(() => [Vehicle], { nullable: true })
+  vehicles(@Parent() profile: DriverProfile) {
+    return (profile.vehicles ?? []).map((vehicle) => Object.assign(vehicle, { driverProfile: profile }));
+  }
 
   @Query(() => DriverProfile, {
     nullable: true,
@@ -74,16 +89,29 @@ export class DriversResolver {
 export class DriverVerificationResolver {
   constructor(private readonly storageService: StorageService) {}
 
-  @ResolveField(() => String, { description: 'Ảnh mặt trước giấy tờ (kèm SAS token bảo mật)' })
-  async frontPhotoUrl(@Parent() doc: DriverVerification): Promise<string> {
-    const signed = await this.storageService.getReadSasUrl(doc.frontPhotoUrl);
-    return signed || doc.frontPhotoUrl;
+  private owner(doc: DriverVerification, actor: { userId: string; role?: string }): string {
+    const ownerId = doc.driverProfile?.userId;
+    this.storageService.assertPrivateAccess(ownerId, actor);
+    return ownerId!;
   }
 
-  @ResolveField(() => String, { nullable: true, description: 'Ảnh mặt sau giấy tờ (kèm SAS token bảo mật)' })
-  async backPhotoUrl(@Parent() doc: DriverVerification): Promise<string | null | undefined> {
-    if (!doc.backPhotoUrl) return null;
-    return this.storageService.getReadSasUrl(doc.backPhotoUrl);
+  @ResolveField(() => String)
+  documentNumber(@Parent() doc: DriverVerification, @CurrentUser() actor: { userId: string; role?: string }) {
+    this.owner(doc, actor);
+    return doc.documentNumber;
+  }
+
+  @ResolveField(() => String)
+  frontPhotoUrl(
+    @Parent() doc: DriverVerification,
+    @CurrentUser() actor: { userId: string; role?: string },
+  ): Promise<string> {
+    return this.storageService.getReadSasUrl(doc.frontPhotoUrl, this.owner(doc, actor), doc.type);
+  }
+
+  @ResolveField(() => String, { nullable: true })
+  backPhotoUrl(@Parent() doc: DriverVerification, @CurrentUser() actor: { userId: string; role?: string }) {
+    const ownerId = this.owner(doc, actor);
+    return doc.backPhotoUrl ? this.storageService.getReadSasUrl(doc.backPhotoUrl, ownerId, doc.type) : null;
   }
 }
-

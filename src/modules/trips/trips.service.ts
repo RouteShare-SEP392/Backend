@@ -315,7 +315,7 @@ export class TripsService {
 
     return this.dataSource.getRepository(Trip).find({
       where,
-      relations: ['stops', 'pricing', 'vehicle'],
+      relations: ['stops', 'pricing', 'vehicle', 'vehicle.driverProfile'],
       order: { departureTime: 'DESC' },
     });
   }
@@ -323,7 +323,7 @@ export class TripsService {
   async findTripById(id: string): Promise<Trip> {
     const trip = await this.dataSource.getRepository(Trip).findOne({
       where: { id },
-      relations: ['stops', 'pricing', 'vehicle', 'driver'],
+      relations: ['stops', 'pricing', 'vehicle', 'vehicle.driverProfile', 'driver'],
     });
 
     if (!trip) {
@@ -361,6 +361,7 @@ export class TripsService {
       .innerJoinAndSelect('trip.stops', 'stops')
       .leftJoinAndSelect('trip.pricing', 'pricing')
       .leftJoinAndSelect('trip.vehicle', 'vehicle')
+      .leftJoinAndSelect('vehicle.driverProfile', 'vehicleDriverProfile')
       .leftJoinAndSelect('trip.driver', 'driver')
       .innerJoin('trip.stops', 'pickup_stop')
       .innerJoin('trip.stops', 'dropoff_stop')

@@ -1064,3 +1064,9 @@ Ref: system_settings.updated_by > users.id
 - Token registration is an atomic upsert. Unregistration requires authenticated ownership, protecting a shared device from stale logout requests.
 - Booking/payment modules are not implemented yet. A no-show job with reserved seats fails visibly and leaves trip state unchanged until atomic booking cancellation and real passenger lookup are available. This is an implementation limitation, not a replacement for the full no-show business flow above.
 - Passenger notifications do not claim completed refunds without a recorded refund result.
+
+## Profile and KYC media security — 08/10/2026
+- Ảnh lưu blob key đúng storage, chủ sở hữu và mục đích; KYC chỉ cho chủ hồ sơ/ADMIN đọc. SAS đọc 15 phút; token cũ phải thu hồi riêng trên Azure.
+- Hồ sơ chỉ sửa tên/avatar/bio/ngày sinh/giới tính; tên không null/rỗng, ngày sinh hợp lệ và không ở tương lai. Bỏ qua giữ nguyên, null chỉ xóa trường nullable; xác minh số điện thoại và đồng bộ Google dùng hàm riêng.
+- Hành lý mặc định theo xe: xe máy SMALL, ô tô MEDIUM; xe máy chỉ nhận SMALL/NO_LUGGAGE.
+- Reset tài xế chỉ dev/test, có tài khoản đích, preview mặc định và transaction; từ chối tài khoản có lịch sử chuyến/vi phạm.

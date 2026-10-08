@@ -10,6 +10,7 @@ import {
   IsOptional,
   IsString,
   IsBoolean,
+  IsEnum,
   ValidateNested,
 } from 'class-validator';
 import { Type } from 'class-transformer';
@@ -33,8 +34,9 @@ export class CreateTripInput {
   @Max(8, { message: 'Tối đa chia sẻ 8 ghế' })
   totalSeatsOffered: number;
 
-  @Field(() => LuggageCapacity, { defaultValue: LuggageCapacity.MEDIUM })
+  @Field(() => LuggageCapacity, { nullable: true })
   @IsOptional()
+  @IsEnum(LuggageCapacity, { message: 'Loại hành lý không hợp lệ' })
   luggageAllowed?: LuggageCapacity;
 
   @Field(() => Boolean, { defaultValue: false })
@@ -69,6 +71,8 @@ export class CreateTripInput {
   @Field(() => Float)
   @IsNumber({}, { message: 'Đơn giá chia sẻ chi phí không hợp lệ' })
   @Min(500, { message: 'Đơn giá tối thiểu là 500 VNĐ / km' })
-  @Max(3000, { message: 'Đơn giá vượt quá trần quy định cho phép chia sẻ phi thương mại' })
+  @Max(3000, {
+    message: 'Đơn giá vượt quá trần quy định cho phép chia sẻ phi thương mại',
+  })
   costPerKm: number;
 }

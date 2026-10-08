@@ -120,3 +120,5 @@ If there is no `.codegraph/` directory, skip CodeGraph entirely — indexing is 
 - Strike three revokes driver approval until admin review; a temporary suspension alone is insufficient.
 - Push token registration uses atomic upsert; logout deletes only the authenticated user's token.
 - Until booking cancellation and passenger lookup are implemented, booked-trip no-show jobs must fail visibly without cancelling the trip or penalizing the driver. Never claim a refund was completed without an actual payment/refund result.
+
+- Hồ sơ/KYC: tuân thủ mục "Profile and KYC media security" trong ROUTESHARE_MASTER_CONTEXT.md.

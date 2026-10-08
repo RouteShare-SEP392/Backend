@@ -56,7 +56,7 @@ input CreateTripInput {
   destination: TripStopInput!
   driverNotes: String
   isInstantBooking: Boolean! = false
-  luggageAllowed: LuggageCapacity! = MEDIUM
+  luggageAllowed: LuggageCapacity
   origin: TripStopInput!
   totalSeatsOffered: Int!
   vehicleId: ID!
@@ -252,7 +252,7 @@ type PresignedUrlResponse {
   """Thời gian hiệu lực của upload URL (giây)"""
   expiresInSeconds: Int!
 
-  """URL truy cập công khai của file sau khi upload thành công"""
+  """URL đọc ảnh có hiệu lực 15 phút; lưu blob key khi cập nhật hồ sơ"""
   fileUrl: String!
 
   """Đường dẫn định danh file trên storage bucket"""

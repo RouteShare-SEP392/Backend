@@ -14,6 +14,11 @@ import { RoutingService } from '../maps/routing.service';
 import { VehiclesService } from '../vehicles/vehicles.service';
 import { VerificationStatus } from '../../common/enums/verification-status.enum';
 import { TripStatus } from './enums/trip-status.enum';
+import { buildSchema, graphql } from 'graphql';
+import { readFileSync } from 'fs';
+import { join } from 'path';
+import { VehicleType } from '../vehicles/enums/vehicle-type.enum';
+import { LuggageCapacity } from './enums/luggage-capacity.enum';
 import { StopType } from './enums/stop-type.enum';
 
 describe('TripsService', () => {
@@ -108,6 +113,64 @@ describe('TripsService', () => {
   afterEach(() => {
     jest.restoreAllMocks();
   });
+
+  it.each([
+    [VehicleType.MOTORBIKE, LuggageCapacity.SMALL],
+    [VehicleType.CAR_4_SEATS, LuggageCapacity.MEDIUM],
+  ])('uses vehicle-specific default through GraphQL for %s', async (vehicleType, expected) => {
+    jest.spyOn(vehiclesService, 'findVehicleById').mockResolvedValueOnce({ ...mockVehicle, vehicleType });
+    const schema = buildSchema(readFileSync(join(process.cwd(), 'src/schema.gql'), 'utf8'));
+    let created: any;
+    const result = await graphql({
+      schema,
+      source: 'mutation($input: CreateTripInput!) { createTrip(input: $input) { id } }',
+      variableValues: {
+        input: {
+          vehicleId: 'vehicle-123',
+          departureTime: new Date(Date.now() + 3600000).toISOString(),
+          totalSeatsOffered: 1,
+          origin: {
+            stopName: 'A',
+            stopAddress: 'A',
+            latitude: 10,
+            longitude: 106,
+          },
+          destination: {
+            stopName: 'B',
+            stopAddress: 'B',
+            latitude: 10.1,
+            longitude: 106.1,
+          },
+          costPerKm: 1200,
+        },
+      },
+      rootValue: {
+        createTrip: async ({ input }) => {
+          created = await service.createTrip('driver-123', input);
+          return created;
+        },
+      },
+    });
+    expect(result.errors).toBeUndefined();
+    expect(created.luggageAllowed).toBe(expected);
+  });
+
+  it.each([LuggageCapacity.MEDIUM, LuggageCapacity.LARGE])(
+    'rejects explicit %s on motorbike',
+    async (luggageAllowed) => {
+      jest.spyOn(vehiclesService, 'findVehicleById').mockResolvedValueOnce({
+        ...mockVehicle,
+        vehicleType: VehicleType.MOTORBIKE,
+      });
+      await expect(
+        service.createTrip('driver-123', {
+          vehicleId: 'vehicle-123',
+          totalSeatsOffered: 1,
+          luggageAllowed,
+        } as any),
+      ).rejects.toThrow(BadRequestException);
+    },
+  );
 
   it('should reject trip creation if vehicle is not approved', async () => {
     jest.spyOn(vehiclesService, 'findVehicleById').mockResolvedValueOnce({
