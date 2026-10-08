@@ -1,13 +1,13 @@
 {
   "type": "service_account",
-  "project_id": "routeshare-app-a1191",
-  "private_key_id": "7ca989c6417e31d615c2c7266a8dce7b0d444713",
-  "private_key": "-----BEGIN PRIVATE KEY-----\nMIIEvQIBADANBgkqhkiG9w0BAQEFAASCBKcwggSjAgEAAoIBAQCYqQi3B1OCHAbt\nr1HEUpSrwace0Tb3XggJbFdzwun+rFQyFj5oycoprrS64lY1Nl+AM11GkcQQXzy2\n5NeMewNaQp7wqNgrEDmo9u+7qZ6puujxiYV3EdXXumT3mYOs696kzeI9g0ppfkDJ\nRp2VIXv96LuTXEo/zHXWgR6cWH135GuHkJN2eD79jQ05mN/uIKHBUCq0fbRTfiug\nil27hvkmigvYr2H5mKmiDHF//RKbQY7CuAs7V9Qmc5y6MEE7f2UkWl03hY7XQGFp\ng0+7rjrzA+XoNpC7KKR1d0XQQff6wP3CIpvU8C7Pk0u77EPSL4A+R6psmSAhM767\nR9wKEY5PAgMBAAECggEAE5hxpO93eautUVSAHhTXk+sfT5EICYf0EiQ/tCf12e82\n6NhQGdVPx4/vD6S+mhqo9uTLo/j7/iSrah1FHyQp0avcM69d/WZvcE/aL/Ay4eiQ\naXNUmBcdqDul0DPQDMyYtKDfhIkrbmUlXcYHCOiBE543IvrlZlERYypfH9nVU86M\nec0whTpBPXwRzdIvvkUlsadW4jUaQc/+4tdG9KJniYybwL7Qgbd4hTNjr/cDz9f4\ni1iwIOs7x6dIjlQiXkppPiUto0qMtTj3DhUCCzr+CSsv1MmuHv2PLf42XYaJbpge\nQiUvhdFGc9+Y05O3VRkIY9iuch5joZYc1LSJp4OdMQKBgQDHzzSibfaFHlfc1/2O\nvMRpO4HvJqWgzXuq/vcDtcJ70X6whQndo64JsVXe2Tl1WlhTCT4eeENm9CckMS5+\n2utEp4O0A6h14xkLNL4ms+BtUEYpzeZpBNbpz6d93XUHohQ+1TGHy5GvRWn8AkL+\ndU3P3CKCgrEMUR2YX17CkbC7OQKBgQDDl3FDpF+mGW8hxwkEBl+95l+4L1WXlBod\nyNEvPQ+PEz87t8oeTYnTN5x3TZF65pOgt4/pkYvrgs70bGu7JFS4ymKu1AoOE4na\n+jU3JLkPqDOv84SFN8t1yOCJtCUhct6l14uEpKrShZrzqiUZeeHBW5Hbx7d5yiE2\n1pGZE/8txwKBgApUT+hFvwTKuMgV8mm6oHzAMstmOBHEDaydWa+7ab506hO+DPCE\nUa72l/XZTPsgHIjOZYO1u+ZKoOtiD4FHV/pInqpjtgXCI71MkLf3fJaqG7Z1in/L\nXEDiF0qOdEpcuqc05kaa44EoGX6Jr2TwM4GXY8FTeEumtdz2sTNlzLkhAoGAPb7E\nSddNPrFOzPn5VaTxepCMbSe8PILLj9WCfAgprkAkOST3EIPn2571rQ/2ujaqKhVo\nwBJremisDqtfgw+gE0oIxyo3FmSCo3dTb1oPderijkww7KFFgKRuheoxwpJxySb3\na2NUbesxlHSFC7rXUuQmcpxkxnTR8W7hPdL7PqcCgYEAxCS+iXiwJidYNsIWWH1n\nTiY5grSuYBIy/0oJ6ksyciKm3UEtG1A/3vIIVMhQX42Pu7G/UHH+7CwVT37LQObQ\nGnqk5Z6wNwvsc4Gid4kjafhpOxeX2s1hegcl+7bDkdvUGQHd1j2bvOkCwRw+UQPd\nVK9CiUUVobvUOaOvyUNIGcw=\n-----END PRIVATE KEY-----\n",
-  "client_email": "firebase-adminsdk-fbsvc@routeshare-app-a1191.iam.gserviceaccount.com",
-  "client_id": "100831445154331756392",
+  "project_id": "your-firebase-project-id",
+  "private_key_id": "your-private-key-id",
+  "private_key": "-----BEGIN PRIVATE KEY-----\\nyour-private-key\\n-----END PRIVATE KEY-----\\n",
+  "client_email": "firebase-adminsdk-fbsvc@your-firebase-project-id.iam.gserviceaccount.com",
+  "client_id": "your-client-id",
   "auth_uri": "https://accounts.google.com/o/oauth2/auth",
   "token_uri": "https://oauth2.googleapis.com/token",
   "auth_provider_x509_cert_url": "https://www.googleapis.com/oauth2/v1/certs",
-  "client_x509_cert_url": "https://www.googleapis.com/robot/v1/metadata/x509/firebase-adminsdk-fbsvc%40routeshare-app-a1191.iam.gserviceaccount.com",
+  "client_x509_cert_url": "https://www.googleapis.com/robot/v1/metadata/x509/firebase-adminsdk-fbsvc%40your-firebase-project-id.iam.gserviceaccount.com",
   "universe_domain": "googleapis.com"
 }
