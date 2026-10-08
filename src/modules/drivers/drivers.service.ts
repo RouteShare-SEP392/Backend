@@ -63,8 +63,19 @@ export class DriversService {
   }
 
   async submitVerification(userId: string, input: SubmitDriverVerificationInput): Promise<DriverVerification> {
-    if (input.type === DriverVerificationType.DRIVER_LICENSE && !input.licenseClass) {
-      throw new BadRequestException('Bắt buộc chọn Hạng giấy phép lái xe khi nộp GPLX.');
+    const cleanNumber = input.documentNumber.trim().replace(/\s/g, '');
+
+    if (input.type === DriverVerificationType.IDENTITY_CARD) {
+      if (!/^\d{12}$/.test(cleanNumber) || /^(\d)\1{11}$/.test(cleanNumber)) {
+        throw new BadRequestException('Số Căn cước công dân phải bao gồm đúng 12 chữ số hợp lệ.');
+      }
+    } else if (input.type === DriverVerificationType.DRIVER_LICENSE) {
+      if (!input.licenseClass) {
+        throw new BadRequestException('Bắt buộc chọn Hạng giấy phép lái xe khi nộp GPLX.');
+      }
+      if (!/^\d{9,12}$/.test(cleanNumber) || /^(\d)\1{8,}$/.test(cleanNumber)) {
+        throw new BadRequestException('Số Giấy phép lái xe phải gồm từ 9 đến 12 chữ số hợp lệ.');
+      }
     }
 
     const profile = await this.getOrCreateProfile(userId);
