@@ -20,8 +20,8 @@ export class NotificationsResolver {
 
   @Mutation(() => Boolean, { description: 'Hủy đăng ký FCM Push Token khi đăng xuất' })
   @UseGuards(GqlJwtGuard)
-  async unregisterPushToken(@Args('token') token: string): Promise<boolean> {
-    return this.notificationService.unregisterToken(token);
+  async unregisterPushToken(@CurrentUser('id') userId: string, @Args('token') token: string): Promise<boolean> {
+    return this.notificationService.unregisterToken(userId, token);
   }
 
   @Mutation(() => Boolean, { description: 'Gửi thử nghiệm Push Notification cho chính người dùng hiện tại' })

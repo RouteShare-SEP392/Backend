@@ -16,6 +16,7 @@ import { User } from '../../users/entities/user.entity';
 @Entity('driver_violations')
 @Index(['driverId', 'violationType'])
 @Index(['tripId'])
+@Index('UQ_driver_violations_trip_type', ['tripId', 'violationType'], { unique: true })
 export class DriverViolation {
   @Field(() => ID)
   @PrimaryGeneratedColumn('uuid')
