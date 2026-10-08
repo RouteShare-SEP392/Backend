@@ -1,4 +1,4 @@
-import { Injectable, Logger, BadRequestException } from '@nestjs/common';
+import { Injectable, Logger, BadRequestException, ForbiddenException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { BlobServiceClient, ContainerClient, BlobSASPermissions } from '@azure/storage-blob';
 import * as crypto from 'crypto';
@@ -45,6 +45,11 @@ export class StorageService {
       throw new BadRequestException('Chỉ chấp nhận các định dạng ảnh JPEG, PNG, WEBP.');
     }
 
+    if (
+      !['IDENTITY_CARD', 'DRIVER_LICENSE', 'VEHICLE_REGISTRATION', 'AVATAR', 'VEHICLE_PHOTO'].includes(input.purpose)
+    ) {
+      throw new BadRequestException('Mục đích tải ảnh không hợp lệ.');
+    }
     const uniqueId = crypto.randomUUID();
     const cleanFileName = input.fileName.replace(/[^a-zA-Z0-9._-]/g, '_');
     const key = `uploads/${userId}/${input.purpose.toLowerCase()}/${uniqueId}-${cleanFileName}`;
@@ -61,11 +66,7 @@ export class StorageService {
           contentType: input.mimeType,
         });
 
-        // Tạo Read SAS URL có thời hạn (5 năm) để mobile app và client hiển thị ảnh trực tiếp mà không bị lỗi PublicAccessNotPermitted
-        const fileUrl = await blockBlobClient.generateSasUrl({
-          permissions: BlobSASPermissions.parse('r'),
-          expiresOn: new Date(Date.now() + 5 * 365 * 24 * 60 * 60 * 1000),
-        });
+        const fileUrl = await this.getReadSasUrl(key, userId, input.purpose);
 
         return {
           uploadUrl,
@@ -89,47 +90,76 @@ export class StorageService {
     };
   }
 
-  /**
-   * Tự động ký Read SAS URL (thời hạn 5 năm) cho bất kỳ URL ảnh nào được lưu trữ trên Azure Blob
-   * Đảm bảo mobile app và web app luôn load được ảnh thực tế mà không bị chặn lỗi PublicAccessNotPermitted
-   */
-  async getReadSasUrl(blobUrlOrKey?: string | null): Promise<string | null> {
-    if (!blobUrlOrKey) return null;
-
-    // Nếu là ảnh từ bên ngoài (Google Avatar, CDN bên ngoài...) hoặc đã có SAS token
-    if (blobUrlOrKey.includes('?sv=')) {
-      return blobUrlOrKey;
+  /** Accept only keys in our storage namespace; legacy URLs lose their SAS. */
+  normalizeOwnedKey(value: string, ownerId: string, purpose: string): string {
+    if (!ownerId || typeof value !== 'string') {
+      throw new BadRequestException('Không thể xác định chủ sở hữu ảnh.');
     }
-    if (!blobUrlOrKey.includes('blob.core.windows.net') && !blobUrlOrKey.startsWith('uploads/')) {
-      return blobUrlOrKey;
-    }
-
-    if (this.storageProvider === 'AZURE' && this.containerClient) {
+    let key = value.trim();
+    if (!key.startsWith('uploads/')) {
+      let url: URL;
       try {
-        let key = blobUrlOrKey;
-        if (blobUrlOrKey.includes(this.azureContainerName + '/')) {
-          key = blobUrlOrKey.split(this.azureContainerName + '/')[1]?.split('?')[0] || blobUrlOrKey;
-        } else if (blobUrlOrKey.startsWith('https://')) {
-          const parts = blobUrlOrKey.split('.blob.core.windows.net/')[1];
-          if (parts) {
-            const afterContainer = parts.substring(parts.indexOf('/') + 1).split('?')[0];
-            key = afterContainer;
-          }
-        }
-
-        const blockBlobClient = this.containerClient.getBlockBlobClient(key);
-        const expiresOn = new Date(Date.now() + 5 * 365 * 24 * 60 * 60 * 1000); // 5 năm
-        return await blockBlobClient.generateSasUrl({
-          permissions: BlobSASPermissions.parse('r'),
-          expiresOn,
-        });
-      } catch (err: any) {
-        this.logger.warn(`Không thể sinh Read SAS URL cho ${blobUrlOrKey}: ${err.message}`);
-        return blobUrlOrKey;
+        url = new URL(key);
+      } catch {
+        throw new BadRequestException('Đường dẫn ảnh không hợp lệ.');
+      }
+      const base = this.containerClient?.url ?? 'https://mock-storage.routeshare.vn/routeshare-dev';
+      const container = new URL(base);
+      if (
+        url.protocol !== 'https:' ||
+        url.origin !== container.origin ||
+        url.username ||
+        url.password ||
+        !url.pathname.startsWith(container.pathname + '/')
+      ) {
+        throw new BadRequestException('Ảnh phải được tải lên kho lưu trữ của RouteShare.');
+      }
+      try {
+        key = decodeURIComponent(url.pathname.slice(container.pathname.length + 1));
+      } catch {
+        throw new BadRequestException('Đường dẫn ảnh không hợp lệ.');
       }
     }
+    const prefix = `uploads/${ownerId}/${purpose.toLowerCase()}/`;
+    const fileName = key.slice(prefix.length);
+    if (!key.startsWith(prefix) || !/^[a-zA-Z0-9._-]+$/.test(fileName) || fileName === '.' || fileName === '..') {
+      throw new ForbiddenException('Ảnh không thuộc tài khoản hoặc không đúng mục đích sử dụng.');
+    }
+    return key;
+  }
 
-    return blobUrlOrKey;
+  assertPrivateAccess(ownerId: string | undefined, actor?: { userId: string; role?: string }): void {
+    if (!ownerId || !actor || (actor.userId !== ownerId && actor.role !== 'ADMIN')) {
+      throw new ForbiddenException('Bạn không có quyền xem giấy tờ xác thực này.');
+    }
+  }
+
+  async getReadSasUrl(value: string, ownerId: string, purpose: string): Promise<string> {
+    const key = this.normalizeOwnedKey(value, ownerId, purpose);
+    if (!this.containerClient || this.storageProvider !== 'AZURE') {
+      return `https://mock-storage.routeshare.vn/routeshare-dev/${key}`;
+    }
+    try {
+      return await this.containerClient.getBlockBlobClient(key).generateSasUrl({
+        permissions: BlobSASPermissions.parse('r'),
+        expiresOn: new Date(Date.now() + 15 * 60 * 1000),
+      });
+    } catch {
+      throw new BadRequestException('Không thể tải ảnh. Vui lòng thử lại sau.');
+    }
+  }
+
+  isGoogleAvatar(value: string): boolean {
+    try {
+      const url = new URL(value);
+      return (
+        url.protocol === 'https:' &&
+        !url.username &&
+        !url.password &&
+        (url.hostname === 'lh3.googleusercontent.com' || url.hostname.endsWith('.googleusercontent.com'))
+      );
+    } catch {
+      return false;
+    }
   }
 }
-

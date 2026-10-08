@@ -46,11 +46,11 @@ async function fetchPending(token) {
   const data = await gql(
     `query {
       adminPendingDriverVerifications {
-        id type licenseClass documentNumber frontPhotoUrl backPhotoUrl createdAt
+        id type licenseClass documentNumber createdAt
         driverProfile { user { fullName email phone } }
       }
       adminPendingVehicleVerifications {
-        id documentType documentNumber frontPhotoUrl createdAt
+        id documentType documentNumber createdAt
         vehicle { make model plateNumber vehicleType driverProfile { user { fullName email } } }
       }
     }`,
@@ -65,7 +65,6 @@ async function fetchPending(token) {
     order: v.type === 'DRIVER_LICENSE' ? 1 : 0,
     who: `${v.driverProfile.user.fullName} <${v.driverProfile.user.email ?? v.driverProfile.user.phone}>`,
     detail: `${TYPE_LABEL[v.type]}${v.licenseClass ? ` hạng ${v.licenseClass}` : ''} · số ${v.documentNumber}`,
-    photos: [v.frontPhotoUrl, v.backPhotoUrl].filter(Boolean),
   }));
   const vehicles = data.adminPendingVehicleVerifications.map((v) => ({
     kind: 'vehicle',
@@ -74,7 +73,6 @@ async function fetchPending(token) {
     order: 2,
     who: `${v.vehicle.driverProfile.user.fullName} <${v.vehicle.driverProfile.user.email}>`,
     detail: `Cà-vẹt ${v.vehicle.make} ${v.vehicle.model} · ${v.vehicle.plateNumber} (${v.vehicle.vehicleType}) · số ${v.documentNumber}`,
-    photos: [v.frontPhotoUrl],
   }));
   return [...drivers, ...vehicles].sort((a, b) => a.order - b.order);
 }
@@ -100,7 +98,6 @@ function printList(items) {
     console.log(`• ${item.id}`);
     console.log(`  ${item.who}`);
     console.log(`  ${item.detail}`);
-    item.photos.forEach((p) => console.log(`  ảnh: ${p}`));
     console.log('');
   }
   console.log('Duyệt:   node scripts/review-kyc.js approve <id>   (hoặc --all)');

@@ -4,6 +4,7 @@ import { Repository } from 'typeorm';
 import { User } from './entities/user.entity';
 import { DriverProfile } from '../drivers/entities/driver-profile.entity';
 import { UserRole } from './enums/user-role.enum';
+import { StorageService } from '../../core/storage/storage.service';
 import { UserStatus } from './enums/user-status.enum';
 
 export interface CreateUserData {
@@ -22,6 +23,7 @@ export class UsersService {
     private readonly userRepository: Repository<User>,
     @InjectRepository(DriverProfile)
     private readonly driverProfileRepository: Repository<DriverProfile>,
+    private readonly storageService: StorageService,
   ) {}
 
   async create(data: CreateUserData): Promise<User> {
@@ -103,7 +105,9 @@ export class UsersService {
 
   async updateProfile(id: string, data: Partial<User>): Promise<User> {
     const user = await this.findById(id);
-    Object.assign(user, data);
+    const changes = { ...data };
+    if (changes.avatarUrl != null) changes.avatarUrl = this.storageService.normalizeOwnedKey(changes.avatarUrl, id, 'AVATAR');
+    Object.assign(user, changes);
     return this.userRepository.save(user);
   }
 

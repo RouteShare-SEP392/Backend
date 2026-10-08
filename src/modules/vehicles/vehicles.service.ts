@@ -10,6 +10,7 @@ import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { ConfigService } from '@nestjs/config';
 import { EventEmitter2 } from '@nestjs/event-emitter';
+import { StorageService } from '../../core/storage/storage.service';
 import { Vehicle } from './entities/vehicle.entity';
 import { VehicleVerification } from './entities/vehicle-verification.entity';
 import { DriverProfile } from '../drivers/entities/driver-profile.entity';
@@ -39,6 +40,7 @@ export class VehiclesService {
     private readonly driverVerificationRepo: Repository<DriverVerification>,
     private readonly configService: ConfigService,
     private readonly eventEmitter: EventEmitter2,
+    private readonly storageService: StorageService,
   ) {}
 
   private cleanPlateNumber(plate: string): string {
@@ -59,6 +61,7 @@ export class VehiclesService {
 
     const vehicle = this.vehicleRepo.create({
       driverProfileId: profile.id,
+      driverProfile: profile,
       make: input.make.trim(),
       model: input.model.trim(),
       year: input.year,
@@ -66,7 +69,7 @@ export class VehiclesService {
       plateNumber: cleanPlate,
       vehicleType: input.vehicleType,
       seatCapacity: input.seatCapacity,
-      photoUrl: input.photoUrl ? input.photoUrl.trim() : undefined,
+      photoUrl: input.photoUrl ? this.storageService.normalizeOwnedKey(input.photoUrl, userId, 'VEHICLE_PHOTO') : undefined,
       comfortFeatures: input.comfortFeatures || [],
       verificationStatus: VerificationStatus.NOT_SUBMITTED,
       isActive: true,
@@ -81,7 +84,7 @@ export class VehiclesService {
 
     return this.vehicleRepo.find({
       where: { driverProfileId: profile.id },
-      relations: ['verifications'],
+      relations: ['verifications', 'driverProfile'],
       order: { createdAt: 'DESC' },
     });
   }
@@ -108,8 +111,8 @@ export class VehiclesService {
       vehicleId: vehicle.id,
       documentType: input.documentType,
       documentNumber: input.documentNumber.trim(),
-      frontPhotoUrl: input.frontPhotoUrl.trim(),
-      backPhotoUrl: input.backPhotoUrl ? input.backPhotoUrl.trim() : undefined,
+      frontPhotoUrl: this.storageService.normalizeOwnedKey(input.frontPhotoUrl, userId, 'VEHICLE_REGISTRATION'),
+      backPhotoUrl: input.backPhotoUrl ? this.storageService.normalizeOwnedKey(input.backPhotoUrl, userId, 'VEHICLE_REGISTRATION') : undefined,
       status: isAutoApprove ? VerificationStatus.APPROVED : VerificationStatus.PENDING,
       reviewedAt: isAutoApprove ? new Date() : undefined,
     });
@@ -138,6 +141,8 @@ export class VehiclesService {
       }
     }
 
+    vehicle.driverProfile = profile;
+    verification.vehicle = vehicle;
     return verification;
   }
 
@@ -267,6 +272,7 @@ export class VehiclesService {
 
     if (!vehicle) throw new NotFoundException('Phương tiện không tồn tại.');
 
+    vehicle.driverProfile = profile;
     vehicle.isActive = !vehicle.isActive;
     return this.vehicleRepo.save(vehicle);
   }

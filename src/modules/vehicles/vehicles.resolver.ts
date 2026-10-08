@@ -39,10 +39,19 @@ export class VehiclesResolver {
     return this.vehiclesService.createVehicle(user.userId, input);
   }
 
-  @ResolveField(() => String, { nullable: true, description: 'Ảnh phương tiện (kèm SAS token bảo mật)' })
+  @ResolveField(() => String, {
+    nullable: true,
+    description: 'Ảnh phương tiện (kèm SAS token bảo mật)',
+  })
   async photoUrl(@Parent() vehicle: Vehicle): Promise<string | null | undefined> {
     if (!vehicle.photoUrl) return null;
-    return this.storageService.getReadSasUrl(vehicle.photoUrl);
+    return this.storageService.getReadSasUrl(vehicle.photoUrl, vehicle.driverProfile?.userId, 'VEHICLE_PHOTO');
+  }
+
+  @ResolveField(() => [VehicleVerification], { nullable: true })
+  verifications(@Parent() vehicle: Vehicle, @CurrentUser() actor: { userId: string; role?: string }) {
+    this.storageService.assertPrivateAccess(vehicle.driverProfile?.userId, actor);
+    return (vehicle.verifications ?? []).map((doc) => Object.assign(doc, { vehicle }));
   }
 
   @Mutation(() => VehicleVerification, {
@@ -93,16 +102,31 @@ export class VehiclesResolver {
 export class VehicleVerificationResolver {
   constructor(private readonly storageService: StorageService) {}
 
-  @ResolveField(() => String, { description: 'Ảnh mặt trước giấy đăng ký xe (kèm SAS token bảo mật)' })
-  async frontPhotoUrl(@Parent() doc: VehicleVerification): Promise<string> {
-    const signed = await this.storageService.getReadSasUrl(doc.frontPhotoUrl);
-    return signed || doc.frontPhotoUrl;
+  private owner(doc: VehicleVerification, actor: { userId: string; role?: string }): string {
+    const ownerId = doc.vehicle?.driverProfile?.userId;
+    this.storageService.assertPrivateAccess(ownerId, actor);
+    return ownerId!;
   }
 
-  @ResolveField(() => String, { nullable: true, description: 'Ảnh mặt sau giấy đăng ký xe (kèm SAS token bảo mật)' })
-  async backPhotoUrl(@Parent() doc: VehicleVerification): Promise<string | null | undefined> {
-    if (!doc.backPhotoUrl) return null;
-    return this.storageService.getReadSasUrl(doc.backPhotoUrl);
+  @ResolveField(() => String)
+  documentNumber(@Parent() doc: VehicleVerification, @CurrentUser() actor: { userId: string; role?: string }) {
+    this.owner(doc, actor);
+    return doc.documentNumber;
+  }
+
+  @ResolveField(() => String)
+  frontPhotoUrl(
+    @Parent() doc: VehicleVerification,
+    @CurrentUser() actor: { userId: string; role?: string },
+  ): Promise<string> {
+    return this.storageService.getReadSasUrl(doc.frontPhotoUrl, this.owner(doc, actor), 'VEHICLE_REGISTRATION');
+  }
+
+  @ResolveField(() => String, { nullable: true })
+  backPhotoUrl(@Parent() doc: VehicleVerification, @CurrentUser() actor: { userId: string; role?: string }) {
+    const ownerId = this.owner(doc, actor);
+    return doc.backPhotoUrl
+      ? this.storageService.getReadSasUrl(doc.backPhotoUrl, ownerId, 'VEHICLE_REGISTRATION')
+      : null;
   }
 }
-

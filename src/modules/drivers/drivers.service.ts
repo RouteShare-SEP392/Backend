@@ -3,6 +3,7 @@ import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { ConfigService } from '@nestjs/config';
 import { EventEmitter2 } from '@nestjs/event-emitter';
+import { StorageService } from '../../core/storage/storage.service';
 import { DriverProfile } from './entities/driver-profile.entity';
 import { DriverVerification } from './entities/driver-verification.entity';
 import { VerificationStatus } from '../../common/enums/verification-status.enum';
@@ -24,6 +25,7 @@ export class DriversService {
     private readonly driverVerificationRepo: Repository<DriverVerification>,
     private readonly configService: ConfigService,
     private readonly eventEmitter: EventEmitter2,
+    private readonly storageService: StorageService,
   ) {}
 
   async getProfileByUserId(userId: string): Promise<DriverProfile | null> {
@@ -88,9 +90,9 @@ export class DriversService {
       driverProfileId: profile.id,
       type: input.type,
       licenseClass: input.licenseClass,
-      documentNumber: input.documentNumber.trim(),
-      frontPhotoUrl: input.frontPhotoUrl.trim(),
-      backPhotoUrl: input.backPhotoUrl ? input.backPhotoUrl.trim() : undefined,
+      documentNumber: cleanNumber,
+      frontPhotoUrl: this.storageService.normalizeOwnedKey(input.frontPhotoUrl, userId, input.type),
+      backPhotoUrl: input.backPhotoUrl ? this.storageService.normalizeOwnedKey(input.backPhotoUrl, userId, input.type) : undefined,
       status: isAutoApprove ? VerificationStatus.APPROVED : VerificationStatus.PENDING,
       reviewedAt: isAutoApprove ? new Date() : undefined,
     });
@@ -113,6 +115,7 @@ export class DriversService {
       }
     }
 
+    verification.driverProfile = profile;
     return verification;
   }
 

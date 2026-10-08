@@ -1,3 +1,4 @@
+import { StorageService } from '../../core/storage/storage.service';
 import { Test, TestingModule } from '@nestjs/testing';
 import { getRepositoryToken } from '@nestjs/typeorm';
 import { ConfigService } from '@nestjs/config';
@@ -31,7 +32,7 @@ describe('DriversService', () => {
     type: DriverVerificationType.DRIVER_LICENSE,
     licenseClass: LicenseClass.B2,
     documentNumber: '123456789012',
-    frontPhotoUrl: 'https://s3.aws.com/front.jpg',
+    frontPhotoUrl: 'uploads/uuid-user-1/driver_license/front.jpg',
     status: VerificationStatus.PENDING,
     driverProfile: mockProfile as DriverProfile,
   };
@@ -62,6 +63,7 @@ describe('DriversService', () => {
     const module: TestingModule = await Test.createTestingModule({
       providers: [
         DriversService,
+        { provide: StorageService, useValue: new StorageService(new ConfigService({})) },
         { provide: getRepositoryToken(DriverProfile), useValue: driverProfileRepo },
         { provide: getRepositoryToken(DriverVerification), useValue: driverVerificationRepo },
         { provide: ConfigService, useValue: configService },
@@ -106,7 +108,7 @@ describe('DriversService', () => {
         service.submitVerification('uuid-user-1', {
           type: DriverVerificationType.DRIVER_LICENSE,
           documentNumber: '123456789012',
-          frontPhotoUrl: 'https://s3.aws.com/front.jpg',
+          frontPhotoUrl: 'uploads/uuid-user-1/driver_license/front.jpg',
         } as any),
       ).rejects.toThrow(BadRequestException);
     });
@@ -118,7 +120,7 @@ describe('DriversService', () => {
         type: DriverVerificationType.DRIVER_LICENSE,
         licenseClass: LicenseClass.B2,
         documentNumber: '123456789012',
-        frontPhotoUrl: 'https://s3.aws.com/front.jpg',
+        frontPhotoUrl: 'uploads/uuid-user-1/driver_license/front.jpg',
       });
 
       expect(result.status).toBe(VerificationStatus.PENDING);
@@ -133,7 +135,7 @@ describe('DriversService', () => {
       await service.submitVerification('uuid-user-1', {
         type: DriverVerificationType.IDENTITY_CARD,
         documentNumber: '043020006781',
-        frontPhotoUrl: 'https://s3.aws.com/front.jpg',
+        frontPhotoUrl: 'uploads/uuid-user-1/identity_card/front.jpg',
       });
 
       expect(driverProfileRepo.update).toHaveBeenCalledWith('uuid-driver-1', {
@@ -141,6 +143,15 @@ describe('DriversService', () => {
       });
       expect(driverProfileRepo.save).not.toHaveBeenCalled();
     });
+  });
+
+  it('rejects another user document before saving verification', async () => {
+    driverProfileRepo.findOne.mockResolvedValue({ ...mockProfile });
+    await expect(service.submitVerification('uuid-user-1', {
+      type: DriverVerificationType.IDENTITY_CARD, documentNumber: '043020006781',
+      frontPhotoUrl: 'uploads/other/identity_card/front.jpg',
+    })).rejects.toThrow();
+    expect(driverVerificationRepo.save).not.toHaveBeenCalled();
   });
 
   describe('adminReviewVerification', () => {

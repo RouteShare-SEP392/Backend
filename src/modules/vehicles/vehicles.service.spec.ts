@@ -1,3 +1,4 @@
+import { StorageService } from '../../core/storage/storage.service';
 import { Test, TestingModule } from '@nestjs/testing';
 import { getRepositoryToken } from '@nestjs/typeorm';
 import { ConfigService } from '@nestjs/config';
@@ -82,6 +83,7 @@ describe('VehiclesService', () => {
     const module: TestingModule = await Test.createTestingModule({
       providers: [
         VehiclesService,
+        { provide: StorageService, useValue: new StorageService(new ConfigService({})) },
         { provide: getRepositoryToken(Vehicle), useValue: vehicleRepo },
         { provide: getRepositoryToken(VehicleVerification), useValue: vehicleVerificationRepo },
         { provide: getRepositoryToken(DriverProfile), useValue: driverProfileRepo },
@@ -194,6 +196,25 @@ describe('VehiclesService', () => {
       const isCompat = await service.checkLicenseCompatibility('uuid-driver-1', VehicleType.MOTORBIKE);
       expect(isCompat).toBe(true);
     });
+  });
+
+  it('rejects cross-purpose vehicle documents before saving', async () => {
+    vehicleRepo.findOne.mockResolvedValue({ ...mockVehicle });
+    await expect(service.submitVerification('uuid-user-1', {
+      vehicleId: 'uuid-vehicle-1', documentNumber: '123456',
+      frontPhotoUrl: 'uploads/uuid-user-1/avatar/front.jpg',
+    } as any)).rejects.toThrow();
+    expect(vehicleVerificationRepo.save).not.toHaveBeenCalled();
+  });
+
+  it('submits own vehicle document and attaches owner for authorized response', async () => {
+    vehicleRepo.findOne.mockResolvedValue({ ...mockVehicle });
+    const result = await service.submitVerification('uuid-user-1', {
+      vehicleId: 'uuid-vehicle-1', documentNumber: '123456',
+      frontPhotoUrl: 'uploads/uuid-user-1/vehicle_registration/front.jpg',
+    } as any);
+    expect(result.frontPhotoUrl).toBe('uploads/uuid-user-1/vehicle_registration/front.jpg');
+    expect(result.vehicle.driverProfile.userId).toBe('uuid-user-1');
   });
 
   describe('adminReviewVerification', () => {

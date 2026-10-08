@@ -18,13 +18,17 @@ export class UsersResolver {
     private readonly storageService: StorageService,
   ) {}
 
-  @Query(() => User, { description: 'Lấy thông tin tài khoản người dùng hiện tại' })
+  @Query(() => User, {
+    description: 'Lấy thông tin tài khoản người dùng hiện tại',
+  })
   @UseGuards(GqlJwtGuard)
   async me(@CurrentUser() user: { userId: string }): Promise<User | null> {
     return this.usersService.findById(user.userId);
   }
 
-  @Mutation(() => User, { description: 'Cập nhật thông tin cá nhân và ảnh đại diện' })
+  @Mutation(() => User, {
+    description: 'Cập nhật thông tin cá nhân và ảnh đại diện',
+  })
   @UseGuards(GqlJwtGuard)
   async updateProfile(
     @CurrentUser() user: { userId: string },
@@ -33,10 +37,14 @@ export class UsersResolver {
     return this.usersService.updateProfile(user.userId, input);
   }
 
-  @ResolveField(() => String, { nullable: true, description: 'Đường dẫn ảnh đại diện (kèm SAS token bảo mật)' })
+  @ResolveField(() => String, {
+    nullable: true,
+    description: 'Đường dẫn ảnh đại diện (kèm SAS token bảo mật)',
+  })
   async avatarUrl(@Parent() user: User): Promise<string | null | undefined> {
     if (!user.avatarUrl) return null;
-    return this.storageService.getReadSasUrl(user.avatarUrl);
+    if (this.storageService.isGoogleAvatar(user.avatarUrl)) return user.avatarUrl;
+    return this.storageService.getReadSasUrl(user.avatarUrl, user.id, 'AVATAR');
   }
 
   @ResolveField(() => DriverProfile, { nullable: true })
@@ -44,11 +52,11 @@ export class UsersResolver {
     return this.driversService.getProfileByUserId(user.id);
   }
 
-  @ResolveField(() => Boolean, { description: 'Tài xế đã hoàn tất KYC và sẵn sàng hoạt động' })
+  @ResolveField(() => Boolean, {
+    description: 'Tài xế đã hoàn tất KYC và sẵn sàng hoạt động',
+  })
   async isDriverApproved(@Parent() user: User): Promise<boolean> {
     const profile = await this.driversService.getProfileByUserId(user.id);
     return profile?.verificationStatus === VerificationStatus.APPROVED;
   }
 }
-
-
