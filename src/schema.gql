@@ -56,7 +56,7 @@ input CreateTripInput {
   destination: TripStopInput!
   driverNotes: String
   isInstantBooking: Boolean! = false
-  luggageAllowed: LuggageCapacity! = MEDIUM
+  luggageAllowed: LuggageCapacity
   origin: TripStopInput!
   totalSeatsOffered: Int!
   vehicleId: ID!
