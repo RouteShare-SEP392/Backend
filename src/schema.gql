@@ -269,9 +269,7 @@ type Query {
   """Dành cho Admin: Lấy danh sách giấy tờ xe đang chờ duyệt"""
   adminPendingVehicleVerifications: [VehicleVerification!]!
 
-  """
-  Tính tuyến đường lái xe qua Goong Maps (Direction API) kèm Mapbox fallback
-  """
+  """Tính tuyến đường lái xe qua Goong Maps (Direction API)"""
   computeRoute(destination: LatLngInput!, origin: LatLngInput!): ComputedRoute!
 
   """
