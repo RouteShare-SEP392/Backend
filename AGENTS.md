@@ -122,3 +122,17 @@ If there is no `.codegraph/` directory, skip CodeGraph entirely — indexing is 
 - Until booking cancellation and passenger lookup are implemented, booked-trip no-show jobs must fail visibly without cancelling the trip or penalizing the driver. Never claim a refund was completed without an actual payment/refund result.
 
 - Hồ sơ/KYC: tuân thủ mục "Profile and KYC media security" trong ROUTESHARE_MASTER_CONTEXT.md.
+
+## Điều hướng Đăng chuyến từ Trang chủ — 10/10/2026
+- Nút Đăng chuyến ở Trang chủ mở /(tabs)/publish khi isDriverApproved là true; khi chưa được duyệt mở /driver-profile. Tái sử dụng trạng thái Me trong Apollo cache/phiên đăng nhập; BE vẫn kiểm tra quyền tạo chuyến.
+
+## Shared Goong maps and location UX — 10/10/2026
+- Android dev client and web use Goong for trip search and publishing, including route preview and map picker; no silent Mapbox/Google provider fallback in these flows.
+- Publishing step 2 shares search's address editing/suggestions and confirmed map picking; publishing draft and search filters remain separate.
+- Full-screen Goong preview/picker use draggable information panels at 14%/50%/90% (default 50%); camera padding follows settled panel height without remounting the map.
+- GPS permission is requested only on the current-location button; denial permits manual picking. No background tracking.
+- Client map tiles key is EXPO_PUBLIC_GOONG_MAPTILES_KEY, server Places/Direction key is GOONG_API_KEY; never expose the server key. Missing map configuration/network failures show Vietnamese messages and retry.
+- Reuse computed publishing route; panel/price changes do not request routing. Changing an endpoint invalidates preview and stale responses. Existing fares, authorization, trip creation and DB schema remain unchanged.
+- Android Goong picker: use a hardware-accelerated native Modal without competing entry animations; mount the shared bottom sheet at its initial snap point without animation. At 90% expansion hide the floating header and reduce top camera padding to keep the remaining map strip clear. Verify repeated picker opening/cancellation and step 4/back on the emulator.
+## Feature branch rollout — 11/10/2026
+- Implement planned features on feat/* branches, split commits by verifiable changes, and document dependencies/merge order. Keep unrelated dirty-workspace edits separate; prepare Goong stages for incremental merging into main rather than automatically merging them.
