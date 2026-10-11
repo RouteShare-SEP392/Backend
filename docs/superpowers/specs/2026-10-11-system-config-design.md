@@ -1,6 +1,6 @@
 # Thiết kế System Config BE — đợt 1
 
-Trạng thái: chờ người dùng duyệt bản thiết kế này trước khi lập implementation plan.
+Trạng thái: người dùng đã duyệt ngày 11/10/2026, bao gồm giới hạn khởi hành 1–1.440 phút.
 
 ## Mục tiêu và phạm vi đã thống nhất
 Admin sửa chính sách qua BE; app đọc GraphQL có field cố định; BE áp dụng cùng cấu hình cho đăng/tìm chuyến. Đồng nghiệp triển khai giao diện admin. Đợt này chỉ triển khai BE, không sửa FE; cung cấp contract để FE tích hợp. Chưa có SettingsModule trong repo.
@@ -18,7 +18,7 @@ So với bảng nhiều cột, key/value tránh migration khi bổ sung key như
 | minCostPerKm | min_cost_per_km | 800 | Số hữu hạn, > 0, không vượt Number.MAX_SAFE_INTEGER |
 | maxCostPerKm | max_cost_per_km | 2500 | Như giá sàn; minCostPerKm <= maxCostPerKm |
 | defaultSearchRadiusMeters | default_search_radius_meters | 5000 | Số nguyên 500..5000, phù hợp lower bound tìm kiếm hiện có |
-| minDepartureLeadMinutes | min_departure_lead_minutes | 15 | Số nguyên 1..1440; giới hạn một ngày là lựa chọn thiết kế cần duyệt |
+| minDepartureLeadMinutes | min_departure_lead_minutes | 15 | Số nguyên 1..1440; giới hạn một ngày đã được duyệt |
 
 maxSearchRadiusMeters = 5000 là trần cố định, trả cho app nhưng admin không sửa. Giữ đơn vị search input hiện tại là km, settings là mét; SettingsService/TripsService chuyển rõ ràng, không đổi contract coordinates hoặc time window.
 
