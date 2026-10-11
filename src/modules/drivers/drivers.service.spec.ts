@@ -9,6 +9,7 @@ import { DriverProfile } from './entities/driver-profile.entity';
 import { DriverVerification } from './entities/driver-verification.entity';
 import { VerificationStatus } from '../../common/enums/verification-status.enum';
 import { DriverVerificationType } from './enums/driver-verification-type.enum';
+import { VehicleType } from '../vehicles/enums/vehicle-type.enum';
 import { LicenseClass } from './enums/license-class.enum';
 
 describe('DriversService', () => {
@@ -195,4 +196,54 @@ describe('DriversService', () => {
       expect(eventEmitter.emit).toHaveBeenCalledWith('driver.verification.approved', expect.any(Object));
     });
   });
+  describe('checkLicenseCompatibility', () => {
+    it('should return false if driver has no approved licenses', async () => {
+      driverVerificationRepo.find.mockResolvedValue([]);
+      const isCompat = await service.checkLicenseCompatibility('uuid-driver-1', VehicleType.CAR_4_SEATS);
+      expect(isCompat).toBe(false);
+      expect(driverVerificationRepo.find).toHaveBeenCalledWith({
+        where: { driverProfileId: 'uuid-driver-1', type: DriverVerificationType.DRIVER_LICENSE, status: VerificationStatus.APPROVED },
+      });
+    });
+
+    it('should return false if vehicle is CAR but driver only has A1 motorbike license', async () => {
+      driverVerificationRepo.find.mockResolvedValue([
+        {
+          type: DriverVerificationType.DRIVER_LICENSE,
+          licenseClass: LicenseClass.A1,
+          status: VerificationStatus.APPROVED,
+        },
+      ]);
+
+      const isCompat = await service.checkLicenseCompatibility('uuid-driver-1', VehicleType.CAR_4_SEATS);
+      expect(isCompat).toBe(false);
+    });
+
+    it('should return true if vehicle is CAR and driver has B2 license', async () => {
+      driverVerificationRepo.find.mockResolvedValue([
+        {
+          type: DriverVerificationType.DRIVER_LICENSE,
+          licenseClass: LicenseClass.B2,
+          status: VerificationStatus.APPROVED,
+        },
+      ]);
+
+      const isCompat = await service.checkLicenseCompatibility('uuid-driver-1', VehicleType.CAR_4_SEATS);
+      expect(isCompat).toBe(true);
+    });
+
+    it('should return true if vehicle is MOTORBIKE and driver has A1 license', async () => {
+      driverVerificationRepo.find.mockResolvedValue([
+        {
+          type: DriverVerificationType.DRIVER_LICENSE,
+          licenseClass: LicenseClass.A1,
+          status: VerificationStatus.APPROVED,
+        },
+      ]);
+
+      const isCompat = await service.checkLicenseCompatibility('uuid-driver-1', VehicleType.MOTORBIKE);
+      expect(isCompat).toBe(true);
+    });
+  });
+
 });

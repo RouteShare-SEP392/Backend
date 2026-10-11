@@ -14,11 +14,9 @@ import { StorageService } from '../../core/storage/storage.service';
 import { Vehicle } from './entities/vehicle.entity';
 import { VehicleVerification } from './entities/vehicle-verification.entity';
 import { DriverProfile } from '../drivers/entities/driver-profile.entity';
-import { DriverVerification } from '../drivers/entities/driver-verification.entity';
+import { DriversService } from '../drivers/drivers.service';
 import { VerificationStatus } from '../../common/enums/verification-status.enum';
 import { VehicleType } from './enums/vehicle-type.enum';
-import { DriverVerificationType } from '../drivers/enums/driver-verification-type.enum';
-import { LicenseClass } from '../drivers/enums/license-class.enum';
 import { CreateVehicleInput } from './dto/create-vehicle.input';
 import { SubmitVehicleVerificationInput } from './dto/submit-vehicle-verification.input';
 import { AdminReviewVehicleVerificationInput } from './dto/admin-review-vehicle-verification.input';
@@ -36,8 +34,7 @@ export class VehiclesService {
     private readonly vehicleVerificationRepo: Repository<VehicleVerification>,
     @InjectRepository(DriverProfile)
     private readonly driverProfileRepo: Repository<DriverProfile>,
-    @InjectRepository(DriverVerification)
-    private readonly driverVerificationRepo: Repository<DriverVerification>,
+    private readonly driversService: DriversService,
     private readonly configService: ConfigService,
     private readonly eventEmitter: EventEmitter2,
     private readonly storageService: StorageService,
@@ -120,7 +117,7 @@ export class VehiclesService {
     verification = await this.vehicleVerificationRepo.save(verification);
 
     if (isAutoApprove) {
-      const isCompatible = await this.checkLicenseCompatibility(profile.id, vehicle.vehicleType);
+      const isCompatible = await this.driversService.checkLicenseCompatibility(profile.id, vehicle.vehicleType);
       if (isCompatible) {
         vehicle.verificationStatus = VerificationStatus.APPROVED;
         vehicle.verifiedAt = new Date();
@@ -173,7 +170,7 @@ export class VehiclesService {
 
     if (input.status === VerificationStatus.APPROVED) {
       // 2-Layer License Compatibility Check
-      const isCompatible = await this.checkLicenseCompatibility(vehicle.driverProfileId, vehicle.vehicleType);
+      const isCompatible = await this.driversService.checkLicenseCompatibility(vehicle.driverProfileId, vehicle.vehicleType);
       if (!isCompatible) {
         throw new BadRequestException(
           vehicle.vehicleType === VehicleType.MOTORBIKE
@@ -205,34 +202,6 @@ export class VehiclesService {
     return saved;
   }
 
-  async checkLicenseCompatibility(driverProfileId: string, vehicleType: VehicleType): Promise<boolean> {
-    const approvedLicenses = await this.driverVerificationRepo.find({
-      where: {
-        driverProfileId,
-        type: DriverVerificationType.DRIVER_LICENSE,
-        status: VerificationStatus.APPROVED,
-      },
-    });
-
-    if (approvedLicenses.length === 0) return false;
-
-    if (vehicleType === VehicleType.MOTORBIKE) {
-      const motorbikeClasses = [LicenseClass.A1, LicenseClass.A2, LicenseClass.A];
-      return approvedLicenses.some((l) => l.licenseClass && motorbikeClasses.includes(l.licenseClass));
-    }
-
-    // Car 4 or 7 seats
-    const carClasses = [
-      LicenseClass.B1,
-      LicenseClass.B2,
-      LicenseClass.B,
-      LicenseClass.C,
-      LicenseClass.D,
-      LicenseClass.E,
-    ];
-    return approvedLicenses.some((l) => l.licenseClass && carClasses.includes(l.licenseClass));
-  }
-
   async validateVehicleDriverCompatibility(driverProfileId: string, vehicleId: string): Promise<Vehicle> {
     const vehicle = await this.vehicleRepo.findOne({
       where: { id: vehicleId, driverProfileId },
@@ -250,7 +219,7 @@ export class VehiclesService {
       throw new BadRequestException('Phương tiện này hiện đang ở trạng thái ngừng hoạt động.');
     }
 
-    const isCompatible = await this.checkLicenseCompatibility(driverProfileId, vehicle.vehicleType);
+    const isCompatible = await this.driversService.checkLicenseCompatibility(driverProfileId, vehicle.vehicleType);
     if (!isCompatible) {
       throw new ForbiddenException(
         vehicle.vehicleType === VehicleType.MOTORBIKE

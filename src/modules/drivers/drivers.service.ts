@@ -7,6 +7,8 @@ import { StorageService } from '../../core/storage/storage.service';
 import { DriverProfile } from './entities/driver-profile.entity';
 import { DriverVerification } from './entities/driver-verification.entity';
 import { VerificationStatus } from '../../common/enums/verification-status.enum';
+import { VehicleType } from '../vehicles/enums/vehicle-type.enum';
+import { LicenseClass } from './enums/license-class.enum';
 import { DriverVerificationType } from './enums/driver-verification-type.enum';
 import { RegisterDriverProfileInput } from './dto/register-driver-profile.input';
 import { SubmitDriverVerificationInput } from './dto/submit-driver-verification.input';
@@ -187,6 +189,34 @@ export class DriversService {
     }
 
     return false;
+  }
+
+  async checkLicenseCompatibility(driverProfileId: string, vehicleType: VehicleType): Promise<boolean> {
+    const approvedLicenses = await this.driverVerificationRepo.find({
+      where: {
+        driverProfileId,
+        type: DriverVerificationType.DRIVER_LICENSE,
+        status: VerificationStatus.APPROVED,
+      },
+    });
+
+    if (approvedLicenses.length === 0) return false;
+
+    if (vehicleType === VehicleType.MOTORBIKE) {
+      const motorbikeClasses = [LicenseClass.A1, LicenseClass.A2, LicenseClass.A];
+      return approvedLicenses.some((l) => l.licenseClass && motorbikeClasses.includes(l.licenseClass));
+    }
+
+    // Car 4 or 7 seats
+    const carClasses = [
+      LicenseClass.B1,
+      LicenseClass.B2,
+      LicenseClass.B,
+      LicenseClass.C,
+      LicenseClass.D,
+      LicenseClass.E,
+    ];
+    return approvedLicenses.some((l) => l.licenseClass && carClasses.includes(l.licenseClass));
   }
 
   async getPendingVerifications(): Promise<DriverVerification[]> {

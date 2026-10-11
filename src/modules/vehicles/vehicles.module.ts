@@ -3,17 +3,17 @@ import { TypeOrmModule } from '@nestjs/typeorm';
 import { Vehicle } from './entities/vehicle.entity';
 import { VehicleVerification } from './entities/vehicle-verification.entity';
 import { DriverProfile } from '../drivers/entities/driver-profile.entity';
-import { DriverVerification } from '../drivers/entities/driver-verification.entity';
+import { DriversModule } from '../drivers/drivers.module';
 import { VehiclesService } from './vehicles.service';
 import { VehiclesResolver, VehicleVerificationResolver } from './vehicles.resolver';
 
 @Module({
   imports: [
+    DriversModule,
     TypeOrmModule.forFeature([
       Vehicle,
       VehicleVerification,
       DriverProfile,
-      DriverVerification,
     ]),
   ],
   providers: [VehiclesService, VehiclesResolver, VehicleVerificationResolver],
