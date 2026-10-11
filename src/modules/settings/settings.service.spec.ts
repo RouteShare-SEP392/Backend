@@ -83,3 +83,10 @@ it("propagates transaction failure as a masked exception", async () => {
     service.updateSettings("admin", { maxStopWaitMinutes: 50 }),
   ).rejects.toThrow(ServiceUnavailableException);
 });
+
+it("round trips a valid finite decimal price through its canonical numeric text", async () => {
+  const { service } = setup();
+  await expect(
+    service.updateSettings("admin", { minCostPerKm: 1e-7 }),
+  ).resolves.toMatchObject({ minCostPerKm: 1e-7 });
+});

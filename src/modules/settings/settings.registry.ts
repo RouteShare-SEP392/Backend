@@ -52,7 +52,8 @@ export function resolveSettings(
     const value =
       raw === undefined
         ? rule.defaultValue
-        : typeof raw === "string" && /^\d+(?:\.\d+)?$/.test(raw.trim())
+        : typeof raw === "string" &&
+            /^\d+(?:\.\d+)?(?:[eE][+-]?\d+)?$/.test(raw.trim())
           ? Number(raw.trim())
           : NaN;
     if (
