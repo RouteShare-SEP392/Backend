@@ -1,3 +1,4 @@
+import { decodePolyline } from "./utils/polyline";
 import {
   Injectable,
   Logger,
@@ -44,6 +45,7 @@ export class RoutingService {
   async computeRoute(
     origin: LatLngInput,
     destination: LatLngInput,
+    exactCoordinates = false,
   ): Promise<ComputedRoute> {
     if (!this.goongApiKey) {
       throw new ServiceUnavailableException(
@@ -51,7 +53,9 @@ export class RoutingService {
       );
     }
     // Separate cache from legacy Mapbox/straight-line fallback entries.
-    const cacheKey = `route:goong:v2:${origin.latitude.toFixed(4)},${origin.longitude.toFixed(4)}:${destination.latitude.toFixed(4)},${destination.longitude.toFixed(4)}`;
+    const cacheKey = exactCoordinates
+      ? `route:goong:v3:${origin.latitude},${origin.longitude}:${destination.latitude},${destination.longitude}:car`
+      : `route:goong:v2:${origin.latitude.toFixed(4)},${origin.longitude.toFixed(4)}:${destination.latitude.toFixed(4)},${destination.longitude.toFixed(4)}`;
     const cached = await this.redisService.getJson<ComputedRoute>(cacheKey);
     if (cached) {
       return cached;
@@ -98,6 +102,14 @@ export class RoutingService {
       const durationSeconds = leg.duration.value;
       const polyline = route.overview_polyline?.points ?? "";
       const decodedPoints = polyline ? this.decodePolyline(polyline) : [];
+      if (
+        decodedPoints.length < 2 ||
+        !Number.isFinite(distanceMeters) ||
+        distanceMeters <= 0 ||
+        !Number.isFinite(durationSeconds) ||
+        durationSeconds <= 0
+      )
+        return null;
 
       return {
         distanceMeters,
@@ -105,16 +117,7 @@ export class RoutingService {
         durationSeconds,
         durationMinutes: Math.ceil(durationSeconds / 60),
         polyline,
-        points:
-          decodedPoints.length > 0
-            ? decodedPoints
-            : [
-                { latitude: origin.latitude, longitude: origin.longitude },
-                {
-                  latitude: destination.latitude,
-                  longitude: destination.longitude,
-                },
-              ],
+        points: decodedPoints,
       };
     } catch {
       this.logger.warn("Không thể gọi dịch vụ lộ trình Goong.");
@@ -122,42 +125,7 @@ export class RoutingService {
     }
   }
 
-  private decodePolyline(
-    encoded: string,
-    precision = 5,
-  ): { latitude: number; longitude: number }[] {
-    let index = 0;
-    let lat = 0;
-    let lng = 0;
-    const coordinates: { latitude: number; longitude: number }[] = [];
-    const factor = Math.pow(10, precision);
-
-    while (index < encoded.length) {
-      let byte = null;
-      let shift = 0;
-      let result = 0;
-      do {
-        byte = encoded.charCodeAt(index++) - 63;
-        result |= (byte & 0x1f) << shift;
-        shift += 5;
-      } while (byte >= 0x20);
-      const latitudeChange = result & 1 ? ~(result >> 1) : result >> 1;
-
-      shift = 0;
-      result = 0;
-      do {
-        byte = encoded.charCodeAt(index++) - 63;
-        result |= (byte & 0x1f) << shift;
-        shift += 5;
-      } while (byte >= 0x20);
-      const longitudeChange = result & 1 ? ~(result >> 1) : result >> 1;
-
-      lat += latitudeChange;
-      lng += longitudeChange;
-
-      coordinates.push({ latitude: lat / factor, longitude: lng / factor });
-    }
-
-    return coordinates;
+  private decodePolyline(encoded: string) {
+    return decodePolyline(encoded);
   }
 }
