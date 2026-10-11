@@ -1,8 +1,8 @@
-jest.mock("@nestjs/bullmq", () => ({ InjectQueue: () => () => {} }));
-import { TripsService } from "./trips.service";
-import { Trip } from "./entities/trip.entity";
-import { TripStop } from "./entities/trip-stop.entity";
-import { resolveSettings } from "../settings/settings.registry";
+jest.mock('@nestjs/bullmq', () => ({ InjectQueue: () => () => {} }));
+import { TripsService } from './trips.service';
+import { Trip } from './entities/trip.entity';
+import { TripStop } from './entities/trip-stop.entity';
+import { resolveSettings } from '../settings/settings.registry';
 const departureTime = new Date(Date.now() + 3600000);
 const point = (n: number) => ({
   stopName: `Điểm ${n}`,
@@ -12,12 +12,12 @@ const point = (n: number) => ({
 });
 function setup() {
   const vehicle = {
-    id: "vehicle",
-    driverProfileId: "profile",
-    driverProfile: { userId: "driver" },
+    id: 'vehicle',
+    driverProfileId: 'profile',
+    driverProfile: { userId: 'driver' },
     seatCapacity: 4,
     isActive: true,
-    verificationStatus: "APPROVED",
+    verificationStatus: 'APPROVED',
   };
   const conflict = {
     where: jest.fn().mockReturnThis(),
@@ -27,15 +27,15 @@ function setup() {
   const saved: { entity: Function; data: unknown }[] = [];
   const manager = {
     findOne: jest.fn(async (entity) =>
-      entity.name === "DriverProfile"
-        ? { id: "profile", userId: "driver", verificationStatus: "APPROVED" }
+      entity.name === 'DriverProfile'
+        ? { id: 'profile', userId: 'driver', verificationStatus: 'APPROVED' }
         : vehicle,
     ),
     getRepository: jest.fn(() => ({ createQueryBuilder: () => conflict })),
     create: jest.fn((_, data) => data),
     save: jest.fn(async (entity, data) => {
       saved.push({ entity, data });
-      return Array.isArray(data) ? data : { id: "trip", ...data };
+      return Array.isArray(data) ? data : { id: 'trip', ...data };
     }),
   };
   const db = {
@@ -47,7 +47,7 @@ function setup() {
     distanceMeters: 9500,
     durationSeconds: 3000,
     durationMinutes: 50,
-    polyline: "abc",
+    polyline: 'abc',
     points: [point(0), point(1), point(2)],
     legs: [
       {
@@ -78,7 +78,7 @@ function setup() {
     settings as never,
   );
   const input = {
-    vehicleId: "vehicle",
+    vehicleId: 'vehicle',
     departureTime,
     totalSeatsOffered: 2,
     costPerKm: 1200,
@@ -93,66 +93,86 @@ function setup() {
   };
   return { service, input, saved, manager, db, routing, settings, conflict };
 }
-it("persists real waypoint arrival, selected departure, final duration and policy snapshot", async () => {
+it('persists real waypoint arrival, selected departure, final duration and policy snapshot', async () => {
   const { service, input, saved, manager } = setup();
-  const trip = await service.createTrip("driver", input);
-  expect(trip.estimatedArrivalTime.getTime()).toBe(
-    departureTime.getTime() + 65 * 60000,
-  );
+  const trip = await service.createTrip('driver', input);
+  expect(trip.estimatedArrivalTime.getTime()).toBe(departureTime.getTime() + 65 * 60000);
   expect(trip.totalDurationMinutes).toBe(65);
   expect(trip.maxStopWaitMinutesSnapshot).toBe(30);
   const stops = saved.find((s) => s.entity === TripStop)!.data as TripStop[];
-  expect(stops[1].plannedArrivalTime.getTime()).toBe(
-    departureTime.getTime() + 20 * 60000,
-  );
-  expect(stops[1].plannedDepartureTime).toEqual(
-    input.waypoints[0].plannedDepartureTime,
-  );
+  expect(stops[1].plannedArrivalTime.getTime()).toBe(departureTime.getTime() + 20 * 60000);
+  expect(stops[1].plannedDepartureTime).toEqual(input.waypoints[0].plannedDepartureTime);
   expect(
-    saved.some(
-      (s) =>
-        s.entity.name === "TripRouteLeg" && (s.data as unknown[]).length === 2,
-    ),
+    saved.some((s) => s.entity.name === 'TripRouteLeg' && (s.data as unknown[]).length === 2),
   ).toBe(true);
   expect(manager.findOne).toHaveBeenCalledWith(
     expect.anything(),
-    expect.objectContaining({ lock: { mode: "pessimistic_write" } }),
+    expect.objectContaining({ lock: { mode: 'pessimistic_write' } }),
   );
 });
-it("rejects invalid departures and current policy before opening transaction", async () => {
+it('rejects invalid departures and current policy before opening transaction', async () => {
   const { service, input, db } = setup();
-  input.waypoints[0].plannedDepartureTime = new Date(
-    departureTime.getTime() + 51 * 60000,
-  );
-  await expect(service.createTrip("driver", input)).rejects.toThrow();
+  input.waypoints[0].plannedDepartureTime = new Date(departureTime.getTime() + 51 * 60000);
+  await expect(service.createTrip('driver', input)).rejects.toThrow();
   expect(db.transaction).not.toHaveBeenCalled();
 });
-it("validates conflict inside the transaction using end time including rest", async () => {
+it('validates conflict inside the transaction using end time including rest', async () => {
   const { service, input, conflict, manager } = setup();
-  conflict.getOne.mockResolvedValue({ id: "other" });
-  await expect(service.createTrip("driver", input)).rejects.toThrow();
+  conflict.getOne.mockResolvedValue({ id: 'other' });
+  await expect(service.createTrip('driver', input)).rejects.toThrow();
   expect(manager.findOne).toHaveBeenCalled();
   expect(manager.save).not.toHaveBeenCalled();
   expect(conflict.andWhere).toHaveBeenCalledWith(
-    "trip.departureTime <= :windowEnd",
+    'trip.departureTime <= :windowEnd',
     expect.objectContaining({
       windowEnd: new Date(departureTime.getTime() + 95 * 60000),
     }),
   );
 });
-it("does not persist or notify when leg writes fail", async () => {
+it('does not persist or notify when leg writes fail', async () => {
   const { service, input, manager } = setup();
   manager.save.mockImplementation(async (entity, data) => {
-    if (entity.name === "TripRouteLeg") throw new Error("write failed");
-    return { id: "trip", ...data };
+    if (entity.name === 'TripRouteLeg') throw new Error('write failed');
+    return { id: 'trip', ...data };
   });
-  await expect(service.createTrip("driver", input)).rejects.toThrow(
-    "write failed",
-  );
+  await expect(service.createTrip('driver', input)).rejects.toThrow('Không thể lưu chuyến');
 });
-it("uses one settings snapshot and rejects out-of-range prices", async () => {
+it('uses one settings snapshot and rejects out-of-range prices', async () => {
   const { service, input, settings } = setup();
   input.costPerKm = 700;
-  await expect(service.createTrip("driver", input)).rejects.toThrow();
+  await expect(service.createTrip('driver', input)).rejects.toThrow();
   expect(settings.getAppSettings).toHaveBeenCalledTimes(1);
+});
+
+it('rechecks departure lead time after routing and acquiring locks', async () => {
+  const { service, input, manager } = setup();
+  const clock = jest.spyOn(Date, 'now').mockReturnValue(departureTime.getTime() - 3600000);
+  const findOne = manager.findOne.getMockImplementation()!;
+  manager.findOne.mockImplementation(async (entity) => {
+    const row = await findOne(entity);
+    clock.mockReturnValue(departureTime.getTime() - 5 * 60000);
+    return row;
+  });
+  try {
+    await expect(service.createTrip('driver', input)).rejects.toThrow('khởi hành');
+    expect(manager.save).not.toHaveBeenCalled();
+  } finally {
+    clock.mockRestore();
+  }
+});
+it('rejects a suspension applied while routing was in flight', async () => {
+  const { service, input, manager } = setup();
+  const findOne = manager.findOne.getMockImplementation()!;
+  manager.findOne.mockImplementation(async (entity) =>
+    entity.name === 'DriverProfile'
+      ? {
+          id: 'profile',
+          userId: 'driver',
+          verificationStatus: 'APPROVED',
+          suspendedUntil: new Date(Date.now() + 86400000),
+        }
+      : findOne(entity),
+  );
+  await expect(service.createTrip('driver', input)).rejects.toThrow();
+  expect(manager.save).not.toHaveBeenCalled();
 });
