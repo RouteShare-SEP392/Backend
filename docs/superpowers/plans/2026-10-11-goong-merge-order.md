@@ -1,6 +1,6 @@
 # Shared Goong cleanup and incremental merge plan
 
-> Execution: inline, per AGENTS.md. User explicitly requested feature branches and small commits; prepare locally and leave main unchanged for incremental merging.
+> Execution: inline, per AGENTS.md. User explicitly requested feature branches and small commits; initially prepare local branches; the user subsequently authorized pushing them and merging main in sequence.
 
 Goal: remove unused code and package the approved Android/web Goong work into independently verifiable feature stages.
 Architecture: FE branches are stacked in merge order; BE routing is independent. No new dependency, DB schema, fare or authorization changes. iOS keeps its existing adapter/picker/route behavior.
@@ -16,7 +16,7 @@ Spec: approved Shared Goong maps plan in this conversation and ROUTESHARE_MASTER
 | FE | feat/goong-location-picker | feat/goong-map-foundation | Controlled draft-independent location engine; shared confirmed Goong picker; cancellation/GPS tests; preserve iOS picker |
 | FE | feat/goong-trip-publish | feat/goong-location-picker | Shared publish step2/preview step3 and search results; preview invalidation and route reuse; remove old address UI/orphan tests; docs and smoke tools |
 
-Merge BE routing before final FE publish rollout. FE branches must merge in listed order; they share dependencies and are not independent parallel features. Keep main at its original commit; no push/merge is performed by this task.
+Merge BE routing before final FE publish rollout. FE branches must merge in listed order; they share dependencies and are not independent parallel features. The initial preparation kept main unchanged. Follow-up authorization covers pushing the feature branches and sequentially merging both main branches.
 
 ## Tasks
 
@@ -46,7 +46,7 @@ Prior Android runtime proof: three picker cycles, native 14/50/90 panel, step4/b
 - Each FE staged source checkpoint passed TypeScript and focused regression tests. Cleanup tree passed the complete committed FE suite: 83 tests / 22 suites. Browser harness: 4 tests passed.
 - ESLint/Prettier checks were run on the actual staged archives. Commits bypass only the duplicated Husky invocation to avoid lint-staged stashing partially staged/unrelated work; its checks were run manually. Git index applies repository EOL filters and passes diff --check.
 - Existing my-trips act warning remains (Minor); notification test warnings are expected. No failed test is hidden or removed.
-- Main remains unchanged. Feature branches are local; no push/merge performed. FE working branch is feat/goong-trip-publish; BE is feat/goong-routing.
+- Follow-up integration: feature branches have been pushed to origin. BE Goong routing and all four FE stages have been merged locally with merge commits; both workspaces are on main. Publish main only after merged-tree verification succeeds.
 - Unrelated pending Google Android sign-in files/SDK patch and maintenance/debugging scripts remain uncommitted. Local snapshots and verification directories are ignored by git/typescript/lint/jest.
 
 ### Cleanup review
@@ -95,3 +95,7 @@ BE:
 a0b6075 chore(types): align deprecation setting with TypeScript 5
 4ff9c2e feat(maps): enforce Goong routing and remove dead fallback helpers
 ~~~
+
+## Authorized remote integration — 11/10/2026
+
+The user requested commit/push and sequential merging into remote main. Remote main matched the original local base at fetch; merges completed without conflicts. Feature branches remain available on origin, preserving the staged commit history. Verification and pushes operate on committed main only; unrelated pending files are preserved.
