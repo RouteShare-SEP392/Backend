@@ -8,18 +8,16 @@ import { VehiclesService } from './vehicles.service';
 import { Vehicle } from './entities/vehicle.entity';
 import { VehicleVerification } from './entities/vehicle-verification.entity';
 import { DriverProfile } from '../drivers/entities/driver-profile.entity';
-import { DriverVerification } from '../drivers/entities/driver-verification.entity';
+import { DriversService } from '../drivers/drivers.service';
 import { VehicleType } from './enums/vehicle-type.enum';
 import { VerificationStatus } from '../../common/enums/verification-status.enum';
-import { DriverVerificationType } from '../drivers/enums/driver-verification-type.enum';
-import { LicenseClass } from '../drivers/enums/license-class.enum';
 
 describe('VehiclesService', () => {
   let service: VehiclesService;
   let vehicleRepo: any;
   let vehicleVerificationRepo: any;
   let driverProfileRepo: any;
-  let driverVerificationRepo: any;
+  let driversService: any;
   let configService: any;
   let eventEmitter: any;
 
@@ -68,8 +66,8 @@ describe('VehiclesService', () => {
       findOne: jest.fn().mockResolvedValue(mockProfile),
     };
 
-    driverVerificationRepo = {
-      find: jest.fn().mockResolvedValue([]),
+    driversService = {
+      checkLicenseCompatibility: jest.fn().mockResolvedValue(false),
     };
 
     configService = {
@@ -87,7 +85,7 @@ describe('VehiclesService', () => {
         { provide: getRepositoryToken(Vehicle), useValue: vehicleRepo },
         { provide: getRepositoryToken(VehicleVerification), useValue: vehicleVerificationRepo },
         { provide: getRepositoryToken(DriverProfile), useValue: driverProfileRepo },
-        { provide: getRepositoryToken(DriverVerification), useValue: driverVerificationRepo },
+        { provide: DriversService, useValue: driversService },
         { provide: ConfigService, useValue: configService },
         { provide: EventEmitter2, useValue: eventEmitter },
       ],
@@ -151,53 +149,6 @@ describe('VehiclesService', () => {
     });
   });
 
-  describe('checkLicenseCompatibility', () => {
-    it('should return false if driver has no approved licenses', async () => {
-      driverVerificationRepo.find.mockResolvedValue([]);
-      const isCompat = await service.checkLicenseCompatibility('uuid-driver-1', VehicleType.CAR_4_SEATS);
-      expect(isCompat).toBe(false);
-    });
-
-    it('should return false if vehicle is CAR but driver only has A1 motorbike license', async () => {
-      driverVerificationRepo.find.mockResolvedValue([
-        {
-          type: DriverVerificationType.DRIVER_LICENSE,
-          licenseClass: LicenseClass.A1,
-          status: VerificationStatus.APPROVED,
-        },
-      ]);
-
-      const isCompat = await service.checkLicenseCompatibility('uuid-driver-1', VehicleType.CAR_4_SEATS);
-      expect(isCompat).toBe(false);
-    });
-
-    it('should return true if vehicle is CAR and driver has B2 license', async () => {
-      driverVerificationRepo.find.mockResolvedValue([
-        {
-          type: DriverVerificationType.DRIVER_LICENSE,
-          licenseClass: LicenseClass.B2,
-          status: VerificationStatus.APPROVED,
-        },
-      ]);
-
-      const isCompat = await service.checkLicenseCompatibility('uuid-driver-1', VehicleType.CAR_4_SEATS);
-      expect(isCompat).toBe(true);
-    });
-
-    it('should return true if vehicle is MOTORBIKE and driver has A1 license', async () => {
-      driverVerificationRepo.find.mockResolvedValue([
-        {
-          type: DriverVerificationType.DRIVER_LICENSE,
-          licenseClass: LicenseClass.A1,
-          status: VerificationStatus.APPROVED,
-        },
-      ]);
-
-      const isCompat = await service.checkLicenseCompatibility('uuid-driver-1', VehicleType.MOTORBIKE);
-      expect(isCompat).toBe(true);
-    });
-  });
-
   it('rejects cross-purpose vehicle documents before saving', async () => {
     vehicleRepo.findOne.mockResolvedValue({ ...mockVehicle });
     await expect(service.submitVerification('uuid-user-1', {
@@ -224,7 +175,7 @@ describe('VehiclesService', () => {
         vehicle: { ...mockVehicle, vehicleType: VehicleType.CAR_4_SEATS },
       });
       // Driver has no B license
-      driverVerificationRepo.find.mockResolvedValue([]);
+      driversService.checkLicenseCompatibility.mockResolvedValue(false);
 
       await expect(
         service.adminReviewVerification('admin-uuid', {
@@ -239,13 +190,7 @@ describe('VehiclesService', () => {
         ...mockVerification,
         vehicle: { ...mockVehicle, vehicleType: VehicleType.CAR_4_SEATS },
       });
-      driverVerificationRepo.find.mockResolvedValue([
-        {
-          type: DriverVerificationType.DRIVER_LICENSE,
-          licenseClass: LicenseClass.B2,
-          status: VerificationStatus.APPROVED,
-        },
-      ]);
+      driversService.checkLicenseCompatibility.mockResolvedValue(true);
 
       const result = await service.adminReviewVerification('admin-uuid', {
         verificationId: 'uuid-vv-1',
@@ -288,16 +233,11 @@ describe('VehiclesService', () => {
         verificationStatus: VerificationStatus.APPROVED,
         isActive: true,
       });
-      driverVerificationRepo.find.mockResolvedValue([
-        {
-          type: DriverVerificationType.DRIVER_LICENSE,
-          licenseClass: LicenseClass.B2,
-          status: VerificationStatus.APPROVED,
-        },
-      ]);
+      driversService.checkLicenseCompatibility.mockResolvedValue(true);
 
       const result = await service.validateVehicleDriverCompatibility('uuid-driver-1', 'uuid-vehicle-1');
       expect(result).toBeDefined();
+      expect(driversService.checkLicenseCompatibility).toHaveBeenCalledWith('uuid-driver-1', VehicleType.CAR_4_SEATS);
       expect(result.id).toBe('uuid-vehicle-1');
     });
   });
