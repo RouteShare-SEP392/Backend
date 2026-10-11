@@ -1,25 +1,21 @@
 import { Field, Float, InputType, Int } from '@nestjs/graphql';
 import { Type } from 'class-transformer';
-import {
-  IsDate,
-  IsEnum,
-  IsInt,
-  IsOptional,
-  Max,
-  Min,
-  ValidateNested,
-} from 'class-validator';
+import { IsDate, IsEnum, IsInt, IsOptional, Max, Min, ValidateNested } from 'class-validator';
 import { LatLngInput } from '../../maps/dto/lat-lng.input';
 import { VehicleType } from '../../vehicles/enums/vehicle-type.enum';
 
 @InputType()
 export class SearchTripsInput {
-  @Field(() => LatLngInput, { description: 'Tọa độ điểm đón hành khách muốn lên xe' })
+  @Field(() => LatLngInput, {
+    description: 'Tọa độ điểm đón hành khách muốn lên xe',
+  })
   @ValidateNested()
   @Type(() => LatLngInput)
   origin: LatLngInput;
 
-  @Field(() => LatLngInput, { description: 'Tọa độ điểm đến hành khách muốn xuống xe' })
+  @Field(() => LatLngInput, {
+    description: 'Tọa độ điểm đến hành khách muốn xuống xe',
+  })
   @ValidateNested()
   @Type(() => LatLngInput)
   destination: LatLngInput;
@@ -29,7 +25,10 @@ export class SearchTripsInput {
   @IsDate({ message: 'Thời gian khởi hành không hợp lệ' })
   departureTime: Date;
 
-  @Field(() => Int, { defaultValue: 1, description: 'Số ghế hành khách cần đặt' })
+  @Field(() => Int, {
+    defaultValue: 1,
+    description: 'Số ghế hành khách cần đặt',
+  })
   @IsInt()
   @Min(1)
   @Max(4)
@@ -46,22 +45,22 @@ export class SearchTripsInput {
   timeWindowMinutes?: number = 60;
 
   @Field(() => Float, {
-    defaultValue: 5,
-    description: 'Bán kính tối đa (km) từ điểm đón hành khách đến trạm đón (mặc định 5km, tối đa 5km)',
+    description:
+      'Bán kính tối đa (km) từ điểm đón hành khách đến trạm đón (mặc định 5km, tối đa 5km)',
   })
   @IsOptional()
   @Min(0.5)
   @Max(50)
-  maxPickupRadiusKm?: number = 5;
+  maxPickupRadiusKm?: number;
 
   @Field(() => Float, {
-    defaultValue: 5,
-    description: 'Bán kính tối đa (km) từ điểm đến hành khách đến trạm trả (mặc định 5km, tối đa 5km)',
+    description:
+      'Bán kính tối đa (km) từ điểm đến hành khách đến trạm trả (mặc định 5km, tối đa 5km)',
   })
   @IsOptional()
   @Min(0.5)
   @Max(50)
-  maxDropoffRadiusKm?: number = 5;
+  maxDropoffRadiusKm?: number;
 
   @Field(() => VehicleType, {
     nullable: true,
