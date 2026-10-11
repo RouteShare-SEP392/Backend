@@ -1084,3 +1084,8 @@ Ref: system_settings.updated_by > users.id
 - Android Goong picker: use a hardware-accelerated native Modal without competing entry animations; mount the shared bottom sheet at its initial snap point without animation. At 90% expansion hide the floating header and reduce top camera padding to keep the remaining map strip clear. Verify repeated picker opening/cancellation and step 4/back on the emulator.
 ## Feature branch rollout — 11/10/2026
 - Implement planned features on feat/* branches, split commits by verifiable changes, and document dependencies/merge order. Keep unrelated dirty-workspace edits separate; prepare Goong stages for incremental merging into main rather than automatically merging them.
+
+## System config đợt 1 — 11/10/2026
+- BE quản lý 4 tham số: giá sàn/trần, bán kính tìm mặc định và thời gian khởi hành tối thiểu. App/admin dùng field GraphQL cố định; key và mặc định quản lý tập trung tại BE.
+- Thiếu dòng cấu hình dùng mặc định: 800đ, 2.500đ, 5km, 15 phút. Cấu hình không hợp lệ/lỗi database phải báo lỗi, không fallback. Giá sàn không vượt giá trần; trần tìm kiếm cố định 5km.
+- Chính sách mới áp dụng tạo/tìm chuyến mới, không sửa giá/lịch chuyến đã đăng. Bỏ qua radius dùng cấu hình; radius chọn rõ ràng vẫn chịu trần 5km. Admin cập nhật có phân quyền và transaction.
