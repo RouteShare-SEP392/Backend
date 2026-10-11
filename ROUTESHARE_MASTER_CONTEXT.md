@@ -467,7 +467,8 @@ Table trips {
   is_instant_booking boolean [not null, default: false]
   route_geometry "geometry(LineString, 4326)"
   total_distance_km decimal(6,2) [not null]
-  total_duration_minutes int [not null]
+  total_duration_minutes int [not null] // Bao gồm thời gian nghỉ
+  max_stop_wait_minutes_snapshot int // NULL với chuyến cũ; giới hạn áp dụng lúc đăng
   status trip_status [not null, default: 'PUBLISHED']
   driver_notes text
   created_at timestamp [default: \`now()\`]
@@ -480,6 +481,16 @@ Table trips {
     departure_time
     status
   }
+}
+
+Table trip_route_legs {
+  id uuid [pk]
+  trip_id uuid [not null]
+  sequence_order int [not null]
+  distance_meters int [not null]
+  duration_seconds int [not null]
+  geometry "geometry(LineString, 4326)" [not null]
+  indexes { (trip_id, sequence_order) [unique] }
 }
 
 Table trip_stops {
@@ -830,6 +841,7 @@ Ref: trips.driver_id > users.id
 Ref: trips.vehicle_id > vehicles.id
 Ref: trips.recurring_series_id > recurring_trip_series.id
 Ref: trip_stops.trip_id > trips.id
+Ref: trip_route_legs.trip_id > trips.id
 Ref: trip_legs.trip_id > trips.id
 Ref: trip_legs.from_stop_id > trip_stops.id
 Ref: trip_legs.to_stop_id > trip_stops.id
@@ -1096,5 +1108,5 @@ Ref: system_settings.updated_by > users.id
 
 - Điểm dừng tài xế thêm là mốc lịch trình tùy chọn, không giới hạn toàn bộ nơi đón/trả khách. Yêu cầu sản phẩm cho phép hành khách chọn vị trí dọc tuyến có thể dừng hợp lệ; không mặc nhiên coi mọi tọa độ trên polyline là nơi dừng hợp lệ. Thiết kế kỹ thuật ghép chuyến, giữ ghế và chia chi phí dọc tuyến chưa hoàn tất; hiện code vẫn ghép theo các trip_stops.
 - Hệ thống tính giờ đến dự kiến từng điểm dừng. Tài xế chọn giờ rời điểm dừng, không nhập số phút dừng; giờ rời không trước giờ đến và không sau giờ đến quá giới hạn system config, mặc định 30 phút mỗi điểm. Giá trị 30 phút này không phải buffer chống trùng lịch.
-- Đã duyệt thiết kế đợt A: tối đa 5 điểm nghỉ; maxStopWaitMinutes là số nguyên 1..1440, mặc định 30. Giữ giờ rời đã chọn khi còn hợp lệ; nếu tuyến/ETA thay đổi làm giờ rời sai thì chặn đăng và yêu cầu chọn lại, không tự đổi giờ hẹn. Admin đổi giới hạn không tự sửa chuyến đã đăng. Đợt B matching/booking dọc tuyến cần thiết kế kỹ thuật riêng; chưa triển khai tính năng.
-- Làm rõ đã thống nhất: hệ thống kiểm tra sự phù hợp tuyến/chiều đi và tính thời gian, ghế, giá; không tự xác nhận tính hợp pháp của nơi dừng. Tài xế chịu trách nhiệm xác nhận nơi đón/trả an toàn, hợp lệ và trao đổi vị trí thay thế khi cần. Giới hạn giờ rời áp dụng mốc dừng tài xế lên lịch, không tự áp dụng mọi lần đón/trả khách.
+- Đã duyệt thiết kế đợt A: tối đa 5 điểm nghỉ; maxStopWaitMinutes là số nguyên 1..1440, mặc định 30. Giữ giờ rời đã chọn khi còn hợp lệ; nếu tuyến/ETA thay đổi làm giờ rời sai thì chặn đăng và yêu cầu chọn lại, không tự đổi giờ hẹn. Admin đổi giới hạn không tự sửa chuyến đã đăng. Đợt B matching/booking dọc tuyến cần thiết kế kỹ thuật riêng; đợt A đã triển khai trên nhánh feat/trip-waypoints-schedule, chưa merge; đợt B chưa triển khai.
+- Làm rõ đã thống nhất: hệ thống kiểm tra sự phù hợp tuyến/chiều đi và tính thời gian, ghế, giá; không tự xác nhận tính hợp pháp của nơi dừng. Tài xế chịu trách nhiệm xác nhận nơi đón/trả an toàn, hợp lệ và trao đổi vị trí thay thế khi cần. Giới hạn giờ rời áp dụng mốc dừng tài xế lên lịch, không tự áp dụng mọi lần đón/trả khách. trip_route_legs lưu metadata di chuyển để tính tuyến/lịch; không thay booking_segments hoặc trạng thái giữ ghế.

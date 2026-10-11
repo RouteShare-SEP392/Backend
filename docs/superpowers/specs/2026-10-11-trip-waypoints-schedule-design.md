@@ -1,6 +1,6 @@
 # Điểm dừng và giờ rời trong luồng tạo chuyến
 
-Ngày: 11/10/2026. Trạng thái: người dùng đã duyệt thiết kế ngày 11/10/2026; chưa triển khai.
+Ngày: 11/10/2026. Trạng thái: người dùng đã duyệt thiết kế ngày 11/10/2026; đợt A đã triển khai trên nhánh feature, chưa merge; đợt B chưa triển khai.
 
 ## 1. Nghiệp vụ đã thống nhất
 - RouteShare chia sẻ chuyến đi có sẵn; tài xế chọn nơi ghé/nghỉ tùy chọn khi đăng chuyến. Điểm dừng nghỉ không phải danh sách điểm khách bắt buộc đón/trả.
