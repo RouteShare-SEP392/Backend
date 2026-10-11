@@ -1,5 +1,5 @@
 import { InputType, Field, Float } from '@nestjs/graphql';
-import { IsNotEmpty, IsNumber, IsString } from 'class-validator';
+import { IsNotEmpty, IsNumber, IsString, IsLatitude, IsLongitude } from 'class-validator';
 
 @InputType()
 export class TripStopInput {
@@ -15,9 +15,11 @@ export class TripStopInput {
 
   @Field(() => Float)
   @IsNumber({}, { message: 'Vĩ độ không hợp lệ' })
+  @IsLatitude({ message: 'Vĩ độ phải nằm trong khoảng -90 đến 90.' })
   latitude: number;
 
   @Field(() => Float)
   @IsNumber({}, { message: 'Kinh độ không hợp lệ' })
+  @IsLongitude({ message: 'Kinh độ phải nằm trong khoảng -180 đến 180.' })
   longitude: number;
 }

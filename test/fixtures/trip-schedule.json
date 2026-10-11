@@ -1,0 +1,28 @@
+[
+  {
+    "departureIso": "2026-10-12T01:00:00.000Z",
+    "legDurationsSeconds": [1800, 2400, 600],
+    "waypointDepartures": [
+      "2026-10-12T01:45:00.000Z",
+      "2026-10-12T02:40:00.000Z"
+    ],
+    "maxStopWaitMinutes": 30,
+    "arrivalIsos": [
+      "2026-10-12T01:00:00.000Z",
+      "2026-10-12T01:30:00.000Z",
+      "2026-10-12T02:25:00.000Z",
+      "2026-10-12T02:50:00.000Z"
+    ]
+  },
+  {
+    "departureIso": "2026-12-31T16:50:00.000Z",
+    "legDurationsSeconds": [1200, 1800],
+    "waypointDepartures": ["2026-12-31T17:20:00.000Z"],
+    "maxStopWaitMinutes": 30,
+    "arrivalIsos": [
+      "2026-12-31T16:50:00.000Z",
+      "2026-12-31T17:10:00.000Z",
+      "2026-12-31T17:50:00.000Z"
+    ]
+  }
+]
