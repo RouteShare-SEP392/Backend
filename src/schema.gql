@@ -339,12 +339,12 @@ input SearchTripsInput {
   """
   Bán kính tối đa (km) từ điểm đến hành khách đến trạm trả (mặc định 5km, tối đa 5km)
   """
-  maxDropoffRadiusKm: Float! = 5
+  maxDropoffRadiusKm: Float
 
   """
   Bán kính tối đa (km) từ điểm đón hành khách đến trạm đón (mặc định 5km, tối đa 5km)
   """
-  maxPickupRadiusKm: Float! = 5
+  maxPickupRadiusKm: Float
 
   """Tọa độ điểm đón hành khách muốn lên xe"""
   origin: LatLngInput!

@@ -44,7 +44,9 @@ export class SearchTripsInput {
   @Max(360)
   timeWindowMinutes?: number = 60;
 
+  // Không đặt default GraphQL: omission/null phải tới service để dùng config admin.
   @Field(() => Float, {
+    nullable: true,
     description:
       'Bán kính tối đa (km) từ điểm đón hành khách đến trạm đón (mặc định 5km, tối đa 5km)',
   })
@@ -53,7 +55,9 @@ export class SearchTripsInput {
   @Max(50)
   maxPickupRadiusKm?: number;
 
+  // Không đặt default GraphQL: omission/null phải tới service để dùng config admin.
   @Field(() => Float, {
+    nullable: true,
     description:
       'Bán kính tối đa (km) từ điểm đến hành khách đến trạm trả (mặc định 5km, tối đa 5km)',
   })
