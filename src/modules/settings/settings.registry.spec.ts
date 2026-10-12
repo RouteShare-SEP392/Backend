@@ -8,6 +8,7 @@ describe("typed effective settings", () => {
       maxSearchRadiusMeters: 5000,
       minDepartureLeadMinutes: 15,
       maxStopWaitMinutes: 30,
+      maxWaypointDistanceMeters: 1000,
     });
   });
   it.each(["", " ", "800abc", "0x320", "Infinity", "NaN", "true", "-1"])(
@@ -41,7 +42,14 @@ describe("typed effective settings", () => {
       ]),
     ).toThrow();
   });
-  it("has exactly five configurable fields and a fixed search ceiling", () => {
-    expect(Object.keys(SETTINGS_REGISTRY)).toHaveLength(5);
+  it("has exactly six configurable fields and a fixed search ceiling", () => {
+    expect(Object.keys(SETTINGS_REGISTRY)).toHaveLength(6);
   });
+});
+
+it.each(['99', '5001', '1.5', '', 'NaN'])('rejects waypoint distance %s', (value) => {
+  expect(() => resolveSettings([{ settingKey: 'trip.max_waypoint_distance_meters', settingValue: value }])).toThrow();
+});
+it.each(['100', '1000', '5000'])('accepts waypoint distance %s', (value) => {
+  expect(resolveSettings([{ settingKey: 'trip.max_waypoint_distance_meters', settingValue: value }]).maxWaypointDistanceMeters).toBe(Number(value));
 });

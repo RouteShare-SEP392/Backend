@@ -76,9 +76,12 @@ function setup() {
     { findVehicleById: jest.fn().mockResolvedValue(vehicle) } as never,
     routing as never,
     settings as never,
+    {resolve:jest.fn().mockResolvedValue({route}),line:jest.fn(()=>({type:"LineString",coordinates:[[106,10],[107,11]]}))} as never,
+    {validateWaypoints:jest.fn().mockResolvedValue(undefined)} as never,
   );
   const input = {
     vehicleId: 'vehicle',
+    baselineRouteId: 'id',
     departureTime,
     totalSeatsOffered: 2,
     costPerKm: 1200,
@@ -175,4 +178,12 @@ it('rejects a suspension applied while routing was in flight', async () => {
   );
   await expect(service.createTrip('driver', input)).rejects.toThrow();
   expect(manager.save).not.toHaveBeenCalled();
+});
+
+it('rejects unconfirmed waypoint draft before transaction and directions', async () => {
+ const {service,input,db,routing}=setup();
+ delete (input as any).baselineRouteId;
+ await expect(service.createTrip('driver',input)).rejects.toThrow('xác nhận');
+ expect(db.transaction).not.toHaveBeenCalled();
+ expect(routing.computeTripRoute).not.toHaveBeenCalled();
 });

@@ -23,4 +23,8 @@ export class UpdateSystemSettingsInput {
   @ValidateIf((_, v) => v !== undefined)
   @IsNumber({}, numeric)
   maxStopWaitMinutes?: number;
+  @Field(() => Int, { nullable: true })
+  @ValidateIf((_, v) => v !== undefined)
+  @IsNumber({}, numeric)
+  maxWaypointDistanceMeters?: number;
 }

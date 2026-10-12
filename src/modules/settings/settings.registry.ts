@@ -28,6 +28,10 @@ export const SETTINGS_REGISTRY = {
     max: 1440,
     integer: true,
   },
+  maxWaypointDistanceMeters: {
+    key: "trip.max_waypoint_distance_meters",
+    defaultValue: 1000, min: 100, max: 5000, integer: true,
+  },
   maxStopWaitMinutes: {
     key: "trip.max_stop_wait_minutes",
     defaultValue: 30,

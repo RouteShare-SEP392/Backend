@@ -162,3 +162,30 @@ If there is no `.codegraph/` directory, skip CodeGraph entirely — indexing is 
 
 ## Tiến trình chạy thử — 12/10/2026
 - Người dùng tự chạy FE/BE. Agent phải tắt các server/build watcher do mình khởi động khi không còn dùng hoặc kết thúc kiểm tra; xác minh đúng tiến trình trước khi dừng, không tắt tiến trình người dùng tự chạy.
+
+
+## Điểm nghỉ gần tuyến — yêu cầu 12/10/2026
+- Tài xế xác nhận tuyến A–B trước khi thêm điểm nghỉ. Admin cấu hình khoảng cách tối đa từ điểm nghỉ tới vị trí gần nhất trên tuyến đã xác nhận; mặc định 1 km. Đây là khoảng cách tới đường tuyến, không phải khoảng cách tới điểm xuất phát/đích hoặc quãng đường xe phải vòng thêm.
+- Map chọn điểm nghỉ phải hiển thị tuyến tham chiếu và phản hồi trực quan ngay về vùng được phép/độ lệch của vị trí đang chọn, tránh chỉ báo lỗi sau khi xác nhận. FE hỗ trợ chọn; BE vẫn kiểm tra ràng buộc khi nhận request.
+- Đã duyệt luồng: tuyến gốc A–B cố định cho mọi điểm nghỉ; tuyến qua điểm nghỉ tính ETA thực tế. Map hiện vùng hợp lệ, khóa xác nhận ngoài vùng; chọn giờ rời rõ ràng sau thêm điểm. Đổi A/B phải xác nhận lại và kiểm tra draft. Thiết kế và kế hoạch đã duyệt; code khắc phục đã triển khai để review trên feat/route-bound-waypoints trong worktree riêng, chưa commit/push. Thư mục gốc và app đang chạy chưa tự đổi sang code mới.
+
+
+## Phạm vi và chốt lịch khi đăng chuyến — 12/10/2026
+- Đợt khắc phục điểm nghỉ hiện tại chỉ làm luồng tài xế tạo chuyến; chọn điểm nghỉ làm điểm đón của hành khách để lại luồng booking sau.
+- Mọi bổ sung điểm nghỉ và lựa chọn giờ rời phải hoàn tất trong bản nháp trước khi đăng. Sau khi tạo chuyến thành công, tài xế không được bổ sung điểm nghỉ hoặc nội dung lịch trình mới vào chuyến đã tạo. Không tự diễn giải quy tắc này thành cấm hủy chuyến theo nghiệp vụ hiện có.
+
+
+## Gợi ý điểm nghỉ — phạm vi 12/10/2026
+- Đã đồng ý để gợi ý địa điểm nghỉ tự động sang đợt sau, không thêm AI hoặc API tìm POI trong đợt khắc phục hiện tại.
+- Đợt này tập trung xác nhận tuyến trước khi thêm điểm nghỉ, map hiển thị tuyến/vùng chọn theo giới hạn admin mặc định 1 km, phản hồi hợp lệ ngay và chọn giờ rời rõ ràng. Tài xế tự tìm địa chỉ hoặc chọn trên map.
+
+
+## Review trước commit — 12/10/2026
+- Chuẩn bị thay đổi và kiểm tra, cho người dùng review trước; chỉ commit khi người dùng xác nhận rõ cho phép commit. Duyệt ý tưởng, thiết kế hoặc kế hoạch không tự cấp quyền commit, push hoặc merge. Không tự amend, squash hay bỏ commit hiện có.
+- Thiết kế docs/superpowers/specs/2026-10-12-route-bound-waypoints-design.md đã được duyệt. Lập kế hoạch triển khai inline để review; chưa triển khai hoặc commit kế hoạch.
+
+
+## UI đăng chuyến 5 bước — đã duyệt 12/10/2026
+- Luồng FE: 1 xe/ghế/hành lý; 2 A/B và ngày/giờ; 3 xem và xác nhận tuyến gốc trước khi thêm điểm nghỉ, chọn vị trí và giờ rời; 4 xem tuyến thực qua điểm nghỉ, lịch đầy đủ và nhập đơn giá trong range system config; 5 chế độ duyệt booking, ghi chú, tóm tắt và đăng. Điểm nghỉ tùy chọn, không tự đăng ở bước 4.
+- Thanh tiến độ 5 bước có trên mọi bước. A xanh/B đỏ thống nhất ô địa chỉ và map; điều khiển map bằng icon sát phía trên dưới header. Mỗi bước một CTA chính, quay lại bằng mũi tên. Picker phải thấy thông tin, tọa độ ghim nhỏ mờ cập nhật và xác nhận; ngoài vùng báo rõ, chặn xác nhận.
+- Chỉ commit/push sau người dùng review và yêu cầu rõ ràng.

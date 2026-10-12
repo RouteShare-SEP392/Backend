@@ -23,6 +23,11 @@ import { TripStopInput } from './trip-stop.input';
 
 @InputType()
 export class CreateTripInput {
+  @Field(() => ID, { nullable: true })
+  @ValidateIf((_, value) => value !== undefined)
+  @IsUUID('4', { message: 'Tuyến tham chiếu không hợp lệ.' })
+  baselineRouteId?: string;
+
   @Field(() => ID)
   @IsUUID('4', { message: 'ID phương tiện không hợp lệ' })
   vehicleId: string;

@@ -14,6 +14,16 @@ input AdminReviewVehicleVerificationInput {
   verificationId: ID!
 }
 
+type AppSettings {
+  defaultSearchRadiusMeters: Int!
+  maxCostPerKm: Float!
+  maxSearchRadiusMeters: Int!
+  maxStopWaitMinutes: Int!
+  maxWaypointDistanceMeters: Int!
+  minCostPerKm: Float!
+  minDepartureLeadMinutes: Int!
+}
+
 type AuthResponse {
   accessToken: String
   requiresOnboarding: Boolean
@@ -51,6 +61,7 @@ type ComputedRoute {
 }
 
 input CreateTripInput {
+  baselineRouteId: ID
   costPerKm: Float!
   departureTime: DateTime!
   destination: TripStopInput!
@@ -224,13 +235,13 @@ type Mutation {
 
   """Cập nhật thông tin cá nhân và ảnh đại diện"""
   updateProfile(input: UpdateProfileInput!): User!
+  updateSystemSettings(input: UpdateSystemSettingsInput!): AppSettings!
 
   """Xác thực mã OTP trước khi cho phép đặt mật khẩu mới"""
   verifyForgotPasswordOtp(email: String!, otp: String!): VerifyOtpResponse!
 
   """Xác thực mã OTP SMS và liên kết số điện thoại chính chủ"""
   verifyPhone(otp: String!, phone: String!): User!
-  updateSystemSettings(input: UpdateSystemSettingsInput!): AppSettings!
 }
 
 type PlaceResult {
@@ -241,6 +252,11 @@ type PlaceResult {
   longitude: Float
   placeId: String!
   shortLabel: String
+}
+
+input PrepareTripBaselineInput {
+  destination: LatLngInput!
+  origin: LatLngInput!
 }
 
 input PresignedUrlInput {
@@ -263,12 +279,23 @@ type PresignedUrlResponse {
   uploadUrl: String!
 }
 
+input PreviewTripRouteInput {
+  baselineRouteId: ID
+  departureTime: DateTime!
+  destination: LatLngInput!
+  origin: LatLngInput!
+  waypointDepartures: [DateTime]
+  waypoints: [LatLngInput!]
+}
+
 type Query {
   """Dành cho Admin: Lấy danh sách giấy tờ tài xế đang chờ duyệt"""
   adminPendingDriverVerifications: [DriverVerification!]!
 
   """Dành cho Admin: Lấy danh sách giấy tờ xe đang chờ duyệt"""
   adminPendingVehicleVerifications: [VehicleVerification!]!
+  adminSystemSettings: AppSettings!
+  appSettings: AppSettings!
 
   """Tính tuyến đường lái xe qua Goong Maps (Direction API)"""
   computeRoute(destination: LatLngInput!, origin: LatLngInput!): ComputedRoute!
@@ -293,6 +320,12 @@ type Query {
   """Lấy chi tiết tọa độ và địa chỉ từ placeId (Lazy Place Detail)"""
   placeDetail(placeId: String!): PlaceResult
 
+  """Chuẩn bị tuyến gốc để chọn điểm nghỉ"""
+  prepareTripBaseline(input: PrepareTripBaselineInput!): TripBaselineView!
+
+  """Xem tuyến và lịch dự kiến qua các điểm dừng nghỉ"""
+  previewTripRoute(input: PreviewTripRouteInput!): TripRoutePreview!
+
   """Lấy địa chỉ từ tọa độ (reverse geocoding)"""
   reverseGeocode(latitude: Float!, longitude: Float!): PlaceResult
 
@@ -304,12 +337,11 @@ type Query {
   """
   searchTrips(input: SearchTripsInput!): [TripSearchMatch!]!
 
+  """Lấy tuyến đã xác nhận và giới hạn điểm nghỉ hiện tại"""
+  tripBaseline(baselineRouteId: ID!): TripBaselineView!
+
   """Chi tiết chuyến đi"""
   tripDetail(id: ID!): Trip!
-  appSettings: AppSettings!
-  adminSystemSettings: AppSettings!
-  """Xem tuyến và lịch dự kiến qua các điểm dừng nghỉ"""
-  previewTripRoute(input: PreviewTripRouteInput!): TripRoutePreview!
 }
 
 input RegisterDriverProfileInput {
@@ -324,9 +356,23 @@ input ResetPasswordInput {
   resetToken: String
 }
 
+type RouteLegData {
+  distanceMeters: Int!
+  durationSeconds: Int!
+  points: [RoutePoint!]!
+  polyline: String!
+  sequenceOrder: Int!
+}
+
 type RoutePoint {
   latitude: Float!
   longitude: Float!
+}
+
+type ScheduledTripStop {
+  plannedArrivalTime: DateTime!
+  plannedDepartureTime: DateTime!
+  sequenceOrder: Int!
 }
 
 input SearchTripsInput {
@@ -421,10 +467,41 @@ type Trip {
   vehicleId: ID!
 }
 
+type TripBaselineView {
+  allowedAreaGeoJson: String!
+  baselineRouteId: ID!
+  expiresAt: String!
+  maxWaypointDistanceMeters: Int!
+  route: ComputedRoute!
+}
+
 type TripPricing {
   baseCostPerKm: Float!
   id: ID!
   totalEstimatedFare: Float!
+}
+
+type TripRoutePreview {
+  """Tổng quãng đường (km)"""
+  distanceKm: Float!
+
+  """Tổng quãng đường (mét)"""
+  distanceMeters: Int!
+
+  """Thời gian dự kiến (phút)"""
+  durationMinutes: Int!
+
+  """Thời gian dự kiến (giây)"""
+  durationSeconds: Int!
+  estimatedArrivalTime: DateTime!
+  legs: [RouteLegData!]!
+  maxStopWaitMinutes: Int!
+  points: [RoutePoint!]!
+
+  """Chuỗi polyline mã hoá tọa độ lộ trình"""
+  polyline: String!
+  stops: [ScheduledTripStop!]!
+  totalDurationMinutes: Int!
 }
 
 type TripSearchMatch {
@@ -473,6 +550,14 @@ input TripStopInput {
   stopName: String!
 }
 
+input TripWaypointInput {
+  latitude: Float!
+  longitude: Float!
+  plannedDepartureTime: DateTime
+  stopAddress: String!
+  stopName: String!
+}
+
 """Dữ liệu cập nhật thông tin cá nhân của người dùng"""
 input UpdateProfileInput {
   """Đường dẫn ảnh đại diện (Azure Blob URL)"""
@@ -489,6 +574,15 @@ input UpdateProfileInput {
 
   """Giới tính"""
   gender: Gender
+}
+
+input UpdateSystemSettingsInput {
+  defaultSearchRadiusMeters: Int
+  maxCostPerKm: Float
+  maxStopWaitMinutes: Int
+  maxWaypointDistanceMeters: Int
+  minCostPerKm: Float
+  minDepartureLeadMinutes: Int
 }
 
 type User {
@@ -589,69 +683,4 @@ type VerifyOtpResponse {
   message: String
   resetToken: String
   success: Boolean!
-}
-type AppSettings {
-  minCostPerKm: Float!
-  maxCostPerKm: Float!
-  defaultSearchRadiusMeters: Int!
-  maxSearchRadiusMeters: Int!
-  minDepartureLeadMinutes: Int!
-  maxStopWaitMinutes: Int!
-}
-
-input UpdateSystemSettingsInput {
-  minCostPerKm: Float
-  maxCostPerKm: Float
-  defaultSearchRadiusMeters: Int
-  minDepartureLeadMinutes: Int
-  maxStopWaitMinutes: Int
-}
-
-type TripRoutePreview {
-  """Tổng quãng đường (mét)"""
-  distanceMeters: Int!
-  """Tổng quãng đường (km)"""
-  distanceKm: Float!
-  """Thời gian dự kiến (giây)"""
-  durationSeconds: Int!
-  """Thời gian dự kiến (phút)"""
-  durationMinutes: Int!
-  """Chuỗi polyline mã hoá tọa độ lộ trình"""
-  polyline: String!
-  points: [RoutePoint!]!
-  legs: [RouteLegData!]!
-  stops: [ScheduledTripStop!]!
-  maxStopWaitMinutes: Int!
-  estimatedArrivalTime: DateTime!
-  totalDurationMinutes: Int!
-}
-
-type ScheduledTripStop {
-  sequenceOrder: Int!
-  plannedArrivalTime: DateTime!
-  plannedDepartureTime: DateTime!
-}
-
-type RouteLegData {
-  sequenceOrder: Int!
-  distanceMeters: Int!
-  durationSeconds: Int!
-  polyline: String!
-  points: [RoutePoint!]!
-}
-
-input PreviewTripRouteInput {
-  origin: LatLngInput!
-  destination: LatLngInput!
-  departureTime: DateTime!
-  waypoints: [LatLngInput!]
-  waypointDepartures: [DateTime]
-}
-
-input TripWaypointInput {
-  stopName: String!
-  stopAddress: String!
-  latitude: Float!
-  longitude: Float!
-  plannedDepartureTime: DateTime
 }
