@@ -1,3 +1,4 @@
+import { AddWaypointDistanceSetting1791763200000 } from '../src/core/database/migrations/1791763200000-AddWaypointDistanceSetting';
 jest.mock('@nestjs/bullmq', () => ({ InjectQueue: () => () => {} }));
 import { DataSource } from 'typeorm';
 import { join } from 'path';
@@ -102,6 +103,8 @@ beforeAll(async () => {
     } as never,
     { computeTripRoute: async () => route } as never,
     settings,
+    {resolve:async()=>({route}),line:()=>({type:"LineString",coordinates:[[106,10],[107,11]]})} as never,
+    {validateWaypoints:async()=>{}} as never,
   );
 });
 afterAll(async () => {
@@ -131,6 +134,7 @@ function input() {
     costPerKm: 1200,
     origin: point(0),
     destination: point(2),
+    baselineRouteId: "id",
     waypoints: [
       {
         ...point(1),
@@ -201,4 +205,16 @@ it('supports migration down/up without rewriting existing stop timestamps', asyn
         .find({ where: { tripId: trip.id }, order: { sequenceOrder: 'ASC' } })
     ).map((s) => s.plannedDepartureTime),
   ).toEqual(stopsBefore.map((s) => s.plannedDepartureTime));
+});
+
+it('seeds waypoint distance without overwriting admin configuration on up/down',async()=>{
+ const runner=db.createQueryRunner(),migration=new AddWaypointDistanceSetting1791763200000();
+ try{
+  await migration.up(runner);
+  const repo=db.getRepository(SystemSetting);
+  expect((await repo.findOneByOrFail({settingKey:'trip.max_waypoint_distance_meters'})).settingValue).toBe('1000');
+  await repo.update({settingKey:'trip.max_waypoint_distance_meters'},{settingValue:'1500'});
+  await migration.up(runner);await migration.down();
+  expect((await repo.findOneByOrFail({settingKey:'trip.max_waypoint_distance_meters'})).settingValue).toBe('1500');
+ }finally{await runner.release();}
 });

@@ -25,8 +25,8 @@ export class TripsResolver {
     description: 'Xem tuyến và lịch dự kiến qua các điểm dừng nghỉ',
   })
   @UseGuards(GqlJwtGuard)
-  previewTripRoute(@Args('input') input: PreviewTripRouteInput) {
-    return this.previewService.preview(input);
+  previewTripRoute(@CurrentUser('id') userId: string, @Args('input') input: PreviewTripRouteInput) {
+    return this.previewService.preview(userId, input);
   }
 
   @Mutation(() => Trip, {

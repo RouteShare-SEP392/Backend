@@ -137,7 +137,9 @@ export class RedisService implements OnModuleInit, OnModuleDestroy {
         const result = await this.client.eval(luaScript, 1, fullKey, cleanOtp);
         return Number(result) === 1;
       } catch (err: any) {
-        this.logger.warn(`Redis atomic verifyOtp failed (${err.message}), falling back to in-memory`);
+        this.logger.warn(
+          `Redis atomic verifyOtp failed (${err.message}), falling back to in-memory`,
+        );
       }
     }
 
@@ -243,7 +245,10 @@ export class RedisService implements OnModuleInit, OnModuleDestroy {
   /**
    * Check cooldown between consecutive OTP send requests (default: 60s cooldown)
    */
-  async checkCooldown(key: string, cooldownSeconds = 60): Promise<{ allowed: boolean; waitSeconds: number }> {
+  async checkCooldown(
+    key: string,
+    cooldownSeconds = 60,
+  ): Promise<{ allowed: boolean; waitSeconds: number }> {
     const cooldownKey = `cooldown:${key.trim().toLowerCase()}`;
     if (this.isConnected && this.client) {
       try {
@@ -332,7 +337,9 @@ export class RedisService implements OnModuleInit, OnModuleDestroy {
         }
         return { allowed: true, remaining: maxAttempts - current };
       } catch (err: any) {
-        this.logger.warn(`Redis checkDailyRateLimit failed (${err.message}), fallback to in-memory`);
+        this.logger.warn(
+          `Redis checkDailyRateLimit failed (${err.message}), fallback to in-memory`,
+        );
       }
     }
 
@@ -365,7 +372,9 @@ export class RedisService implements OnModuleInit, OnModuleDestroy {
         }
         return null;
       } catch (err: any) {
-        this.logger.warn(`Redis getJson failed for ${key} (${err.message}), reading from in-memory`);
+        this.logger.warn(
+          `Redis getJson failed for ${key} (${err.message}), reading from in-memory`,
+        );
       }
     }
 
@@ -400,5 +409,16 @@ export class RedisService implements OnModuleInit, OnModuleDestroy {
       value: raw,
       expiresAt: Date.now() + ttlSeconds * 1000,
     });
+  }
+  /** Tuyến draft là dữ liệu authoritative: không dùng fallback bộ nhớ riêng từng process. */
+  async getJsonStrict<T>(key: string): Promise<T | null> {
+    if (!this.isConnected || !this.client) throw new Error('Redis unavailable');
+    const raw = await this.client.get(key);
+    return raw === null ? null : (JSON.parse(raw) as T);
+  }
+  async setJsonStrict<T>(key: string, data: T, ttlSeconds: number): Promise<void> {
+    if (!this.isConnected || !this.client || !Number.isInteger(ttlSeconds) || ttlSeconds <= 0)
+      throw new Error('Redis unavailable');
+    await this.client.set(key, JSON.stringify(data), 'EX', ttlSeconds);
   }
 }

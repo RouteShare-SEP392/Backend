@@ -1,3 +1,5 @@
+import { TripBaselineService } from '../maps/trip-baseline.service';
+import { RouteProximityService } from '../maps/route-proximity.service';
 import {
   Injectable,
   BadRequestException,
@@ -55,6 +57,8 @@ export class TripsService {
     private readonly vehiclesService: VehiclesService,
     private readonly routingService: TripRoutingService,
     private readonly settingsService: SettingsService,
+    private readonly baseline: TripBaselineService,
+    private readonly proximity: RouteProximityService,
     @Optional()
     @InjectQueue(TRIP_LIFECYCLE_QUEUE)
     private readonly tripLifecycleQueue?: Queue,
@@ -119,11 +123,30 @@ export class TripsService {
       );
     // Gọi provider trước khi giữ khóa DB để không chặn tài xế/xe lâu.
     // Sau khi lấy khóa vẫn phải kiểm tra lại quyền, giờ và xung đột lịch.
-    const route = await this.routingService.computeTripRoute(
-      input.origin,
-      input.destination,
-      input.waypoints ?? [],
-    );
+    if ((input.waypoints?.length ?? 0) > 0 && !input.baselineRouteId)
+      throw new BadRequestException('Vui lòng xác nhận tuyến trước khi thêm điểm nghỉ.');
+    const reference = input.baselineRouteId
+      ? await this.baseline.resolve(
+          driverId,
+          input.baselineRouteId,
+          input.origin,
+          input.destination,
+        )
+      : null;
+    if (reference)
+      await this.proximity.validateWaypoints(
+        this.baseline.line(reference),
+        input.waypoints ?? [],
+        settings.maxWaypointDistanceMeters,
+      );
+    const route =
+      reference && !input.waypoints?.length
+        ? this.baseline.asTripRoute(reference)
+        : await this.routingService.computeTripRoute(
+            input.origin,
+            input.destination,
+            input.waypoints ?? [],
+          );
     const schedule = buildTripSchedule(
       departureDate,
       route.legs.map((leg) => leg.durationSeconds),
