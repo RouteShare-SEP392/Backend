@@ -2,7 +2,7 @@
 
 ## Scope and source of truth
 
-- Keep AGENTS.md in English and concise. Store detailed business rules, formulas, UI flows, feature status, and examples in ROUTESHARE_MASTER_CONTEXT.md or existing design documents; do not append a feature diary here.
+- Keep AGENTS.md and master-context prose in English; keep agent instructions concise and preserve exact Vietnamese product strings as quoted examples. Store detailed business rules, formulas, UI flows, feature status, and examples in ROUTESHARE_MASTER_CONTEXT.md or existing design documents; do not append a feature diary here.
 - Before architecture, database, API, business logic, or implementation decisions, consult the relevant sections of [ROUTESHARE_MASTER_CONTEXT.md](./ROUTESHARE_MASTER_CONTEXT.md). Confirm business changes with the user and update the master context immediately.
 - Persist confirmed durable constraints in the workspace/root and affected repository AGENTS.md and master context, including Backend when applicable. Keep instruction summaries brief; do not duplicate full specifications.
 - RouteShare shares costs on existing private trips with spare seats. Passengers pay only for their traveled segments; the platform fee is deducted from driver settlement.

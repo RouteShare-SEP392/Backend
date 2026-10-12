@@ -467,8 +467,8 @@ Table trips {
   is_instant_booking boolean [not null, default: false]
   route_geometry "geometry(LineString, 4326)"
   total_distance_km decimal(6,2) [not null]
-  total_duration_minutes int [not null] // Bao gồm thời gian nghỉ
-  max_stop_wait_minutes_snapshot int // NULL với chuyến cũ; giới hạn áp dụng lúc đăng
+  total_duration_minutes int [not null] // Includes rest time
+  max_stop_wait_minutes_snapshot int // NULL for older trips; limit in effect at publication
   status trip_status [not null, default: 'PUBLISHED']
   driver_notes text
   created_at timestamp [default: \`now()\`]
@@ -919,12 +919,12 @@ Ref: system_settings.updated_by > users.id
      - Origin: \`sequence_order = 0\`, \`stop_type = StopType.ORIGIN\`.
      - Waypoints: \`sequence_order = 1..N\`, \`stop_type = StopType.INTERMEDIATE_STOP\`.
      - Destination: \`sequence_order = N + 1\`, \`stop_type = StopType.DESTINATION\`.
-   - **Tài xế tự do chọn điểm dừng & Tự chịu trách nhiệm dừng đỗ**: Tài xế có thể chọn trạm dừng trung gian trên bản đồ; tài xế chịu trách nhiệm pháp lý tuân thủ Luật Giao thông Đường bộ (tuyệt đối không đón/trả trên lòng đường cao tốc).
-   - **Schedule Conflict Guard (Chống trùng lịch 30 phút)**: Chặn tạo chuyến nếu tài xế hoặc phương tiện đã có chuyến ở trạng thái \`PUBLISHED\` hoặc \`IN_PROGRESS\` giao thoa thời gian:
-     \`[departure_time - 30 phút, estimated_arrival_time + 30 phút]\` (\`SCHEDULE_CONFLICT_BUFFER_MINUTES = 30\`).
+   - **Driver-selected stops and stopping responsibility**: Drivers may choose intermediate stops on the map and are legally responsible for compliance with traffic law; pickup/dropoff on motorway lanes is prohibited.
+   - **Schedule Conflict Guard (30-minute buffer)**: Reject creation when the driver or vehicle already has a trip in \`PUBLISHED\` or \`IN_PROGRESS\` with an overlapping interval:
+     \`[departure_time - 30 minutes, estimated_arrival_time + 30 minutes]\` (\`SCHEDULE_CONFLICT_BUFFER_MINUTES = 30\`).
 2. **Passenger Search & Stop-Based Overlap (Native PostGIS Query)**:
-   - **Bán kính tìm kiếm**: Mặc định 5km, áp dụng trần tối đa 5km (\`MAX_SEARCH_RADIUS_KM = 5\`).
-   - **Khớp thời gian thực tế**: So sánh thời gian tìm kiếm với \`planned_arrival_time\` của chính trạm đón đó trong khung giờ \`[departure_time - timeWindowMinutes, departure_time + timeWindowMinutes]\`.
+   - **Search radius**: Default 5km, capped at 5km (\`MAX_SEARCH_RADIUS_KM = 5\`).
+   - **Stop-specific time matching**: Compare the requested search time with that pickup stop's \`planned_arrival_time\` within \`[departure_time - timeWindowMinutes, departure_time + timeWindowMinutes]\`.
    - **Spatial PostGIS Matching**:
      \`\`\`sql
      WHERE ST_DWithin(ts_pickup.location::geography, ST_SetSRID(ST_Point(lng1, lat1), 4326)::geography, radius_meters)
@@ -963,7 +963,7 @@ Ref: system_settings.updated_by > users.id
    - Booking \`fare_status\` transitions from \`ESTIMATED\` $\\to$ \`FINALIZED\`.
 
 ### 5.4 Payment & Settlement Flow
-- **Post-Trip Settlement**: After trip finishes and final fare is calculated, passenger pays via **VietQR, MoMo, or Tiền mặt (Cash)**.
+- **Post-Trip Settlement**: After the trip finishes and the final fare is calculated, passengers pay via **VietQR, MoMo, or Cash**.
 - RouteShare does not implement an internal wallet or escrow. \`payments.status\` records external provider state (\`PENDING\`, \`PAID\`, \`REFUNDED\`).
 
 ### 5.5 Recurring Trips Engine
@@ -971,75 +971,75 @@ Ref: system_settings.updated_by > users.id
 - A scheduled cron job (NestJS \`@Cron\` + BullMQ/Redis) runs nightly to generate concrete \`trips\` for a rolling 7-day window.
 
 ### 5.6 Phone Verification & Soft Gate Architecture (SpeedSMS.vn)
-- **SpeedSMS.vn Gateway**: Tích hợp gửi tin nhắn SMS OTP thực tế qua cổng SpeedSMS (`sms_type: 2` - OTP đầu số cố định CSKH).
+- **SpeedSMS.vn Gateway**: Send real SMS OTP messages through SpeedSMS (`sms_type: 2` - OTP using a fixed customer-service sender).
 - **Redis Security & Rate Limiting**:
-  - Mã OTP 6 chữ số được lưu trên Redis với thời hạn (TTL) 300 giây (5 phút).
-  - Cooldown 60 giây giữa các lần bấm gửi lại mã xác thực (`phone_cooldown:<phone>`).
-  - Giới hạn tối đa 5 lần gửi OTP SMS / ngày / số điện thoại (`phone_otp:<phone>`) để chống spam và bảo vệ ngân sách SMS.
-  - Dev Fallback: Tự động ghi mã OTP ra terminal server console khi chạy local/dev nếu chưa nạp tiền hoặc thiếu token.
-- **Cơ chế Soft Gate (Chặn mềm)**:
-  - Người dùng đăng nhập/đăng ký bằng Email hoặc Google chưa xác thực số điện thoại (`isPhoneVerified = false`) vẫn được vào app lướt xem chuyến đi.
-  - Hiển thị Banner nhắc nhở màu vàng cam trên Home tab kèm nút bấm "Xác thực ngay".
-  - Chặn và điều hướng đến màn hình `app/verify-phone.tsx` khi người dùng bấm "Đặt chuyến" hoặc "Tạo chuyến xe".
+  - Store the 6-digit OTP in Redis with a TTL of 300 seconds (5 minutes).
+  - Enforce a 60-second resend cooldown (`phone_cooldown:<phone>`).
+  - Limit SMS OTP requests to 5 per day per phone number (`phone_otp:<phone>`) to prevent spam and control SMS costs.
+  - Dev Fallback: Print the OTP to the server terminal in local/dev when SMS credit or the token is unavailable.
+- **Soft Gate**:
+  - Email/Google users without a verified phone (`isPhoneVerified = false`) may still sign in/register and browse trips.
+  - Show an amber reminder banner on Home with the Vietnamese action label "Xác thực ngay".
+  - Block and redirect to `app/verify-phone.tsx` when the user taps "Đặt chuyến" or "Tạo chuyến xe".
 
 ### 5.7 Publish Trip & 100% Goong Maps Architecture
 - **100% Goong Maps Subsystem**:
-- **Goong chung cho Android dev client và web (10/10/2026)**:
-  - **Hiển thị bản đồ**: `GoongInteractiveMap` dùng MapLibre + Goong trên Android và Goong JS trên web; picker và preview không âm thầm chuyển nhà cung cấp. Giữ instance khi đổi tuyến hoặc kéo panel; iOS giữ triển khai hiện có trong đợt này.
-  - **Tính lộ trình**: BE gọi Goong Direction với `GOONG_API_KEY`; lỗi trả thông báo tiếng Việt để thử lại, không thay bằng Mapbox hoặc ước lượng đường thẳng. Cache `route:goong:v2` tách dữ liệu fallback cũ. FE chỉ dùng `EXPO_PUBLIC_GOONG_MAPTILES_KEY`, không nhận key BE.
-  - **Chủ quyền biển đảo**: Tích hợp các điểm đánh dấu quần đảo Hoàng Sa, Trường Sa, vùng biển Việt Nam (`vietnam-territories.ts`).
-  - **Backend Module Architecture (`src/modules/maps/`)**: Gom toàn bộ logic định vị và bản đồ vào `MapsModule` độc lập, bao gồm `GeocodingService` (Goong Autocomplete, Reverse Geocode, Territory matching, Redis cache 7 ngày), `RoutingService` (Goong Direction, Redis cache 24h), `GeocodingResolver` và `RoutingResolver`. Thư mục `src/core/` giữ nguyên tính chất 100% thuần Infrastructure không chứa Resolver.
+- **Shared Goong maps for Android dev client and web (10/10/2026)**:
+  - **Map rendering**: `GoongInteractiveMap` uses MapLibre + Goong on Android and Goong JS on web; picker/preview must not silently switch providers. Keep the map instance when routes or panels change; iOS retains its existing implementation in this phase.
+  - **Routing**: BE calls Goong Direction with `GOONG_API_KEY`; failures return Vietnamese retry messages rather than Mapbox or straight-line estimates. Cache namespace `route:goong:v2` separates older fallback data. FE uses only `EXPO_PUBLIC_GOONG_MAPTILES_KEY` and never receives the BE key.
+  - **Vietnamese maritime territories**: Include markers for the Hoang Sa and Truong Sa archipelagos and Vietnamese waters (`vietnam-territories.ts`).
+  - **Backend Module Architecture (`src/modules/maps/`)**: Group location/map logic in the dedicated `MapsModule`: `GeocodingService` (Goong Autocomplete, Reverse Geocode, territory matching, 7-day Redis cache), `RoutingService` (Goong Direction, 24h Redis cache), `GeocodingResolver`, and `RoutingResolver`. Keep `src/core/` infrastructure-only, without resolvers.
 - **PostGIS Concrete Trip Entities**:
-  - `trips`: Lưu `route_geometry` (LineString SRID 4326), `route_polyline`, cự ly, thời gian, số ghế chia sẻ và trạng thái.
-  - `trip_stops`: Lưu trạm đón/trả với `location` kiểu `geometry(Point, 4326)` được đánh chỉ mục không gian `GIST(location)`.
-  - `trip_pricing`: Lưu đơn giá cơ sở `base_cost_per_km` và tổng chi phí chia sẻ ước tính.
+  - `trips`: Store `route_geometry` (LineString SRID 4326), `route_polyline`, distance, duration, shared seats, and status.
+  - `trip_stops`: Store pickup/dropoff stops with `location` as `geometry(Point, 4326)` and a spatial `GIST(location)` index.
+  - `trip_pricing`: Store `base_cost_per_km` and the total estimated shared fare.
 - **Driver Soft-Gate & Business Invariants**:
-  - Chỉ tài xế đã được phê duyệt KYC (`isDriverApproved === true`) mới được gọi mutation `createTrip` (bảo vệ bởi `RequireApprovedDriverGuard`).
-  - Phương tiện phải thuộc sở hữu của tài xế và đã duyệt đăng ký xe (`verificationStatus === APPROVED`).
-  - Số ghế trống chia sẻ tối đa: $\text{seatCapacity} - 1$ (bắt buộc trừ 1 chỗ ngồi cho tài xế).
-  - Khởi hành tối thiểu sau thời điểm tạo 15 phút.
-  - Giá chia sẻ tuân thủ mức trần phi thương mại: 800đ - 2.500đ / km / ghế.
+  - Only KYC-approved drivers (`isDriverApproved === true`) may call `createTrip`, enforced by `RequireApprovedDriverGuard`.
+  - The vehicle must belong to the driver and have approved registration (`verificationStatus === APPROVED`).
+  - Maximum shared seats: $\text{seatCapacity} - 1$ (reserve one seat for the driver).
+  - Departure must be at least 15 minutes after creation.
+  - Shared pricing must comply with the non-commercial range: 800 - 2,500 VND / km / seat.
 - **Cross-Platform Mobile Wizard**:
-  - Giao diện Wizard 4 bước trên `app/(tabs)/publish.tsx`: 1. Chọn xe & ghế $\rightarrow$ 2. Chọn lộ trình $\rightarrow$ 3. Xem giá san sẻ (Bản đồ tương tác `RouteMap`) $\rightarrow$ 4. Đặt giờ & Đăng.
+  - Four-step wizard in `app/(tabs)/publish.tsx`: 1. Vehicle/seats $\rightarrow$ 2. Route $\rightarrow$ 3. Shared fare preview (interactive `RouteMap`) $\rightarrow$ 4. Time/publication.
 
 ### 5.8 Trip Lifecycle Automation & Driver No-Show Invariant
-- **Hai Delayed Jobs BullMQ (Lên lịch khi tạo chuyến)**:
-  - Job 1 (`departure_time - 15m`): Gửi Push Notification nhắc nhở tài xế chuẩn bị xuất phát.
-  - Job 2 (`departure_time + 15m`): Quét kiểm tra trạng thái chuyến bên trong transaction với pessimistic lock (`SELECT ... FOR UPDATE`).
-- **Xử lý No-Show & Hết hạn**:
-  - Nếu `trip.status !== PUBLISHED`: Bỏ qua (job vô hiệu nếu chuyến đã bắt đầu hoặc hủy trước).
-  - Nếu chuyến **KHÔNG có khách đặt**: Chuyển trạng thái sang `EXPIRED`, gửi thông báo cho tài xế xác nhận chuyến đã hết hạn. Lưu log `driver_violations` loại `EXPIRED_WITHOUT_PASSENGERS` (không phạt).
-  - Nếu chuyến **CÓ khách đặt**: Kích hoạt quy trình Driver No-Show:
-    - Chuyển `trips.status = CANCELLED` với lý do `cancellation_reason = 'DRIVER_NO_SHOW'`.
-    - Toàn bộ booking chuyển sang `CANCELLED` với lý do `Tài xế không khởi hành đúng giờ`.
-    - Gửi thông báo khẩn cấp cho hành khách kèm link gợi ý các chuyến đi tương đồng cùng tuyến đường.
-    - Lưu bản ghi vi phạm vào bảng `driver_violations` (`violation_type = 'NO_SHOW_WITH_PASSENGERS'`).
-    - Kích hoạt chế tài bậc thang đối với tài xế (`driver_profiles`):
-      - Strike 1: Cảnh báo + tạm khóa quyền tạo chuyến 24h + giảm tỷ lệ hoàn thành chuyến.
-      - Strike 2: Cảnh báo nghiêm khắc + tạm khóa quyền tạo chuyến 72h.
-      - Strike 3: Thu hồi tư cách tài xế (`isApproved = false`, bắt buộc Admin xét duyệt lại thủ công).
+- **Two delayed BullMQ jobs (scheduled at creation)**:
+  - Job 1 (`departure_time - 15m`): Send a push reminder for the driver to prepare for departure.
+  - Job 2 (`departure_time + 15m`): Check trip state in a transaction with a pessimistic lock (`SELECT ... FOR UPDATE`).
+- **No-show and expiry handling**:
+  - If `trip.status !== PUBLISHED`, skip; the job is invalid when the trip has already started or been cancelled.
+  - If the trip has **NO bookings**, transition to `EXPIRED`, notify the driver, and record `driver_violations` with type `EXPIRED_WITHOUT_PASSENGERS` without a penalty.
+  - If the trip **HAS bookings**, trigger the driver no-show workflow:
+    - Set `trips.status = CANCELLED` with `cancellation_reason = 'DRIVER_NO_SHOW'`.
+    - Cancel all bookings with the Vietnamese reason `Tài xế không khởi hành đúng giờ`.
+    - Send urgent passenger notifications with links to suggested alternative trips on similar routes.
+    - Record a `driver_violations` entry (`violation_type = 'NO_SHOW_WITH_PASSENGERS'`).
+    - Apply escalating driver penalties (`driver_profiles`):
+      - Strike 1: Warning, a 24h publishing suspension, and a reduced completion rate.
+      - Strike 2: A stronger warning and a 72h publishing suspension.
+      - Strike 3: Revoke driver approval (`isApproved = false`), requiring manual admin review.
 - **Admin Compliance & Risk Monitoring Portal**:
-  - **Driver Health Scorecard**: Hiển thị tổng quan uy tín trên trang cá nhân tài xế (Tỷ lệ hoàn thành, Tỷ lệ tự hủy, Tỷ lệ bỏ rơi No-Show, Số Strike vi phạm hiện tại, Thời gian tạm khóa `suspended_until`).
-  - **Problematic Trips Feed**: Bộ lọc chuyến xe bất thường trên Admin Dashboard (`status IN ('CANCELLED', 'EXPIRED')` có khách đặt) để CSKH can thiệp hỗ trợ hành khách.
-  - **Admin Action Controls**: Quyền gỡ phạt khiếu nại (`is_forgiven = true`, ghi chú lý do và admin giải quyết), khóa tài xế thủ công, và gửi cảnh báo trực tiếp.
+  - **Driver Health Scorecard**: Show completion rate, self-cancellation rate, no-show rate, current strikes, and `suspended_until` on the driver profile.
+  - **Problematic Trips Feed**: Admin Dashboard filters booked trips with `status IN ('CANCELLED', 'EXPIRED')` for customer-service intervention.
+  - **Admin Action Controls**: Allow appeal forgiveness (`is_forgiven = true`, resolution reason and resolving admin), manual driver suspension, and direct warnings.
 - **Trip Lifecycle Stakeholder Notification Invariant**:
-  - Mọi sự thay đổi trạng thái của Chuyến xe (`PUBLISHED`, `IN_PROGRESS`, `COMPLETED`, `CANCELLED`, `EXPIRED`) BẮT BUỘC phải phát sinh Domain Event tương ứng để gửi thông báo kịp thời đến tất cả các bên liên quan (Tài xế và tất cả Hành khách có chỗ).
+  - Every Trip transition (`PUBLISHED`, `IN_PROGRESS`, `COMPLETED`, `CANCELLED`, `EXPIRED`) MUST emit the corresponding domain event to promptly notify the driver and all booked passengers.
 
 ### 5.9 Push Notifications Architecture & Firebase Cloud Messaging (FCM) Integration
 - **Mobile Device Push Token Flow**:
-  - Sử dụng `expo-notifications` và `expo-device` để xin quyền thông báo hệ điều hành và trích xuất native FCM registration token (`Notifications.getDevicePushTokenAsync()`).
-  - Thiết lập Android Notification Channel `routeshare_default` (High Importance, rung, chuông mặc định, badge).
-  - Tự động gọi GraphQL mutation `registerPushToken(token, deviceType)` khi người dùng đăng nhập thành công (`usePushNotifications` hook tại root layout).
-  - Gọi `unregisterPushToken(token)` khi đăng xuất.
+  - Use `expo-notifications` and `expo-device` to request OS notification permission and obtain the native FCM registration token (`Notifications.getDevicePushTokenAsync()`).
+  - Configure Android notification channel `routeshare_default` with high importance, vibration, default sound, and badges.
+  - Automatically call GraphQL `registerPushToken(token, deviceType)` after successful login (`usePushNotifications` at the root layout).
+  - Call `unregisterPushToken(token)` on logout.
 - **Account Switching & Shared Device Security Invariant**:
-  - Khi người dùng B đăng nhập trên thiết bị đã từng được người dùng A sử dụng, hệ thống tự động gán lại `user_push_tokens.user_id = B.id`, đảm bảo tuyệt đối không rò rỉ thông báo của tài khoản cũ sang tài khoản mới.
+  - When user B logs in on a device previously used by user A, reassign `user_push_tokens.user_id = B.id` to prevent cross-account notification leakage.
 - **Backend Multicast & Automatic Token Pruning**:
-  - `FirebaseNotificationService` sử dụng Firebase Admin SDK v13 (`firebase-admin/app`, `firebase-admin/messaging`) với batch multicast (tối đa 500 tokens/lô).
-  - Tự động dọn dẹp các token hết hạn hoặc do người dùng gỡ ứng dụng khi Firebase trả về mã lỗi `messaging/registration-token-not-registered` hoặc `messaging/invalid-registration-token`.
+  - `FirebaseNotificationService` uses Firebase Admin SDK v13 (`firebase-admin/app`, `firebase-admin/messaging`) with multicast batches of up to 500 tokens.
+  - Prune expired/uninstalled-device tokens on Firebase errors `messaging/registration-token-not-registered` or `messaging/invalid-registration-token`.
 - **Domain Event Handlers (`NotificationListener`)**:
-  - `trip.departure.reminder`: Bắn push thông báo nhắc tài xế xuất phát trước 15 phút kèm deep-link mở chi tiết chuyến (`/trips/:id`).
-  - `trip.no_show`: Bắn push cảnh báo vi phạm cho tài xế, đồng thời gửi thông báo xin lỗi & hoàn tiền 100% kèm gợi ý chuyến đi khác cho toàn bộ hành khách bị ảnh hưởng.
-  - `trip.expired`: Bắn push thông báo đóng chuyến tự động khi hết hạn 15 phút mà không có người đặt.
+  - `trip.departure.reminder`: Send a driver reminder 15 minutes before departure with a deep link to trip details (`/trips/:id`).
+  - `trip.no_show`: Warn the driver about the violation and notify affected passengers with an apology, a 100% refund notice, and suggested alternatives.
+  - `trip.expired`: Notify the driver of automatic closure when the trip is 15 minutes past departure without bookings.
 
 ---
 
@@ -1047,8 +1047,8 @@ Ref: system_settings.updated_by > users.id
 
 1. **Trip Lifecycle**:
    $$\\text{DRAFT} \\longrightarrow \\text{PUBLISHED} \\longrightarrow \\text{IN\\_PROGRESS} \\longrightarrow \\text{COMPLETED}$$
-   $$\\text{PUBLISHED} \\longrightarrow \\text{EXPIRED} \\quad (\\text{quá hạn khởi hành 15 phút mà không có khách})$$
-   $$\\text{PUBLISHED} \\longrightarrow \\text{CANCELLED} \\quad (\\text{tài xế hủy hoặc Driver No-Show})$$
+   $$\\text{PUBLISHED} \\longrightarrow \\text{EXPIRED} \\quad (\\text{15 minutes past departure without passengers})$$
+   $$\\text{PUBLISHED} \\longrightarrow \\text{CANCELLED} \\quad (\\text{driver cancellation or Driver No-Show})$$
 2. **Booking Lifecycle**:
    $$\\text{PENDING} \\longrightarrow \\text{CONFIRMED} \\longrightarrow \\text{COMPLETED}$$
    $$\\text{PENDING} \\longrightarrow \\text{REJECTED} \\mid \\text{EXPIRED}$$
@@ -1064,10 +1064,10 @@ Ref: system_settings.updated_by > users.id
 1. **Direct Inline Execution**: Execute edits directly in the chat session for instant feedback; do not spawn subagents for normal interactive tasks.
 2. **Lean Testing**: Only run heavy test suites for major workflow completions or core engine refactors; do not spam test suites against remote RDS for simple tweaks.
 3. **Zero-Trust Security**: No unwhitelisted inputs (`ValidationPipe`), zero credential leaks in logs or git, 100% Vietnamese UI and error messages.
-4. **Peer & Self Code Review Discipline**: Mọi đánh giá và triển khai mã nguồn phải luôn thực hiện theo tiêu chuẩn review nghiêm ngặt:
-   - **Lỗ hổng (Vulnerabilities)**: Rà soát race condition (đặt ghế, thanh toán ví), bypass phân quyền (`@CurrentUser()`), lỗi transaction rollback, hở PII, và vi phạm state machine.
-   - **Nút thắt cổ chai (Bottlenecks)**: Phát hiện N+1 queries trong GraphQL/TypeORM (bắt buộc dùng DataLoader), thiếu index (GIST PostGIS / B-tree), transaction locking (`FOR UPDATE`) quá mức, block event loop và render cascade trên mobile.
-   - **Điểm mạnh & Điểm yếu (Quality Assessment)**: Đánh giá tuân thủ Modular Monolith & Domain Engines (`CostSharingEngine`, `RouteMatchingEngine`), tách bạch trách nhiệm, nợ kỹ thuật và chuẩn hóa thông báo tiếng Việt.
+4. **Peer & Self Code Review Discipline**: Apply rigorous review standards to every code assessment and implementation:
+   - **Vulnerabilities**: Review booking/wallet race conditions, authorization bypasses (`@CurrentUser()`), failed transaction rollback, PII exposure, and state-machine violations.
+   - **Bottlenecks**: Identify GraphQL/TypeORM N+1 queries (use DataLoader), missing GIST/B-tree indexes, excessive `FOR UPDATE` locking, blocked event loops, and mobile render cascades.
+   - **Quality Assessment**: Check modular-monolith/domain-engine alignment (`CostSharingEngine`, `RouteMatchingEngine`), separation of concerns, technical debt, and Vietnamese user-facing errors.
 
 
 ## Implementation boundary: lifecycle/notification hardening (08/10/2026)
@@ -1078,13 +1078,13 @@ Ref: system_settings.updated_by > users.id
 - Passenger notifications do not claim completed refunds without a recorded refund result.
 
 ## Profile and KYC media security — 08/10/2026
-- Ảnh lưu blob key đúng storage, chủ sở hữu và mục đích; KYC chỉ cho chủ hồ sơ/ADMIN đọc. SAS đọc 15 phút; token cũ phải thu hồi riêng trên Azure.
-- Hồ sơ chỉ sửa tên/avatar/bio/ngày sinh/giới tính; tên không null/rỗng, ngày sinh hợp lệ và không ở tương lai. Bỏ qua giữ nguyên, null chỉ xóa trường nullable; xác minh số điện thoại và đồng bộ Google dùng hàm riêng.
-- Hành lý mặc định theo xe: xe máy SMALL, ô tô MEDIUM; xe máy chỉ nhận SMALL/NO_LUGGAGE.
-- Reset tài xế chỉ dev/test, có tài khoản đích, preview mặc định và transaction; từ chối tài khoản có lịch sử chuyến/vi phạm.
+- Store image blob keys for the correct storage, owner, and purpose; restrict KYC reads to the owner/ADMIN. Read SAS lifetime is 15 minutes; revoke older tokens separately on Azure.
+- Profile updates allow only name/avatar/bio/date of birth/gender. Names cannot be null/blank; birth dates must be valid and not in the future. Omitted values stay unchanged; null clears only nullable fields. Phone verification and Google synchronization use dedicated functions.
+- Vehicle-specific luggage defaults: MOTORBIKE uses SMALL, cars use MEDIUM; MOTORBIKE accepts only SMALL/NO_LUGGAGE.
+- Driver reset is dev/test-only, requires an explicit target, defaults to preview, and applies transactionally; reject accounts with trip/violation history.
 
-## Điều hướng Đăng chuyến từ Trang chủ — 10/10/2026
-- Nút Đăng chuyến ở Trang chủ mở /(tabs)/publish khi isDriverApproved là true; khi chưa được duyệt mở /driver-profile. Tái sử dụng trạng thái Me trong Apollo cache/phiên đăng nhập; BE vẫn kiểm tra quyền tạo chuyến.
+## Home Publish navigation - 10/10/2026
+- Home opens /(tabs)/publish when isDriverApproved is true, otherwise /driver-profile. Reuse cached/session Me state; BE still enforces publishing authorization.
 
 ## Shared Goong maps and location UX — 10/10/2026
 - Android dev client and web use Goong for trip search and publishing, including route preview and map picker; no silent Mapbox/Google provider fallback in these flows.
@@ -1097,58 +1097,58 @@ Ref: system_settings.updated_by > users.id
 ## Feature branch rollout — 11/10/2026
 - Implement planned features on feat/* branches, split commits by verifiable changes, and document dependencies/merge order. Keep unrelated dirty-workspace edits separate; prepare Goong stages for incremental merging into main rather than automatically merging them.
 
-## System config đợt 1 — 11/10/2026
-- BE quản lý 4 tham số: giá sàn/trần, bán kính tìm mặc định và thời gian khởi hành tối thiểu. App/admin dùng field GraphQL cố định; key và mặc định quản lý tập trung tại BE.
-- Thiếu dòng cấu hình dùng mặc định: 800đ, 2.500đ, 5km, 15 phút. Cấu hình không hợp lệ/lỗi database phải báo lỗi, không fallback. Giá sàn không vượt giá trần; trần tìm kiếm cố định 5km.
-- Chính sách mới áp dụng tạo/tìm chuyến mới, không sửa giá/lịch chuyến đã đăng. Bỏ qua radius dùng cấu hình; radius chọn rõ ràng vẫn chịu trần 5km. Admin cập nhật có phân quyền và transaction. Thời gian khởi hành tối thiểu cho phép cấu hình 1–1.440 phút.
+## System configuration phase 1 - 11/10/2026
+- BE manages minimum/maximum rates, default search radius, and minimum departure lead time. App/admin use fixed GraphQL fields; internal keys and defaults are centralized in BE.
+- Missing configuration rows use defaults: 800 VND, 2,500 VND, 5km, and 15 minutes. Invalid values/database errors fail visibly without fallback. Minimum rate must not exceed maximum; the search ceiling remains 5km.
+- New policy applies only to new creation/search requests, never existing prices/schedules. Omitted radius uses configuration; explicit radius still respects the 5km ceiling. Admin updates require authorization and a transaction. Minimum departure lead time is configurable from 1 to 1,440 minutes.
 
-## Yêu cầu điểm dừng và lịch trình — 11/10/2026 (đang thiết kế)
-- Đã chốt chế độ duyệt: tài xế bật tự động duyệt thì mọi booking đáp ứng điều kiện tuyến, thời gian, ghế và các điều kiện đặt chỗ được duyệt tự động, kể cả điểm đón/trả khách tự chọn dọc tuyến. Tài xế chịu trách nhiệm khả năng dừng đón/trả; không thêm bước duyệt địa điểm riêng hoặc giới hạn tự động duyệt vào mốc tài xế đã đăng. Chế độ thủ công: tài xế xem trước booking và duyệt/từ chối.
-- Điểm dừng tài xế lên lịch chỉ là nơi ghé/nghỉ tùy chọn; không phải danh sách điểm đón/trả bắt buộc, không quyết định chế độ duyệt booking. Việc dừng vẫn phải được phản ánh trong giờ xe dự kiến đi qua các vị trí phía sau và giờ kết thúc chuyến.
+## Rest stops and scheduling requirements - 11/10/2026 (design phase)
+- Approved booking modes: automatic approval covers every booking meeting route, time, seat, and other eligibility conditions, including passenger-selected pickup/dropoff along the route. Drivers are responsible for stopping feasibility; do not add separate location approval or restrict automatic approval to driver-published stops. Manual mode lets drivers preview and approve/reject.
+- Scheduled driver rests are optional visit/rest milestones, not mandatory pickup/dropoff stops and not a determinant of booking approval mode. Waiting must affect downstream pass-by times and trip completion ETA.
 
-- Điểm dừng tài xế thêm là mốc lịch trình tùy chọn, không giới hạn toàn bộ nơi đón/trả khách. Yêu cầu sản phẩm cho phép hành khách chọn vị trí dọc tuyến có thể dừng hợp lệ; không mặc nhiên coi mọi tọa độ trên polyline là nơi dừng hợp lệ. Thiết kế kỹ thuật ghép chuyến, giữ ghế và chia chi phí dọc tuyến chưa hoàn tất; hiện code vẫn ghép theo các trip_stops.
-- Hệ thống tính giờ đến dự kiến từng điểm dừng. Tài xế chọn giờ rời điểm dừng, không nhập số phút dừng; giờ rời không trước giờ đến và không sau giờ đến quá giới hạn system config, mặc định 30 phút mỗi điểm. Giá trị 30 phút này không phải buffer chống trùng lịch.
-- Đã duyệt thiết kế đợt A: tối đa 5 điểm nghỉ; maxStopWaitMinutes là số nguyên 1..1440, mặc định 30. Giữ giờ rời đã chọn khi còn hợp lệ; nếu tuyến/ETA thay đổi làm giờ rời sai thì chặn đăng và yêu cầu chọn lại, không tự đổi giờ hẹn. Admin đổi giới hạn không tự sửa chuyến đã đăng. Đợt B matching/booking dọc tuyến cần thiết kế kỹ thuật riêng; đợt A đã triển khai trên nhánh feat/trip-waypoints-schedule, chưa merge; đợt B chưa triển khai.
-- Làm rõ đã thống nhất: hệ thống kiểm tra sự phù hợp tuyến/chiều đi và tính thời gian, ghế, giá; không tự xác nhận tính hợp pháp của nơi dừng. Tài xế chịu trách nhiệm xác nhận nơi đón/trả an toàn, hợp lệ và trao đổi vị trí thay thế khi cần. Giới hạn giờ rời áp dụng mốc dừng tài xế lên lịch, không tự áp dụng mọi lần đón/trả khách. trip_route_legs lưu metadata di chuyển để tính tuyến/lịch; không thay booking_segments hoặc trạng thái giữ ghế.
-
-
-## Minh bạch lịch nghỉ cho hành khách — đã xác nhận 12/10/2026
-- Trước khi xác nhận đặt chỗ và khi xem booking, hành khách phải thấy tất cả điểm nghỉ tài xế đã lên lịch trong chặng mình đi, theo thứ tự, gồm vị trí/tên, giờ đến, giờ rời và thời gian nghỉ dự kiến. Không chỉ hiển thị điểm đón/trả.
-- Giờ đến điểm trả khách phải tính đủ thời gian di chuyển và các khoảng nghỉ ảnh hưởng trước điểm trả; chỉ các khoảng nghỉ từ lúc đón đến lúc trả mới tính vào thời lượng hành khách ngồi trên chuyến. Khoảng nghỉ trước điểm đón ảnh hưởng giờ đón; khoảng nghỉ sau điểm trả không ảnh hưởng giờ đến của khách.
-- FE dùng lịch đã lưu do BE trả về; không bỏ thời gian nghỉ hoặc cộng hai lần. Ví dụ A 08:00, đi A–B 30 phút, nghỉ B 15 phút, đi B–C 45 phút: đến B 08:30, rời B 08:45, đến C 09:30.
-- ETA là thời gian dự kiến có tính nghỉ, không cam kết thời gian đến thực tế tuyệt đối. Chưa có thiết kế cập nhật ETA thời gian thực hoặc sửa lịch sau booking trong phạm vi này.
-- Trạng thái triển khai: đợt A có engine tính lịch và lưu giờ đến/rời; luồng booking và hiển thị lịch nghỉ theo chặng hành khách chưa triển khai, phải kiểm thử các trường hợp trên trước khi tuyên bố hoàn tất.
+- Driver rests do not restrict all passenger pickup/dropoff locations. Product intent permits safely stoppable locations along the route, without assuming every polyline coordinate is legal. Along-route matching, reservation, and cost-allocation design is unfinished; current matching still uses trip_stops.
+- The system calculates arrival at each rest stop; drivers choose departure time, not wait duration. Departure must be no earlier than arrival and no later than arrival plus the configured wait limit, default 30 minutes per stop. This is distinct from the schedule-conflict buffer.
+- Approved phase A: maximum 5 rests; maxStopWaitMinutes is an integer from 1 to 1440, default 30. Preserve selected departures while valid; route/ETA changes that invalidate them block publication and require reselection instead of silently shifting appointments. Admin changes do not rewrite published trips. Phase B along-route matching/booking needs separate design; phase A was implemented on feat/trip-waypoints-schedule and not yet merged at this point; phase B was not implemented.
+- Agreed clarification: the system checks route/direction compatibility and calculates time, seats, and cost; it does not certify stopping legality. Drivers must confirm safe/legal pickup/dropoff and arrange alternatives when necessary. Departure limits apply to scheduled driver rests, not automatically to every pickup/dropoff. trip_route_legs stores travel metadata for routing/scheduling; it does not replace booking_segments or reservation state.
 
 
-## Tiến trình chạy thử — 12/10/2026
-- Người dùng tự chạy FE/BE. Agent phải tắt các server/build watcher do mình khởi động khi không còn dùng hoặc kết thúc kiểm tra; xác minh đúng tiến trình trước khi dừng, không tắt tiến trình người dùng tự chạy.
+## Passenger rest-schedule transparency - confirmed 12/10/2026
+- Before booking confirmation and when viewing a booking, passengers must see every scheduled driver rest within their segment in order, including location/name, arrival, departure, and expected wait; pickup/dropoff alone is insufficient.
+- Dropoff ETA includes all travel and preceding waits that affect arrival. Passenger onboard duration includes only waits between pickup and dropoff. Rests before pickup affect pickup time; rests after dropoff do not affect passenger arrival.
+- FE uses the saved BE schedule without omitting or double-counting rests. Example: A 08:00, A-B travel 30 minutes, B rest 15 minutes, B-C travel 45 minutes: arrive B 08:30, leave B 08:45, arrive C 09:30.
+- ETA is an estimate including rests, not an absolute real-arrival guarantee. Real-time ETA updates and post-booking schedule edits are outside this scope.
+- Implementation status at this point: phase A has the scheduling engine and saved arrivals/departures; booking and passenger-segment rest display are not yet implemented. Test these scenarios before claiming completion.
 
 
-## Điểm nghỉ gần tuyến — yêu cầu 12/10/2026
-- Tài xế xác nhận tuyến A–B trước khi thêm điểm nghỉ. Admin cấu hình khoảng cách tối đa từ điểm nghỉ tới vị trí gần nhất trên tuyến đã xác nhận; mặc định 1 km. Đây là khoảng cách tới đường tuyến, không phải khoảng cách tới điểm xuất phát/đích hoặc quãng đường xe phải vòng thêm.
-- Map chọn điểm nghỉ phải hiển thị tuyến tham chiếu và phản hồi trực quan ngay về vùng được phép/độ lệch của vị trí đang chọn, tránh chỉ báo lỗi sau khi xác nhận. FE hỗ trợ chọn; BE vẫn kiểm tra ràng buộc khi nhận request.
-- Đã duyệt luồng: tuyến gốc A–B cố định cho mọi điểm nghỉ; tuyến qua điểm nghỉ tính ETA thực tế. Map hiện vùng hợp lệ, khóa xác nhận ngoài vùng; chọn giờ rời rõ ràng sau thêm điểm. Đổi A/B phải xác nhận lại và kiểm tra draft. Thiết kế và kế hoạch đã duyệt; code khắc phục đã chuyển về thư mục FE/BE gốc trên feat/route-bound-waypoints để test/review, chưa commit/push.
+## Test-process ownership - 12/10/2026
+- The user runs FE/BE. Stop servers/build watchers started by the agent when no longer used or after testing; verify process ownership and never stop user-started processes.
 
 
-## Phạm vi và chốt lịch khi đăng chuyến — 12/10/2026
-- Đợt khắc phục điểm nghỉ hiện tại chỉ làm luồng tài xế tạo chuyến; chọn điểm nghỉ làm điểm đón của hành khách để lại luồng booking sau.
-- Mọi bổ sung điểm nghỉ và lựa chọn giờ rời phải hoàn tất trong bản nháp trước khi đăng. Sau khi tạo chuyến thành công, tài xế không được bổ sung điểm nghỉ hoặc nội dung lịch trình mới vào chuyến đã tạo. Không tự diễn giải quy tắc này thành cấm hủy chuyến theo nghiệp vụ hiện có.
+## Route-bound rest stops - requirements 12/10/2026
+- Drivers confirm A-B before adding rests. Admin configures maximum distance from a rest stop to the nearest position on the confirmed route, default 1 km. This is distance to the route, not origin/destination distance or added driving distance.
+- The picker must show the reference route and immediate valid-area/distance feedback to prevent blind picking and late rejection. FE assists selection; BE revalidates requests.
+- Approved flow: a fixed original A-B baseline governs every rest; the actual route through rests determines ETA. Show the allowed area, block out-of-area confirmation, and explicitly select departure after adding a stop. Endpoint changes require reconfirmation and draft validation. Design/plan approved; fixes were transferred to original FE/BE folders on feat/route-bound-waypoints for testing/review, uncommitted/unpushed at this point.
 
 
-## Gợi ý điểm nghỉ — phạm vi 12/10/2026
-- Đã đồng ý để gợi ý địa điểm nghỉ tự động sang đợt sau, không thêm AI hoặc API tìm POI trong đợt khắc phục hiện tại.
-- Đợt này tập trung xác nhận tuyến trước khi thêm điểm nghỉ, map hiển thị tuyến/vùng chọn theo giới hạn admin mặc định 1 km, phản hồi hợp lệ ngay và chọn giờ rời rõ ràng. Tài xế tự tìm địa chỉ hoặc chọn trên map.
+## Scope and publication schedule lock - 12/10/2026
+- This rest-stop phase covers driver trip creation only; passenger pickup at a rest stop is deferred to the booking flow.
+- Add all rests and choose departures in the draft before publication. After successful creation, drivers cannot add rests or new itinerary content. This does not prohibit cancellation under existing rules.
 
 
-## Review trước commit — 12/10/2026
-- Chuẩn bị thay đổi và kiểm tra, cho người dùng review trước; chỉ commit khi người dùng xác nhận rõ cho phép commit. Duyệt ý tưởng, thiết kế hoặc kế hoạch không tự cấp quyền commit, push hoặc merge. Không tự amend, squash hay bỏ commit hiện có.
-- Thiết kế docs/superpowers/specs/2026-10-12-route-bound-waypoints-design.md đã được duyệt. Lập kế hoạch triển khai inline để review; chưa triển khai hoặc commit kế hoạch.
+## Rest suggestions - scope 12/10/2026
+- Automatic rest-location suggestions are deferred; do not add AI or POI-search APIs in this phase.
+- Focus on confirming the route before rests, visualizing the allowed region under admin limits (default 1 km), immediate validity feedback, and explicit departure selection. Drivers search addresses or pick manually.
 
 
-## UI đăng chuyến 5 bước — đã duyệt 12/10/2026
-- Luồng FE: 1 xe/ghế/hành lý; 2 A/B và ngày/giờ; 3 xem và xác nhận tuyến gốc trước khi thêm điểm nghỉ, chọn vị trí và giờ rời; 4 xem tuyến thực qua điểm nghỉ, lịch đầy đủ và nhập đơn giá trong range system config; 5 chế độ duyệt booking, ghi chú, tóm tắt và đăng. Điểm nghỉ tùy chọn, không tự đăng ở bước 4.
-- Thanh tiến độ 5 bước có trên mọi bước. A xanh/B đỏ thống nhất ô địa chỉ và map; điều khiển map bằng icon sát phía trên dưới header. Mỗi bước một CTA chính, quay lại bằng mũi tên. Picker phải thấy thông tin, tọa độ ghim nhỏ mờ cập nhật và xác nhận; ngoài vùng báo rõ, chặn xác nhận.
-- Chỉ commit/push sau người dùng review và yêu cầu rõ ràng.
+## Review before commit - 12/10/2026
+- Prepare and verify changes for user review; commit only after explicit authorization. Idea/design/plan approval does not authorize commit, push, or merge. Do not automatically amend, squash, or discard existing commits.
+- Design docs/superpowers/specs/2026-10-12-route-bound-waypoints-design.md was approved. Prepare an inline implementation plan for review; implementation and plan commit had not yet occurred at this point.
+
+
+## Five-step publishing UI - approved 12/10/2026
+- FE flow: 1 vehicle/seats/luggage; 2 A/B and departure date/time; 3 preview/confirm the original route, then optionally add rests with locations/departures; 4 review the actual route through rests, full schedule, and enter pricing within configured bounds; 5 booking-approval mode, notes, summary, and publication. Step 4 does not publish.
+- Show five-step progress on every step. Use consistent green A/red B in fields/maps, icon controls near the map top below the header, one primary CTA per step, and a back arrow. Picker information, muted live pin coordinates, and confirmation must be visible; explain out-of-area rejection and block confirmation.
+- Commit/push only after user review and explicit authorization.
 
 ## Agent instruction maintenance
-- Keep AGENTS.md files in English and concise. Preserve durable security, architecture, workflow, and business constraints; keep detailed feature flows, examples, and implementation history in the master context or existing design documents.
+- Keep AGENTS.md and ROUTESHARE_MASTER_CONTEXT.md prose in English; keep agent instructions concise. Preserve exact Vietnamese UI strings and user-facing messages as quoted examples. Preserve durable security, architecture, workflow, and business constraints; keep detailed feature flows, examples, and implementation history in the master context or existing design documents.
