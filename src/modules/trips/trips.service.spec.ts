@@ -10,7 +10,10 @@ import { Test, TestingModule } from '@nestjs/testing';
 import { BadRequestException, ForbiddenException } from '@nestjs/common';
 import { DataSource } from 'typeorm';
 import { TripsService } from './trips.service';
-import { RoutingService } from '../maps/routing.service';
+import { TripRoutingService as RoutingService } from '../maps/trip-routing.service';
+import { SettingsService } from '../settings/settings.service';
+import { resolveSettings } from '../settings/settings.registry';
+import { TripStop } from './entities/trip-stop.entity';
 import { VehiclesService } from '../vehicles/vehicles.service';
 import { VerificationStatus } from '../../common/enums/verification-status.enum';
 import { TripStatus } from './enums/trip-status.enum';
@@ -30,6 +33,7 @@ describe('TripsService', () => {
 
   const mockVehicle: any = {
     id: 'vehicle-123',
+    driverProfileId: 'profile-123',
     driverProfile: {
       userId: 'driver-123',
     },
@@ -60,7 +64,26 @@ describe('TripsService', () => {
         {
           provide: RoutingService,
           useValue: {
-            computeRoute: jest.fn().mockResolvedValue(mockRouteResult),
+            computeTripRoute: jest.fn(async (origin, destination, waypoints = []) => {
+              const points = [origin, ...waypoints, destination];
+              return {
+                ...mockRouteResult,
+                points,
+                legs: points.slice(1).map((point, index) => ({
+                  sequenceOrder: index,
+                  distanceMeters: 20000 / (points.length - 1),
+                  durationSeconds: 1800 / (points.length - 1),
+                  polyline: 'mock',
+                  points: [points[index], point],
+                })),
+              };
+            }),
+          },
+        },
+        {
+          provide: SettingsService,
+          useValue: {
+            getAppSettings: jest.fn().mockResolvedValue(resolveSettings([])),
           },
         },
         {
@@ -81,13 +104,28 @@ describe('TripsService', () => {
             return {
               transaction: jest.fn(async (cb) => {
                 const mockEntityManager = {
+                  findOne: jest.fn(async (entity) =>
+                    entity.name === 'DriverProfile'
+                      ? {
+                          id: 'profile-123',
+                          userId: 'driver-123',
+                          verificationStatus: VerificationStatus.APPROVED,
+                        }
+                      : mockVehicle,
+                  ),
+                  getRepository: jest.fn(() => ({
+                    createQueryBuilder: () => queryBuilder,
+                  })),
                   create: jest.fn((entityClass, data) => ({ ...data })),
                   save: jest.fn((entityClassOrData, maybeData) => {
                     const data = maybeData ?? entityClassOrData;
                     if (Array.isArray(data)) {
-                      savedStopsRecord = data;
+                      if (entityClassOrData === TripStop) savedStopsRecord = data;
                       return Promise.resolve(
-                        data.map((item, idx) => ({ id: `stop-${idx}`, ...item })),
+                        data.map((item, idx) => ({
+                          id: `stop-${idx}`,
+                          ...item,
+                        })),
                       );
                     }
                     return Promise.resolve({ id: 'trip-123', ...data });
@@ -118,7 +156,10 @@ describe('TripsService', () => {
     [VehicleType.MOTORBIKE, LuggageCapacity.SMALL],
     [VehicleType.CAR_4_SEATS, LuggageCapacity.MEDIUM],
   ])('uses vehicle-specific default through GraphQL for %s', async (vehicleType, expected) => {
-    jest.spyOn(vehiclesService, 'findVehicleById').mockResolvedValueOnce({ ...mockVehicle, vehicleType });
+    mockVehicle.vehicleType = vehicleType;
+    jest
+      .spyOn(vehiclesService, 'findVehicleById')
+      .mockResolvedValueOnce({ ...mockVehicle, vehicleType });
     const schema = buildSchema(readFileSync(join(process.cwd(), 'src/schema.gql'), 'utf8'));
     let created: any;
     const result = await graphql({
@@ -183,11 +224,18 @@ describe('TripsService', () => {
       departureTime: new Date(Date.now() + 3600000),
       totalSeatsOffered: 3,
       origin: { stopName: 'A', stopAddress: 'A', latitude: 10, longitude: 106 },
-      destination: { stopName: 'B', stopAddress: 'B', latitude: 10.1, longitude: 106.1 },
+      destination: {
+        stopName: 'B',
+        stopAddress: 'B',
+        latitude: 10.1,
+        longitude: 106.1,
+      },
       costPerKm: 1200,
     };
 
-    await expect(service.createTrip('driver-123', input as any)).rejects.toThrow(ForbiddenException);
+    await expect(service.createTrip('driver-123', input as any)).rejects.toThrow(
+      ForbiddenException,
+    );
   });
 
   it('should reject trip creation if vehicle is inactive', async () => {
@@ -201,11 +249,18 @@ describe('TripsService', () => {
       departureTime: new Date(Date.now() + 3600000),
       totalSeatsOffered: 3,
       origin: { stopName: 'A', stopAddress: 'A', latitude: 10, longitude: 106 },
-      destination: { stopName: 'B', stopAddress: 'B', latitude: 10.1, longitude: 106.1 },
+      destination: {
+        stopName: 'B',
+        stopAddress: 'B',
+        latitude: 10.1,
+        longitude: 106.1,
+      },
       costPerKm: 1200,
     };
 
-    await expect(service.createTrip('driver-123', input as any)).rejects.toThrow(ForbiddenException);
+    await expect(service.createTrip('driver-123', input as any)).rejects.toThrow(
+      ForbiddenException,
+    );
   });
 
   it('should reject trip creation if seats offered exceeds vehicle seat capacity minus 1', async () => {
@@ -214,11 +269,18 @@ describe('TripsService', () => {
       departureTime: new Date(Date.now() + 3600000),
       totalSeatsOffered: 5,
       origin: { stopName: 'A', stopAddress: 'A', latitude: 10, longitude: 106 },
-      destination: { stopName: 'B', stopAddress: 'B', latitude: 10.1, longitude: 106.1 },
+      destination: {
+        stopName: 'B',
+        stopAddress: 'B',
+        latitude: 10.1,
+        longitude: 106.1,
+      },
       costPerKm: 1200,
     };
 
-    await expect(service.createTrip('driver-123', input as any)).rejects.toThrow(BadRequestException);
+    await expect(service.createTrip('driver-123', input as any)).rejects.toThrow(
+      BadRequestException,
+    );
   });
 
   it('should reject trip creation if departure time is in the past', async () => {
@@ -227,11 +289,18 @@ describe('TripsService', () => {
       departureTime: new Date(Date.now() - 3600000),
       totalSeatsOffered: 3,
       origin: { stopName: 'A', stopAddress: 'A', latitude: 10, longitude: 106 },
-      destination: { stopName: 'B', stopAddress: 'B', latitude: 10.1, longitude: 106.1 },
+      destination: {
+        stopName: 'B',
+        stopAddress: 'B',
+        latitude: 10.1,
+        longitude: 106.1,
+      },
       costPerKm: 1200,
     };
 
-    await expect(service.createTrip('driver-123', input as any)).rejects.toThrow(BadRequestException);
+    await expect(service.createTrip('driver-123', input as any)).rejects.toThrow(
+      BadRequestException,
+    );
   });
 
   it('should reject trip creation if driver or vehicle has a conflicting trip within 30-min buffer', async () => {
@@ -246,11 +315,18 @@ describe('TripsService', () => {
       departureTime,
       totalSeatsOffered: 3,
       origin: { stopName: 'A', stopAddress: 'A', latitude: 10, longitude: 106 },
-      destination: { stopName: 'B', stopAddress: 'B', latitude: 10.1, longitude: 106.1 },
+      destination: {
+        stopName: 'B',
+        stopAddress: 'B',
+        latitude: 10.1,
+        longitude: 106.1,
+      },
       costPerKm: 1200,
     };
 
-    await expect(service.createTrip('driver-123', input as any)).rejects.toThrow(BadRequestException);
+    await expect(service.createTrip('driver-123', input as any)).rejects.toThrow(
+      BadRequestException,
+    );
   });
 
   it('should successfully compute route and create trip with stops and pricing', async () => {
@@ -259,8 +335,18 @@ describe('TripsService', () => {
       vehicleId: 'vehicle-123',
       departureTime,
       totalSeatsOffered: 3,
-      origin: { stopName: 'Điểm đón', stopAddress: 'Địa chỉ đón', latitude: 10, longitude: 106 },
-      destination: { stopName: 'Điểm trả', stopAddress: 'Địa chỉ trả', latitude: 10.1, longitude: 106.1 },
+      origin: {
+        stopName: 'Điểm đón',
+        stopAddress: 'Địa chỉ đón',
+        latitude: 10,
+        longitude: 106,
+      },
+      destination: {
+        stopName: 'Điểm trả',
+        stopAddress: 'Địa chỉ trả',
+        latitude: 10.1,
+        longitude: 106.1,
+      },
       costPerKm: 1200,
     };
 
@@ -279,11 +365,31 @@ describe('TripsService', () => {
       vehicleId: 'vehicle-123',
       departureTime,
       totalSeatsOffered: 3,
-      origin: { stopName: 'Hà Nội', stopAddress: 'Hà Nội', latitude: 21.0, longitude: 105.8 },
-      destination: { stopName: 'Hải Phòng', stopAddress: 'Hải Phòng', latitude: 20.8, longitude: 106.6 },
+      origin: {
+        stopName: 'Hà Nội',
+        stopAddress: 'Hà Nội',
+        latitude: 21.0,
+        longitude: 105.8,
+      },
+      destination: {
+        stopName: 'Hải Phòng',
+        stopAddress: 'Hải Phòng',
+        latitude: 20.8,
+        longitude: 106.6,
+      },
       waypoints: [
-        { stopName: 'Hưng Yên', stopAddress: 'Hưng Yên', latitude: 20.9, longitude: 106.0 },
-        { stopName: 'Hải Dương', stopAddress: 'Hải Dương', latitude: 20.94, longitude: 106.3 },
+        {
+          stopName: 'Hưng Yên',
+          stopAddress: 'Hưng Yên',
+          latitude: 20.9,
+          longitude: 106.0,
+        },
+        {
+          stopName: 'Hải Dương',
+          stopAddress: 'Hải Dương',
+          latitude: 20.94,
+          longitude: 106.3,
+        },
       ],
       costPerKm: 1200,
     };
@@ -319,7 +425,12 @@ describe('TripsService', () => {
       departureTime,
       totalDistanceKm: 25,
       driver: { id: 'd1', fullName: 'Driver A' },
-      vehicle: { id: 'v1', make: 'Toyota', model: 'Vios', plateNumber: '51A-12345' },
+      vehicle: {
+        id: 'v1',
+        make: 'Toyota',
+        model: 'Vios',
+        plateNumber: '51A-12345',
+      },
       stops: [
         {
           sequenceOrder: 0,
@@ -484,18 +595,35 @@ describe('TripsService', () => {
   });
 });
 
-
 describe('lifecycle scheduling with BullMQ option validation', () => {
   it('enqueues both jobs using IDs accepted by the installed BullMQ', async () => {
     const { Job } = jest.requireActual('bullmq');
-    const queue = { add: jest.fn(async (name, data, opts) => {
-      const job = new Job({ qualifiedName: 'bull:test', toKey: (key: string) => key, opts: {}, createBackend: () => ({}) }, name, data, opts);
-      job.validateOptions({ data: JSON.stringify(data) });
-      return job;
-    }) };
-    const service = new TripsService({} as any, {} as any, {} as any, queue as any);
-    await (service as any).scheduleTripLifecycleJobs({ id: 'trip-123', departureTime: new Date(Date.now() + 3600000) }, 'driver');
+    const queue = {
+      add: jest.fn(async (name, data, opts) => {
+        const job = new Job(
+          {
+            qualifiedName: 'bull:test',
+            toKey: (key: string) => key,
+            opts: {},
+            createBackend: () => ({}),
+          },
+          name,
+          data,
+          opts,
+        );
+        job.validateOptions({ data: JSON.stringify(data) });
+        return job;
+      }),
+    };
+    const service = new TripsService({} as any, {} as any, {} as any, {} as any, queue as any);
+    await (service as any).scheduleTripLifecycleJobs(
+      { id: 'trip-123', departureTime: new Date(Date.now() + 3600000) },
+      'driver',
+    );
     expect(queue.add).toHaveBeenCalledTimes(2);
-    expect(queue.add.mock.calls.map(call => call[2].jobId)).toEqual(['reminder-trip-123', 'no-show-trip-123']);
+    expect(queue.add.mock.calls.map((call) => call[2].jobId)).toEqual([
+      'reminder-trip-123',
+      'no-show-trip-123',
+    ]);
   });
 });

@@ -1,3 +1,4 @@
+import { TripWaypointInput } from './trip-waypoint.input';
 import { InputType, Field, ID, Int, Float } from '@nestjs/graphql';
 import {
   IsNotEmpty,
@@ -12,6 +13,9 @@ import {
   IsBoolean,
   IsEnum,
   ValidateNested,
+  IsArray,
+  ArrayMaxSize,
+  ValidateIf,
 } from 'class-validator';
 import { Type } from 'class-transformer';
 import { LuggageCapacity } from '../enums/luggage-capacity.enum';
@@ -59,20 +63,18 @@ export class CreateTripInput {
   @Type(() => TripStopInput)
   destination: TripStopInput;
 
-  @Field(() => [TripStopInput], {
+  @Field(() => [TripWaypointInput], {
     nullable: true,
     description: 'Danh sách các trạm dừng trung gian dọc lộ trình (tùy chọn)',
   })
-  @IsOptional()
+  @ValidateIf((_, v) => v !== undefined)
+  @IsArray({ message: 'Danh sách điểm dừng không hợp lệ.' })
+  @ArrayMaxSize(5, { message: 'Tối đa 5 điểm dừng nghỉ.' })
   @ValidateNested({ each: true })
-  @Type(() => TripStopInput)
-  waypoints?: TripStopInput[];
+  @Type(() => TripWaypointInput)
+  waypoints?: TripWaypointInput[];
 
   @Field(() => Float)
   @IsNumber({}, { message: 'Đơn giá chia sẻ chi phí không hợp lệ' })
-  @Min(500, { message: 'Đơn giá tối thiểu là 500 VNĐ / km' })
-  @Max(3000, {
-    message: 'Đơn giá vượt quá trần quy định cho phép chia sẻ phi thương mại',
-  })
   costPerKm: number;
 }

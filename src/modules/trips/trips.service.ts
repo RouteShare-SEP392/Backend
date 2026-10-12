@@ -5,10 +5,12 @@ import {
   NotFoundException,
   Logger,
   Optional,
+  HttpException,
+  ServiceUnavailableException,
 } from '@nestjs/common';
 import { InjectQueue } from '@nestjs/bullmq';
 import { Queue } from 'bullmq';
-import { DataSource } from 'typeorm';
+import { DataSource, EntityManager } from 'typeorm';
 import { CreateTripInput } from './dto/create-trip.input';
 import { SearchTripsInput } from './dto/search-trips.input';
 import { TripSearchMatch } from './dto/trip-search-match.dto';
@@ -20,7 +22,12 @@ import { TripStatus } from './enums/trip-status.enum';
 import { LuggageCapacity } from './enums/luggage-capacity.enum';
 import { VehicleType } from '../vehicles/enums/vehicle-type.enum';
 import { VehiclesService } from '../vehicles/vehicles.service';
-import { RoutingService } from '../maps/routing.service';
+import { TripRoutingService } from '../maps/trip-routing.service';
+import { SettingsService } from '../settings/settings.service';
+import { buildTripSchedule } from './engines/trip-schedule.engine';
+import { TripRouteLeg } from './entities/trip-route-leg.entity';
+import { DriverProfile } from '../drivers/entities/driver-profile.entity';
+import { Vehicle } from '../vehicles/entities/vehicle.entity';
 import { VerificationStatus } from '../../common/enums/verification-status.enum';
 import { haversineKm } from './utils/geo-distance';
 import {
@@ -46,7 +53,8 @@ export class TripsService {
   constructor(
     private readonly dataSource: DataSource,
     private readonly vehiclesService: VehiclesService,
-    private readonly routingService: RoutingService,
+    private readonly routingService: TripRoutingService,
+    private readonly settingsService: SettingsService,
     @Optional()
     @InjectQueue(TRIP_LIFECYCLE_QUEUE)
     private readonly tripLifecycleQueue?: Queue,
@@ -59,7 +67,7 @@ export class TripsService {
       throw new NotFoundException('Không tìm thấy thông tin phương tiện');
     }
 
-    if (vehicle.driverProfile?.userId && vehicle.driverProfile.userId !== driverId) {
+    if (vehicle.driverProfile?.userId !== driverId) {
       throw new ForbiddenException('Bạn không sở hữu phương tiện này');
     }
 
@@ -89,151 +97,219 @@ export class TripsService {
       throw new BadRequestException('Phương tiện xe máy chỉ cho phép mang theo tối đa balo nhỏ.');
     }
 
-    // 3. Kiểm tra thời gian xuất phát
-    const now = new Date();
-    const minDepartureTime = new Date(now.getTime() + 15 * 60000); // Tối thiểu 15 phút tới
-    if (new Date(input.departureTime) < minDepartureTime) {
-      throw new BadRequestException('Thời gian khởi hành phải sau thời điểm hiện tại ít nhất 15 phút');
-    }
-
-    // 4. Tính toán lộ trình qua Goong Routing
-    const route = await this.routingService.computeRoute(
-      { latitude: input.origin.latitude, longitude: input.origin.longitude },
-      { latitude: input.destination.latitude, longitude: input.destination.longitude },
-    );
-
+    // Một snapshot chính sách cho toàn request: kiểm tra giá/giờ và lịch nghỉ
+    // dùng cùng giá trị, kể cả khi admin cập nhật lúc đang gọi Directions.
+    // Giới hạn được lưu trên chuyến; thay đổi admin không sửa lịch đã đăng.
+    const settings = await this.settingsService.getAppSettings();
     const departureDate = new Date(input.departureTime);
-    const arrivalDate = new Date(departureDate.getTime() + route.durationSeconds * 1000);
-
-    // 5. Kiểm tra chống tạo chuyến trùng lịch (Schedule Conflict Guard)
-    await this.validateNoScheduleConflict(driverId, input.vehicleId, departureDate, arrivalDate);
+    if (
+      !Number.isFinite(departureDate.getTime()) ||
+      departureDate.getTime() < Date.now() + settings.minDepartureLeadMinutes * 60000
+    )
+      throw new BadRequestException(
+        `Thời gian khởi hành phải sau thời điểm hiện tại ít nhất ${settings.minDepartureLeadMinutes} phút.`,
+      );
+    if (
+      !Number.isFinite(input.costPerKm) ||
+      input.costPerKm < settings.minCostPerKm ||
+      input.costPerKm > settings.maxCostPerKm
+    )
+      throw new BadRequestException(
+        `Đơn giá phải nằm trong khoảng ${settings.minCostPerKm} đến ${settings.maxCostPerKm} đồng/km.`,
+      );
+    // Gọi provider trước khi giữ khóa DB để không chặn tài xế/xe lâu.
+    // Sau khi lấy khóa vẫn phải kiểm tra lại quyền, giờ và xung đột lịch.
+    const route = await this.routingService.computeTripRoute(
+      input.origin,
+      input.destination,
+      input.waypoints ?? [],
+    );
+    const schedule = buildTripSchedule(
+      departureDate,
+      route.legs.map((leg) => leg.durationSeconds),
+      (input.waypoints ?? []).map((w) => w.plannedDepartureTime),
+      settings.maxStopWaitMinutes,
+    );
+    const arrivalDate = schedule.estimatedArrivalTime;
 
     // 6. Tính giá chia sẻ chi phí
     const totalEstimatedFare = Math.round(route.distanceKm * input.costPerKm);
 
     // 7. Lưu vào cơ sở dữ liệu qua Transaction nguyên tử
-    const resultTrip = await this.dataSource.transaction(async (manager) => {
-      const routeCoordinates =
-        route.points && route.points.length > 1
-          ? route.points.map((p) => [Number(p.longitude), Number(p.latitude)])
-          : [
-              [Number(input.origin.longitude), Number(input.origin.latitude)],
-              [Number(input.destination.longitude), Number(input.destination.latitude)],
-            ];
-
-      const trip = manager.create(Trip, {
-        driverId,
-        vehicleId: input.vehicleId,
-        departureTime: departureDate,
-        estimatedArrivalTime: arrivalDate,
-        totalSeatsOffered: input.totalSeatsOffered,
-        availableSeats: input.totalSeatsOffered,
-        luggageAllowed:
-          vehicle.vehicleType === VehicleType.MOTORBIKE
-            ? (input.luggageAllowed === LuggageCapacity.NO_LUGGAGE
-                ? LuggageCapacity.NO_LUGGAGE
-                : LuggageCapacity.SMALL)
-            : (input.luggageAllowed ?? LuggageCapacity.MEDIUM),
-        isInstantBooking: input.isInstantBooking ?? false,
-        driverNotes: input.driverNotes,
-        routePolyline: route.polyline,
-        routeGeometry: {
-          type: 'LineString',
-          coordinates: routeCoordinates,
-        },
-        totalDistanceKm: route.distanceKm,
-        totalDurationMinutes: route.durationMinutes,
-        status: TripStatus.PUBLISHED,
-      });
-
-      const savedTrip = await manager.save(Trip, trip);
-
-      // Xây dựng danh sách trạm dừng: Origin (0) -> Waypoints (1..N) -> Destination (N+1)
-      const stopsToCreate: TripStop[] = [];
-
-      // Điểm đón (Origin)
-      const originStop = manager.create(TripStop, {
-        tripId: savedTrip.id,
-        sequenceOrder: 0,
-        stopName: input.origin.stopName,
-        stopAddress: input.origin.stopAddress,
-        stopType: StopType.ORIGIN,
-        latitude: input.origin.latitude,
-        longitude: input.origin.longitude,
-        location: {
-          type: 'Point',
-          coordinates: [Number(input.origin.longitude), Number(input.origin.latitude)],
-        },
-        plannedArrivalTime: departureDate,
-        plannedDepartureTime: departureDate,
-      });
-      stopsToCreate.push(originStop);
-
-      let currentSequence = 1;
-
-      // Các trạm dừng trung gian (Waypoints) nếu có
-      if (input.waypoints && input.waypoints.length > 0) {
-        const totalWp = input.waypoints.length;
-        for (let i = 0; i < totalWp; i++) {
-          const wp = input.waypoints[i];
-          const ratio = (i + 1) / (totalWp + 1);
-          const wpEstimatedTime = new Date(
-            departureDate.getTime() + route.durationSeconds * 1000 * ratio,
+    let resultTrip: Trip;
+    try {
+      resultTrip = await this.dataSource.transaction(async (manager) => {
+        const profile = await manager.findOne(DriverProfile, {
+          where: { userId: driverId },
+          lock: { mode: 'pessimistic_write' },
+        });
+        if (
+          !profile ||
+          profile.verificationStatus !== VerificationStatus.APPROVED ||
+          (profile.suspendedUntil && profile.suspendedUntil.getTime() > Date.now())
+        )
+          throw new ForbiddenException('Hồ sơ tài xế chưa được phê duyệt.');
+        const lockedVehicle = await manager.findOne(Vehicle, {
+          where: { id: input.vehicleId },
+          lock: { mode: 'pessimistic_write' },
+        });
+        if (
+          !lockedVehicle ||
+          lockedVehicle.driverProfileId !== profile.id ||
+          !lockedVehicle.isActive ||
+          lockedVehicle.verificationStatus !== VerificationStatus.APPROVED
+        )
+          throw new ForbiddenException('Phương tiện không còn đủ điều kiện đăng chuyến.');
+        if (
+          input.totalSeatsOffered > Math.max(1, lockedVehicle.seatCapacity - 1) ||
+          lockedVehicle.vehicleType !== vehicle.vehicleType
+        )
+          throw new BadRequestException(
+            'Thông tin phương tiện đã thay đổi. Vui lòng kiểm tra lại.',
           );
+        if (departureDate.getTime() < Date.now() + settings.minDepartureLeadMinutes * 60000)
+          throw new BadRequestException(
+            `Thời gian khởi hành phải sau thời điểm hiện tại ít nhất ${settings.minDepartureLeadMinutes} phút. Vui lòng chọn lại giờ khởi hành.`,
+          );
+        await this.validateNoScheduleConflict(
+          driverId,
+          input.vehicleId,
+          departureDate,
+          arrivalDate,
+          manager,
+        );
+        const routeCoordinates = route.points.map((p) => [p.longitude, p.latitude]);
 
-          const wpStop = manager.create(TripStop, {
-            tripId: savedTrip.id,
-            sequenceOrder: currentSequence++,
-            stopName: wp.stopName,
-            stopAddress: wp.stopAddress,
-            stopType: StopType.INTERMEDIATE_STOP,
-            latitude: wp.latitude,
-            longitude: wp.longitude,
-            location: {
-              type: 'Point',
-              coordinates: [Number(wp.longitude), Number(wp.latitude)],
-            },
-            plannedArrivalTime: wpEstimatedTime,
-            plannedDepartureTime: wpEstimatedTime,
-          });
-          stopsToCreate.push(wpStop);
+        const trip = manager.create(Trip, {
+          driverId,
+          vehicleId: input.vehicleId,
+          departureTime: departureDate,
+          estimatedArrivalTime: arrivalDate,
+          totalSeatsOffered: input.totalSeatsOffered,
+          availableSeats: input.totalSeatsOffered,
+          luggageAllowed:
+            vehicle.vehicleType === VehicleType.MOTORBIKE
+              ? input.luggageAllowed === LuggageCapacity.NO_LUGGAGE
+                ? LuggageCapacity.NO_LUGGAGE
+                : LuggageCapacity.SMALL
+              : (input.luggageAllowed ?? LuggageCapacity.MEDIUM),
+          isInstantBooking: input.isInstantBooking ?? false,
+          driverNotes: input.driverNotes,
+          routePolyline: route.polyline,
+          routeGeometry: {
+            type: 'LineString',
+            coordinates: routeCoordinates,
+          },
+          totalDistanceKm: route.distanceKm,
+          totalDurationMinutes: schedule.totalDurationMinutes,
+          maxStopWaitMinutesSnapshot: settings.maxStopWaitMinutes,
+          status: TripStatus.PUBLISHED,
+        });
+
+        const savedTrip = await manager.save(Trip, trip);
+
+        // Xây dựng danh sách trạm dừng: Origin (0) -> Waypoints (1..N) -> Destination (N+1)
+        const stopsToCreate: TripStop[] = [];
+
+        // Điểm đón (Origin)
+        const originStop = manager.create(TripStop, {
+          tripId: savedTrip.id,
+          sequenceOrder: 0,
+          stopName: input.origin.stopName,
+          stopAddress: input.origin.stopAddress,
+          stopType: StopType.ORIGIN,
+          latitude: input.origin.latitude,
+          longitude: input.origin.longitude,
+          location: {
+            type: 'Point',
+            coordinates: [Number(input.origin.longitude), Number(input.origin.latitude)],
+          },
+          plannedArrivalTime: departureDate,
+          plannedDepartureTime: departureDate,
+        });
+        stopsToCreate.push(originStop);
+
+        let currentSequence = 1;
+
+        // Các trạm dừng trung gian (Waypoints) nếu có
+        if (input.waypoints && input.waypoints.length > 0) {
+          const totalWp = input.waypoints.length;
+          for (let i = 0; i < totalWp; i++) {
+            const wp = input.waypoints[i];
+            const planned = schedule.stops[i + 1];
+
+            const wpStop = manager.create(TripStop, {
+              tripId: savedTrip.id,
+              sequenceOrder: currentSequence++,
+              stopName: wp.stopName,
+              stopAddress: wp.stopAddress,
+              stopType: StopType.INTERMEDIATE_STOP,
+              latitude: wp.latitude,
+              longitude: wp.longitude,
+              location: {
+                type: 'Point',
+                coordinates: [Number(wp.longitude), Number(wp.latitude)],
+              },
+              plannedArrivalTime: planned.plannedArrivalTime,
+              plannedDepartureTime: planned.plannedDepartureTime,
+            });
+            stopsToCreate.push(wpStop);
+          }
         }
-      }
 
-      // Điểm trả (Destination)
-      const destinationStop = manager.create(TripStop, {
-        tripId: savedTrip.id,
-        sequenceOrder: currentSequence,
-        stopName: input.destination.stopName,
-        stopAddress: input.destination.stopAddress,
-        stopType: StopType.DESTINATION,
-        latitude: input.destination.latitude,
-        longitude: input.destination.longitude,
-        location: {
-          type: 'Point',
-          coordinates: [Number(input.destination.longitude), Number(input.destination.latitude)],
-        },
-        plannedArrivalTime: arrivalDate,
-        plannedDepartureTime: arrivalDate,
+        // Điểm trả (Destination)
+        const destinationStop = manager.create(TripStop, {
+          tripId: savedTrip.id,
+          sequenceOrder: currentSequence,
+          stopName: input.destination.stopName,
+          stopAddress: input.destination.stopAddress,
+          stopType: StopType.DESTINATION,
+          latitude: input.destination.latitude,
+          longitude: input.destination.longitude,
+          location: {
+            type: 'Point',
+            coordinates: [Number(input.destination.longitude), Number(input.destination.latitude)],
+          },
+          plannedArrivalTime: arrivalDate,
+          plannedDepartureTime: arrivalDate,
+        });
+        stopsToCreate.push(destinationStop);
+
+        await manager.save(TripStop, stopsToCreate);
+        await manager.save(
+          TripRouteLeg,
+          route.legs.map((leg) =>
+            manager.create(TripRouteLeg, {
+              tripId: savedTrip.id,
+              sequenceOrder: leg.sequenceOrder,
+              distanceMeters: leg.distanceMeters,
+              durationSeconds: leg.durationSeconds,
+              geometry: {
+                type: 'LineString',
+                coordinates: leg.points.map((p) => [p.longitude, p.latitude]),
+              },
+            }),
+          ),
+        );
+
+        // Bảng giá
+        const pricing = manager.create(TripPricing, {
+          tripId: savedTrip.id,
+          baseCostPerKm: input.costPerKm,
+          totalEstimatedFare,
+        });
+
+        await manager.save(TripPricing, pricing);
+
+        savedTrip.stops = stopsToCreate;
+        savedTrip.pricing = pricing;
+
+        return savedTrip;
       });
-      stopsToCreate.push(destinationStop);
-
-      await manager.save(TripStop, stopsToCreate);
-
-      // Bảng giá
-      const pricing = manager.create(TripPricing, {
-        tripId: savedTrip.id,
-        baseCostPerKm: input.costPerKm,
-        totalEstimatedFare,
-      });
-
-      await manager.save(TripPricing, pricing);
-
-      savedTrip.stops = stopsToCreate;
-      savedTrip.pricing = pricing;
-
-      return savedTrip;
-    });
+    } catch (error) {
+      if (error instanceof HttpException) throw error;
+      throw new ServiceUnavailableException('Không thể lưu chuyến đi. Vui lòng thử lại sau.');
+    }
 
     // 8. Lên lịch BullMQ Delayed Jobs cho vòng đời chuyến đi
     await this.scheduleTripLifecycleJobs(resultTrip, driverId);
@@ -255,13 +331,25 @@ export class TripsService {
       await this.tripLifecycleQueue.add(
         JOB_TRIP_DEPARTURE_REMINDER,
         { tripId: trip.id, driverId },
-        { delay: reminderDelay, jobId: `reminder-${trip.id}`, removeOnComplete: true, attempts: 3, backoff: { type: 'exponential', delay: 1000 } },
+        {
+          delay: reminderDelay,
+          jobId: `reminder-${trip.id}`,
+          removeOnComplete: true,
+          attempts: 3,
+          backoff: { type: 'exponential', delay: 1000 },
+        },
       );
 
       await this.tripLifecycleQueue.add(
         JOB_TRIP_NO_SHOW_CHECK,
         { tripId: trip.id },
-        { delay: noShowDelay, jobId: `no-show-${trip.id}`, removeOnComplete: true, attempts: 3, backoff: { type: 'exponential', delay: 1000 } },
+        {
+          delay: noShowDelay,
+          jobId: `no-show-${trip.id}`,
+          removeOnComplete: true,
+          attempts: 3,
+          backoff: { type: 'exponential', delay: 1000 },
+        },
       );
 
       this.logger.log(
@@ -281,12 +369,13 @@ export class TripsService {
     vehicleId: string,
     departureTime: Date,
     estimatedArrivalTime: Date,
+    manager: EntityManager | DataSource = this.dataSource,
   ): Promise<void> {
     const bufferMs = SCHEDULE_CONFLICT_BUFFER_MINUTES * 60 * 1000;
     const windowStart = new Date(departureTime.getTime() - bufferMs);
     const windowEnd = new Date(estimatedArrivalTime.getTime() + bufferMs);
 
-    const conflictingTrip = await this.dataSource
+    const conflictingTrip = await manager
       .getRepository(Trip)
       .createQueryBuilder('trip')
       .where('(trip.driverId = :driverId OR trip.vehicleId = :vehicleId)', {
@@ -339,13 +428,14 @@ export class TripsService {
    * pickup is within radius, dropoff is within radius, and pickup time is within timeWindow.
    */
   async searchTrips(input: SearchTripsInput): Promise<TripSearchMatch[]> {
+    const settings = await this.settingsService.getAppSettings();
     const timeWindowMinutes = input.timeWindowMinutes ?? 60;
     const maxPickupRadiusKm = Math.min(
-      input.maxPickupRadiusKm ?? DEFAULT_SEARCH_RADIUS_KM,
+      input.maxPickupRadiusKm ?? settings.defaultSearchRadiusMeters / 1000,
       MAX_SEARCH_RADIUS_KM,
     );
     const maxDropoffRadiusKm = Math.min(
-      input.maxDropoffRadiusKm ?? DEFAULT_SEARCH_RADIUS_KM,
+      input.maxDropoffRadiusKm ?? settings.defaultSearchRadiusMeters / 1000,
       MAX_SEARCH_RADIUS_KM,
     );
     const pickupRadiusMeters = maxPickupRadiusKm * 1000;
@@ -366,7 +456,9 @@ export class TripsService {
       .innerJoin('trip.stops', 'pickup_stop')
       .innerJoin('trip.stops', 'dropoff_stop')
       .where('trip.status = :status', { status: TripStatus.PUBLISHED })
-      .andWhere('trip.availableSeats >= :seatsNeeded', { seatsNeeded: input.seatsNeeded })
+      .andWhere('trip.availableSeats >= :seatsNeeded', {
+        seatsNeeded: input.seatsNeeded,
+      })
       .andWhere('pickup_stop.sequenceOrder < dropoff_stop.sequenceOrder')
       .andWhere(
         `ST_DWithin(
@@ -392,12 +484,16 @@ export class TripsService {
           dropoffRadiusMeters,
         },
       )
-      .andWhere('pickup_stop.plannedArrivalTime >= :windowStart', { windowStart })
+      .andWhere('pickup_stop.plannedArrivalTime >= :windowStart', {
+        windowStart,
+      })
       .andWhere('pickup_stop.plannedArrivalTime <= :windowEnd', { windowEnd })
       .orderBy('trip.departureTime', 'ASC');
 
     if (input.vehicleType) {
-      qb.andWhere('vehicle.vehicleType = :vehicleType', { vehicleType: input.vehicleType });
+      qb.andWhere('vehicle.vehicleType = :vehicleType', {
+        vehicleType: input.vehicleType,
+      });
     }
 
     const trips = await qb.getMany();
@@ -438,7 +534,12 @@ export class TripsService {
           if (dDist > maxDropoffRadiusKm) continue;
 
           if (!bestPair || pDist + dDist < bestPair.pickupDist + bestPair.dropoffDist) {
-            bestPair = { pickup: p, dropoff: d, pickupDist: pDist, dropoffDist: dDist };
+            bestPair = {
+              pickup: p,
+              dropoff: d,
+              pickupDist: pDist,
+              dropoffDist: dDist,
+            };
           }
         }
       }
@@ -446,8 +547,7 @@ export class TripsService {
       if (!bestPair) continue;
 
       const isBestMatch =
-        bestPair.pickupDist <= BEST_MATCH_RADIUS_KM &&
-        bestPair.dropoffDist <= BEST_MATCH_RADIUS_KM;
+        bestPair.pickupDist <= BEST_MATCH_RADIUS_KM && bestPair.dropoffDist <= BEST_MATCH_RADIUS_KM;
 
       matches.push({
         trip,

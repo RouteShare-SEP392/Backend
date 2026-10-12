@@ -105,8 +105,20 @@ export class Trip {
   @Column({ name: 'total_duration_minutes', type: 'int' })
   totalDurationMinutes: number;
 
+  @Column({
+    name: 'max_stop_wait_minutes_snapshot',
+    type: 'int',
+    nullable: true,
+  })
+  maxStopWaitMinutesSnapshot?: number;
+
   @Field(() => TripStatus)
-  @Column({ name: 'status', type: 'enum', enum: TripStatus, default: TripStatus.PUBLISHED })
+  @Column({
+    name: 'status',
+    type: 'enum',
+    enum: TripStatus,
+    default: TripStatus.PUBLISHED,
+  })
   @Index()
   status: TripStatus;
 

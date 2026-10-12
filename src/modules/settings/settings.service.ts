@@ -1,0 +1,95 @@
+import {
+  BadRequestException,
+  Injectable,
+  ServiceUnavailableException,
+} from "@nestjs/common";
+import { InjectRepository } from "@nestjs/typeorm";
+import { DataSource, In, Repository } from "typeorm";
+import { SystemSetting } from "./entities/system-setting.entity";
+import {
+  SETTING_FIELDS,
+  SETTINGS_REGISTRY,
+  resolveSettings,
+} from "./settings.registry";
+import { UpdateSystemSettingsInput } from "./dto/update-system-settings.input";
+@Injectable()
+export class SettingsService {
+  constructor(
+    @InjectRepository(SystemSetting)
+    private readonly repository: Repository<SystemSetting>,
+    private readonly dataSource: DataSource,
+  ) {}
+  async getAppSettings() {
+    try {
+      return resolveSettings(
+        await this.repository.find({
+          where: {
+            settingKey: In(SETTING_FIELDS.map((f) => SETTINGS_REGISTRY[f].key)),
+          },
+        }),
+      );
+    } catch {
+      throw new ServiceUnavailableException(
+        "Không thể tải cấu hình hệ thống. Vui lòng thử lại sau.",
+      );
+    }
+  }
+  async updateSettings(adminId: string, input: UpdateSystemSettingsInput) {
+    if (!input || typeof input !== "object" || Array.isArray(input))
+      throw new BadRequestException("Cấu hình cập nhật không hợp lệ.");
+    const fields = SETTING_FIELDS.filter((f) => input[f] !== undefined);
+    if (
+      !fields.length ||
+      Object.keys(input).some((f) => !SETTING_FIELDS.includes(f as never)) ||
+      fields.some(
+        (f) => typeof input[f] !== "number" || !Number.isFinite(input[f]),
+      )
+    )
+      throw new BadRequestException(
+        "Vui lòng cung cấp các giá trị cấu hình hợp lệ.",
+      );
+    try {
+      return await this.dataSource.transaction(async (manager) => {
+        // Khóa chung cho các cập nhật admin trước khi đọc cấu hình hiện tại.
+        // Tránh hai request kiểm tra riêng lẻ rồi ghi cặp giá sàn/trần sai.
+        // Advisory lock tự giải phóng khi transaction commit hoặc rollback.
+        await manager.query(
+          "SELECT pg_advisory_xact_lock($1, $2)",
+          [1791676800, 1],
+        );
+        const repo = manager.getRepository(SystemSetting);
+        const rows = await repo.find({
+          where: {
+            settingKey: In(SETTING_FIELDS.map((f) => SETTINGS_REGISTRY[f].key)),
+          },
+        });
+        const merged = new Map(rows.map((r) => [r.settingKey, r.settingValue]));
+        for (const field of fields)
+          merged.set(SETTINGS_REGISTRY[field].key, String(input[field]));
+        const result = resolveSettings(
+          [...merged].map(([settingKey, settingValue]) => ({
+            settingKey,
+            settingValue,
+          })),
+        );
+        for (const field of fields)
+          await repo.upsert(
+            {
+              settingKey: SETTINGS_REGISTRY[field].key,
+              settingValue: String(input[field]),
+              description: field,
+              updatedById: adminId,
+              updatedAt: new Date(),
+            },
+            ["settingKey"],
+          );
+        return result;
+      });
+    } catch (error) {
+      if (error instanceof BadRequestException) throw error;
+      throw new ServiceUnavailableException(
+        "Không thể cập nhật cấu hình hệ thống. Vui lòng thử lại sau.",
+      );
+    }
+  }
+}

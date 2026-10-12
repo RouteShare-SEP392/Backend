@@ -467,7 +467,8 @@ Table trips {
   is_instant_booking boolean [not null, default: false]
   route_geometry "geometry(LineString, 4326)"
   total_distance_km decimal(6,2) [not null]
-  total_duration_minutes int [not null]
+  total_duration_minutes int [not null] // Bao gồm thời gian nghỉ
+  max_stop_wait_minutes_snapshot int // NULL với chuyến cũ; giới hạn áp dụng lúc đăng
   status trip_status [not null, default: 'PUBLISHED']
   driver_notes text
   created_at timestamp [default: \`now()\`]
@@ -480,6 +481,16 @@ Table trips {
     departure_time
     status
   }
+}
+
+Table trip_route_legs {
+  id uuid [pk]
+  trip_id uuid [not null]
+  sequence_order int [not null]
+  distance_meters int [not null]
+  duration_seconds int [not null]
+  geometry "geometry(LineString, 4326)" [not null]
+  indexes { (trip_id, sequence_order) [unique] }
 }
 
 Table trip_stops {
@@ -830,6 +841,7 @@ Ref: trips.driver_id > users.id
 Ref: trips.vehicle_id > vehicles.id
 Ref: trips.recurring_series_id > recurring_trip_series.id
 Ref: trip_stops.trip_id > trips.id
+Ref: trip_route_legs.trip_id > trips.id
 Ref: trip_legs.trip_id > trips.id
 Ref: trip_legs.from_stop_id > trip_stops.id
 Ref: trip_legs.to_stop_id > trip_stops.id
@@ -1084,3 +1096,29 @@ Ref: system_settings.updated_by > users.id
 - Android Goong picker: use a hardware-accelerated native Modal without competing entry animations; mount the shared bottom sheet at its initial snap point without animation. At 90% expansion hide the floating header and reduce top camera padding to keep the remaining map strip clear. Verify repeated picker opening/cancellation and step 4/back on the emulator.
 ## Feature branch rollout — 11/10/2026
 - Implement planned features on feat/* branches, split commits by verifiable changes, and document dependencies/merge order. Keep unrelated dirty-workspace edits separate; prepare Goong stages for incremental merging into main rather than automatically merging them.
+
+## System config đợt 1 — 11/10/2026
+- BE quản lý 4 tham số: giá sàn/trần, bán kính tìm mặc định và thời gian khởi hành tối thiểu. App/admin dùng field GraphQL cố định; key và mặc định quản lý tập trung tại BE.
+- Thiếu dòng cấu hình dùng mặc định: 800đ, 2.500đ, 5km, 15 phút. Cấu hình không hợp lệ/lỗi database phải báo lỗi, không fallback. Giá sàn không vượt giá trần; trần tìm kiếm cố định 5km.
+- Chính sách mới áp dụng tạo/tìm chuyến mới, không sửa giá/lịch chuyến đã đăng. Bỏ qua radius dùng cấu hình; radius chọn rõ ràng vẫn chịu trần 5km. Admin cập nhật có phân quyền và transaction. Thời gian khởi hành tối thiểu cho phép cấu hình 1–1.440 phút.
+
+## Yêu cầu điểm dừng và lịch trình — 11/10/2026 (đang thiết kế)
+- Đã chốt chế độ duyệt: tài xế bật tự động duyệt thì mọi booking đáp ứng điều kiện tuyến, thời gian, ghế và các điều kiện đặt chỗ được duyệt tự động, kể cả điểm đón/trả khách tự chọn dọc tuyến. Tài xế chịu trách nhiệm khả năng dừng đón/trả; không thêm bước duyệt địa điểm riêng hoặc giới hạn tự động duyệt vào mốc tài xế đã đăng. Chế độ thủ công: tài xế xem trước booking và duyệt/từ chối.
+- Điểm dừng tài xế lên lịch chỉ là nơi ghé/nghỉ tùy chọn; không phải danh sách điểm đón/trả bắt buộc, không quyết định chế độ duyệt booking. Việc dừng vẫn phải được phản ánh trong giờ xe dự kiến đi qua các vị trí phía sau và giờ kết thúc chuyến.
+
+- Điểm dừng tài xế thêm là mốc lịch trình tùy chọn, không giới hạn toàn bộ nơi đón/trả khách. Yêu cầu sản phẩm cho phép hành khách chọn vị trí dọc tuyến có thể dừng hợp lệ; không mặc nhiên coi mọi tọa độ trên polyline là nơi dừng hợp lệ. Thiết kế kỹ thuật ghép chuyến, giữ ghế và chia chi phí dọc tuyến chưa hoàn tất; hiện code vẫn ghép theo các trip_stops.
+- Hệ thống tính giờ đến dự kiến từng điểm dừng. Tài xế chọn giờ rời điểm dừng, không nhập số phút dừng; giờ rời không trước giờ đến và không sau giờ đến quá giới hạn system config, mặc định 30 phút mỗi điểm. Giá trị 30 phút này không phải buffer chống trùng lịch.
+- Đã duyệt thiết kế đợt A: tối đa 5 điểm nghỉ; maxStopWaitMinutes là số nguyên 1..1440, mặc định 30. Giữ giờ rời đã chọn khi còn hợp lệ; nếu tuyến/ETA thay đổi làm giờ rời sai thì chặn đăng và yêu cầu chọn lại, không tự đổi giờ hẹn. Admin đổi giới hạn không tự sửa chuyến đã đăng. Đợt B matching/booking dọc tuyến cần thiết kế kỹ thuật riêng; đợt A đã triển khai trên nhánh feat/trip-waypoints-schedule, chưa merge; đợt B chưa triển khai.
+- Làm rõ đã thống nhất: hệ thống kiểm tra sự phù hợp tuyến/chiều đi và tính thời gian, ghế, giá; không tự xác nhận tính hợp pháp của nơi dừng. Tài xế chịu trách nhiệm xác nhận nơi đón/trả an toàn, hợp lệ và trao đổi vị trí thay thế khi cần. Giới hạn giờ rời áp dụng mốc dừng tài xế lên lịch, không tự áp dụng mọi lần đón/trả khách. trip_route_legs lưu metadata di chuyển để tính tuyến/lịch; không thay booking_segments hoặc trạng thái giữ ghế.
+
+
+## Minh bạch lịch nghỉ cho hành khách — đã xác nhận 12/10/2026
+- Trước khi xác nhận đặt chỗ và khi xem booking, hành khách phải thấy tất cả điểm nghỉ tài xế đã lên lịch trong chặng mình đi, theo thứ tự, gồm vị trí/tên, giờ đến, giờ rời và thời gian nghỉ dự kiến. Không chỉ hiển thị điểm đón/trả.
+- Giờ đến điểm trả khách phải tính đủ thời gian di chuyển và các khoảng nghỉ ảnh hưởng trước điểm trả; chỉ các khoảng nghỉ từ lúc đón đến lúc trả mới tính vào thời lượng hành khách ngồi trên chuyến. Khoảng nghỉ trước điểm đón ảnh hưởng giờ đón; khoảng nghỉ sau điểm trả không ảnh hưởng giờ đến của khách.
+- FE dùng lịch đã lưu do BE trả về; không bỏ thời gian nghỉ hoặc cộng hai lần. Ví dụ A 08:00, đi A–B 30 phút, nghỉ B 15 phút, đi B–C 45 phút: đến B 08:30, rời B 08:45, đến C 09:30.
+- ETA là thời gian dự kiến có tính nghỉ, không cam kết thời gian đến thực tế tuyệt đối. Chưa có thiết kế cập nhật ETA thời gian thực hoặc sửa lịch sau booking trong phạm vi này.
+- Trạng thái triển khai: đợt A có engine tính lịch và lưu giờ đến/rời; luồng booking và hiển thị lịch nghỉ theo chặng hành khách chưa triển khai, phải kiểm thử các trường hợp trên trước khi tuyên bố hoàn tất.
+
+
+## Tiến trình chạy thử — 12/10/2026
+- Người dùng tự chạy FE/BE. Agent phải tắt các server/build watcher do mình khởi động khi không còn dùng hoặc kết thúc kiểm tra; xác minh đúng tiến trình trước khi dừng, không tắt tiến trình người dùng tự chạy.

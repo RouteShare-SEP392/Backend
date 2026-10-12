@@ -62,7 +62,7 @@ input CreateTripInput {
   vehicleId: ID!
 
   """Danh sách các trạm dừng trung gian dọc lộ trình (tùy chọn)"""
-  waypoints: [TripStopInput!]
+  waypoints: [TripWaypointInput!]
 }
 
 input CreateVehicleInput {
@@ -230,6 +230,7 @@ type Mutation {
 
   """Xác thực mã OTP SMS và liên kết số điện thoại chính chủ"""
   verifyPhone(otp: String!, phone: String!): User!
+  updateSystemSettings(input: UpdateSystemSettingsInput!): AppSettings!
 }
 
 type PlaceResult {
@@ -305,6 +306,10 @@ type Query {
 
   """Chi tiết chuyến đi"""
   tripDetail(id: ID!): Trip!
+  appSettings: AppSettings!
+  adminSystemSettings: AppSettings!
+  """Xem tuyến và lịch dự kiến qua các điểm dừng nghỉ"""
+  previewTripRoute(input: PreviewTripRouteInput!): TripRoutePreview!
 }
 
 input RegisterDriverProfileInput {
@@ -334,12 +339,12 @@ input SearchTripsInput {
   """
   Bán kính tối đa (km) từ điểm đến hành khách đến trạm trả (mặc định 5km, tối đa 5km)
   """
-  maxDropoffRadiusKm: Float! = 5
+  maxDropoffRadiusKm: Float
 
   """
   Bán kính tối đa (km) từ điểm đón hành khách đến trạm đón (mặc định 5km, tối đa 5km)
   """
-  maxPickupRadiusKm: Float! = 5
+  maxPickupRadiusKm: Float
 
   """Tọa độ điểm đón hành khách muốn lên xe"""
   origin: LatLngInput!
@@ -584,4 +589,69 @@ type VerifyOtpResponse {
   message: String
   resetToken: String
   success: Boolean!
+}
+type AppSettings {
+  minCostPerKm: Float!
+  maxCostPerKm: Float!
+  defaultSearchRadiusMeters: Int!
+  maxSearchRadiusMeters: Int!
+  minDepartureLeadMinutes: Int!
+  maxStopWaitMinutes: Int!
+}
+
+input UpdateSystemSettingsInput {
+  minCostPerKm: Float
+  maxCostPerKm: Float
+  defaultSearchRadiusMeters: Int
+  minDepartureLeadMinutes: Int
+  maxStopWaitMinutes: Int
+}
+
+type TripRoutePreview {
+  """Tổng quãng đường (mét)"""
+  distanceMeters: Int!
+  """Tổng quãng đường (km)"""
+  distanceKm: Float!
+  """Thời gian dự kiến (giây)"""
+  durationSeconds: Int!
+  """Thời gian dự kiến (phút)"""
+  durationMinutes: Int!
+  """Chuỗi polyline mã hoá tọa độ lộ trình"""
+  polyline: String!
+  points: [RoutePoint!]!
+  legs: [RouteLegData!]!
+  stops: [ScheduledTripStop!]!
+  maxStopWaitMinutes: Int!
+  estimatedArrivalTime: DateTime!
+  totalDurationMinutes: Int!
+}
+
+type ScheduledTripStop {
+  sequenceOrder: Int!
+  plannedArrivalTime: DateTime!
+  plannedDepartureTime: DateTime!
+}
+
+type RouteLegData {
+  sequenceOrder: Int!
+  distanceMeters: Int!
+  durationSeconds: Int!
+  polyline: String!
+  points: [RoutePoint!]!
+}
+
+input PreviewTripRouteInput {
+  origin: LatLngInput!
+  destination: LatLngInput!
+  departureTime: DateTime!
+  waypoints: [LatLngInput!]
+  waypointDepartures: [DateTime]
+}
+
+input TripWaypointInput {
+  stopName: String!
+  stopAddress: String!
+  latitude: Float!
+  longitude: Float!
+  plannedDepartureTime: DateTime
 }

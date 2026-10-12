@@ -1,3 +1,6 @@
+import { TripPreviewService } from './trip-preview.service';
+import { PreviewTripRouteInput } from './dto/preview-trip-route.input';
+import { TripRoutePreview } from './dto/trip-route-preview.dto';
 import { Resolver, Query, Mutation, Args, ID } from '@nestjs/graphql';
 import { UseGuards } from '@nestjs/common';
 import { TripsService } from './trips.service';
@@ -13,9 +16,22 @@ import { CurrentUser } from '../../common/decorators/current-user.decorator';
 
 @Resolver(() => Trip)
 export class TripsResolver {
-  constructor(private readonly tripsService: TripsService) {}
+  constructor(
+    private readonly tripsService: TripsService,
+    private readonly previewService: TripPreviewService,
+  ) {}
 
-  @Mutation(() => Trip, { description: 'Tạo và đăng chuyến đi mới (Yêu cầu tài xế đã duyệt KYC)' })
+  @Query(() => TripRoutePreview, {
+    description: 'Xem tuyến và lịch dự kiến qua các điểm dừng nghỉ',
+  })
+  @UseGuards(GqlJwtGuard)
+  previewTripRoute(@Args('input') input: PreviewTripRouteInput) {
+    return this.previewService.preview(input);
+  }
+
+  @Mutation(() => Trip, {
+    description: 'Tạo và đăng chuyến đi mới (Yêu cầu tài xế đã duyệt KYC)',
+  })
   @UseGuards(GqlJwtGuard, RequireApprovedDriverGuard)
   async createTrip(
     @CurrentUser('id') driverId: string,
@@ -24,11 +40,14 @@ export class TripsResolver {
     return this.tripsService.createTrip(driverId, input);
   }
 
-  @Query(() => [Trip], { description: 'Danh sách chuyến đi của tài xế hiện tại' })
+  @Query(() => [Trip], {
+    description: 'Danh sách chuyến đi của tài xế hiện tại',
+  })
   @UseGuards(GqlJwtGuard)
   async myPublishedTrips(
     @CurrentUser('id') driverId: string,
-    @Args('status', { type: () => TripStatus, nullable: true }) status?: TripStatus,
+    @Args('status', { type: () => TripStatus, nullable: true })
+    status?: TripStatus,
   ): Promise<Trip[]> {
     return this.tripsService.findMyTrips(driverId, status);
   }
