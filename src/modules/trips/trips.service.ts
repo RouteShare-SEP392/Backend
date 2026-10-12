@@ -97,6 +97,9 @@ export class TripsService {
       throw new BadRequestException('Phương tiện xe máy chỉ cho phép mang theo tối đa balo nhỏ.');
     }
 
+    // Một snapshot chính sách cho toàn request: kiểm tra giá/giờ và lịch nghỉ
+    // dùng cùng giá trị, kể cả khi admin cập nhật lúc đang gọi Directions.
+    // Giới hạn được lưu trên chuyến; thay đổi admin không sửa lịch đã đăng.
     const settings = await this.settingsService.getAppSettings();
     const departureDate = new Date(input.departureTime);
     if (
@@ -114,6 +117,8 @@ export class TripsService {
       throw new BadRequestException(
         `Đơn giá phải nằm trong khoảng ${settings.minCostPerKm} đến ${settings.maxCostPerKm} đồng/km.`,
       );
+    // Gọi provider trước khi giữ khóa DB để không chặn tài xế/xe lâu.
+    // Sau khi lấy khóa vẫn phải kiểm tra lại quyền, giờ và xung đột lịch.
     const route = await this.routingService.computeTripRoute(
       input.origin,
       input.destination,

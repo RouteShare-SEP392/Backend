@@ -50,6 +50,9 @@ export class SettingsService {
       );
     try {
       return await this.dataSource.transaction(async (manager) => {
+        // Khóa chung cho các cập nhật admin trước khi đọc cấu hình hiện tại.
+        // Tránh hai request kiểm tra riêng lẻ rồi ghi cặp giá sàn/trần sai.
+        // Advisory lock tự giải phóng khi transaction commit hoặc rollback.
         await manager.query(
           "SELECT pg_advisory_xact_lock($1, $2)",
           [1791676800, 1],

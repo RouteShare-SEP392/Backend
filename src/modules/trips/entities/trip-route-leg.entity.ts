@@ -7,6 +7,11 @@ import {
   PrimaryGeneratedColumn,
 } from "typeorm";
 import { Trip } from "./trip.entity";
+/**
+ * Metadata di chuyển giữa hai mốc liên tiếp để tái sử dụng geometry và ETA.
+ * durationSeconds chỉ gồm di chuyển; giờ nghỉ nằm trong trip_stops.
+ * Không thay thế trip_legs/booking_segments của nghiệp vụ giá và giữ ghế.
+ */
 @Entity("trip_route_legs")
 @Index(["tripId", "sequenceOrder"], { unique: true })
 export class TripRouteLeg {

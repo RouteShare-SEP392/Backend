@@ -150,3 +150,15 @@ If there is no `.codegraph/` directory, skip CodeGraph entirely — indexing is 
 - Hệ thống tính giờ đến dự kiến từng điểm dừng. Tài xế chọn giờ rời điểm dừng, không nhập số phút dừng; giờ rời không trước giờ đến và không sau giờ đến quá giới hạn system config, mặc định 30 phút mỗi điểm. Giá trị 30 phút này không phải buffer chống trùng lịch.
 - Đã duyệt thiết kế đợt A: tối đa 5 điểm nghỉ; maxStopWaitMinutes là số nguyên 1..1440, mặc định 30. Giữ giờ rời đã chọn khi còn hợp lệ; nếu tuyến/ETA thay đổi làm giờ rời sai thì chặn đăng và yêu cầu chọn lại, không tự đổi giờ hẹn. Admin đổi giới hạn không tự sửa chuyến đã đăng. Đợt B matching/booking dọc tuyến cần thiết kế kỹ thuật riêng; đợt A đã triển khai trên nhánh feat/trip-waypoints-schedule, chưa merge; đợt B chưa triển khai.
 - Làm rõ đã thống nhất: hệ thống kiểm tra sự phù hợp tuyến/chiều đi và tính thời gian, ghế, giá; không tự xác nhận tính hợp pháp của nơi dừng. Tài xế chịu trách nhiệm xác nhận nơi đón/trả an toàn, hợp lệ và trao đổi vị trí thay thế khi cần. Giới hạn giờ rời áp dụng mốc dừng tài xế lên lịch, không tự áp dụng mọi lần đón/trả khách.
+
+
+## Minh bạch lịch nghỉ cho hành khách — đã xác nhận 12/10/2026
+- Trước khi xác nhận đặt chỗ và khi xem booking, hành khách phải thấy tất cả điểm nghỉ tài xế đã lên lịch trong chặng mình đi, theo thứ tự, gồm vị trí/tên, giờ đến, giờ rời và thời gian nghỉ dự kiến. Không chỉ hiển thị điểm đón/trả.
+- Giờ đến điểm trả khách phải tính đủ thời gian di chuyển và các khoảng nghỉ ảnh hưởng trước điểm trả; chỉ các khoảng nghỉ từ lúc đón đến lúc trả mới tính vào thời lượng hành khách ngồi trên chuyến. Khoảng nghỉ trước điểm đón ảnh hưởng giờ đón; khoảng nghỉ sau điểm trả không ảnh hưởng giờ đến của khách.
+- FE dùng lịch đã lưu do BE trả về; không bỏ thời gian nghỉ hoặc cộng hai lần. Ví dụ A 08:00, đi A–B 30 phút, nghỉ B 15 phút, đi B–C 45 phút: đến B 08:30, rời B 08:45, đến C 09:30.
+- ETA là thời gian dự kiến có tính nghỉ, không cam kết thời gian đến thực tế tuyệt đối. Chưa có thiết kế cập nhật ETA thời gian thực hoặc sửa lịch sau booking trong phạm vi này.
+- Trạng thái triển khai: đợt A có engine tính lịch và lưu giờ đến/rời; luồng booking và hiển thị lịch nghỉ theo chặng hành khách chưa triển khai, phải kiểm thử các trường hợp trên trước khi tuyên bố hoàn tất.
+
+
+## Tiến trình chạy thử — 12/10/2026
+- Người dùng tự chạy FE/BE. Agent phải tắt các server/build watcher do mình khởi động khi không còn dùng hoặc kết thúc kiểm tra; xác minh đúng tiến trình trước khi dừng, không tắt tiến trình người dùng tự chạy.
