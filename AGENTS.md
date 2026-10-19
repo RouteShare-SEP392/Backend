@@ -42,6 +42,7 @@
 
 ## Configuration and itinerary contracts
 
+- Publishing/search allow today plus the next seven Vietnam calendar days (through today + 7); future recurring generation covers tomorrow through today + 7 on selected weekdays. See the master context.
 - BE owns typed GraphQL configuration fields, internal setting keys, defaults, and validation. Missing rows use defaults; invalid values/database errors fail visibly. Admin writes require authorization and a transaction; new policy never rewrites posted prices/schedules.
 - Rest stops are optional itinerary milestones, not an exclusive pickup/dropoff list. Automatic approval applies to every otherwise-eligible booking; manual approval lets the driver preview and decide. Drivers remain responsible for safe/legal stopping.
 - Validate all rest stops against the fixed, owner-bound A-B baseline and server policy. Use the actual route through stops for ETA; preserve selected departures and reject invalid schedules instead of silently shifting times. Do not add itinerary content after publication.

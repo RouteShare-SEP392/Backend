@@ -968,8 +968,10 @@ Ref: system_settings.updated_by > users.id
 - RouteShare does not implement an internal wallet or escrow. \`payments.status\` records external provider state (\`PENDING\`, \`PAID\`, \`REFUNDED\`).
 
 ### 5.5 Recurring Trips Engine
+- Publishing and search allow today plus the next seven calendar days: today through today + 7, inclusive, in `Asia/Ho_Chi_Minh` (eight calendar dates). The upper bound is the end of today + 7, not 168 hours from now; existing minimum departure lead-time rules still apply.
+- Future recurring generation covers the next seven calendar days, tomorrow through today + 7, and creates concrete trips only on the driver's selected weekdays. A seven-day window does not require a trip on every day. Example: on 17/10/2026, publishing/search allow departures through 24/10/2026, while recurring generation covers matching dates from 18/10 through 24/10. Recurring generation is planned, not implemented.
 - \`recurring_trip_series\` acts as a template for recurring weekly schedules.
-- A scheduled cron job (NestJS \`@Cron\` + BullMQ/Redis) runs nightly to generate concrete \`trips\` for a rolling 7-day window.
+- A scheduled cron job (NestJS \`@Cron\` + BullMQ/Redis) runs nightly to generate concrete \`trips\` for the next seven Vietnam calendar days (tomorrow through today + 7).
 
 ### 5.6 Phone Verification & Soft Gate Architecture (SpeedSMS.vn)
 - **SpeedSMS.vn Gateway**: Send real SMS OTP messages through SpeedSMS (`sms_type: 2` - OTP using a fixed customer-service sender).
