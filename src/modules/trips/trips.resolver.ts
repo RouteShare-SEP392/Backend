@@ -1,9 +1,9 @@
-import { TripPreviewService } from './trip-preview.service';
+import { TripPreviewService } from './services/trip-preview.service';
 import { PreviewTripRouteInput } from './dto/preview-trip-route.input';
 import { TripRoutePreview } from './dto/trip-route-preview.dto';
 import { Resolver, Query, Mutation, Args, ID } from '@nestjs/graphql';
 import { UseGuards } from '@nestjs/common';
-import { TripsService } from './trips.service';
+import { TripsService } from './services/trips.service';
 import { Trip } from './entities/trip.entity';
 import { CreateTripInput } from './dto/create-trip.input';
 import { SearchTripsInput } from './dto/search-trips.input';

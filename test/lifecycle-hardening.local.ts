@@ -5,12 +5,12 @@ import { randomUUID } from 'crypto';
 import { DataSource } from 'typeorm';
 import { Queue } from 'bullmq';
 import { HardenTripLifecycle1727400000000 } from '../src/core/database/migrations/1727400000000-HardenTripLifecycle';
-import { DriverViolationService } from '../src/modules/drivers/driver-violation.service';
+import { DriverViolationService } from '../src/modules/drivers/services/driver-violation.service';
 import { TripNoShowDetectedEvent } from '../src/modules/trips/events/trip-no-show.event';
-import { FirebaseNotificationService } from '../src/modules/notifications/firebase-notification.service';
+import { FirebaseNotificationService } from '../src/modules/notifications/services/firebase-notification.service';
 import { UserPushToken } from '../src/modules/notifications/entities/user-push-token.entity';
 import { CreateUserPushTokensTable1727300000000 } from '../src/core/database/migrations/1727300000000-CreateUserPushTokensTable';
-import { TripsService } from '../src/modules/trips/trips.service';
+import { TripsService } from '../src/modules/trips/services/trips.service';
 
 async function run() {
   const db = new DataSource({ type: 'postgres', host: '127.0.0.1', port: 55439,

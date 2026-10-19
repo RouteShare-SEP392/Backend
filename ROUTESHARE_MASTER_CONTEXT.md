@@ -19,6 +19,7 @@
 ## 2. SYSTEM ARCHITECTURE & TECH STACK
 
 ### 2.1 Backend Architecture
+- **Module layout**: Keep services and their unit tests in `src/modules/<module>/services/`. Resolvers and module definitions stay at the module root; domain engines stay in `engines/` and queue processors in `queues/`.
 - **Modular Monolith + Event-Driven**: Single deployable NestJS backend with internal domain event dispatching.
 - **NO Microservices**: Do NOT split the backend into independent microservices.
 - **Framework**: NestJS (TypeScript).

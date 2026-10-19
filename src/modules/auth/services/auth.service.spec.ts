@@ -4,12 +4,12 @@ import { ConfigService } from '@nestjs/config';
 import { UnauthorizedException, BadRequestException } from '@nestjs/common';
 import * as bcrypt from 'bcrypt';
 import { AuthService } from './auth.service';
-import { UsersService } from '../users/users.service';
-import { RedisService } from '../../core/redis/redis.service';
-import { MailService } from '../../core/mail/mail.service';
-import { SmsService } from '../../core/sms/sms.service';
-import { UserRole } from '../users/enums/user-role.enum';
-import { UserStatus } from '../users/enums/user-status.enum';
+import { UsersService } from '../../users/services/users.service';
+import { RedisService } from '../../../core/redis/redis.service';
+import { MailService } from '../../../core/mail/mail.service';
+import { SmsService } from '../../../core/sms/sms.service';
+import { UserRole } from '../../users/enums/user-role.enum';
+import { UserStatus } from '../../users/enums/user-status.enum';
 
 describe('AuthService', () => {
   let service: AuthService;

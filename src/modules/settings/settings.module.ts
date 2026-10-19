@@ -1,7 +1,7 @@
 import { Module } from "@nestjs/common";
 import { TypeOrmModule } from "@nestjs/typeorm";
 import { SystemSetting } from "./entities/system-setting.entity";
-import { SettingsService } from "./settings.service";
+import { SettingsService } from "./services/settings.service";
 import { SettingsResolver } from "./settings.resolver";
 @Module({
   imports: [TypeOrmModule.forFeature([SystemSetting])],

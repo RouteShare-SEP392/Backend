@@ -1,5 +1,5 @@
 import { ConfigService } from '@nestjs/config';
-import { StorageService } from '../../core/storage/storage.service';
+import { StorageService } from '../../../core/storage/storage.service';
 import { UsersService } from './users.service';
 
 describe('UsersService profile updates', () => {

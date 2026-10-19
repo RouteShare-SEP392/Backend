@@ -5,13 +5,13 @@ import {
 } from "@nestjs/common";
 import { InjectRepository } from "@nestjs/typeorm";
 import { DataSource, In, Repository } from "typeorm";
-import { SystemSetting } from "./entities/system-setting.entity";
+import { SystemSetting } from "../entities/system-setting.entity";
 import {
   SETTING_FIELDS,
   SETTINGS_REGISTRY,
   resolveSettings,
-} from "./settings.registry";
-import { UpdateSystemSettingsInput } from "./dto/update-system-settings.input";
+} from "../settings.registry";
+import { UpdateSystemSettingsInput } from "../dto/update-system-settings.input";
 @Injectable()
 export class SettingsService {
   constructor(

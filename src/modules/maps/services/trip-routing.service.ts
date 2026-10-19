@@ -4,9 +4,9 @@ import {
   ServiceUnavailableException,
 } from "@nestjs/common";
 import { RoutingService } from "./routing.service";
-import { LatLngInput } from "./dto/lat-lng.input";
-import { ComputedTripRoute, RouteLegData } from "./dto/route-result.dto";
-import { encodePolyline } from "./utils/polyline";
+import { LatLngInput } from "../dto/lat-lng.input";
+import { ComputedTripRoute, RouteLegData } from "../dto/route-result.dto";
+import { encodePolyline } from "../utils/polyline";
 export const MAX_TRIP_WAYPOINTS = 5;
 @Injectable()
 export class TripRoutingService {

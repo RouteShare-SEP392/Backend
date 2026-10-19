@@ -6,16 +6,16 @@ import {
   ServiceUnavailableException,
 } from '@nestjs/common';
 import { randomUUID } from 'crypto';
-import { RedisService } from '../../core/redis/redis.service';
-import { SettingsService } from '../settings/settings.service';
+import { RedisService } from '../../../core/redis/redis.service';
+import { SettingsService } from '../../settings/services/settings.service';
 import { RoutingService } from './routing.service';
 import { RouteProximityService } from './route-proximity.service';
-import { PrepareTripBaselineInput } from './dto/prepare-trip-baseline.input';
-import { TripBaselineRecord } from './trip-baseline.types';
-import { TripBaselineView } from './dto/trip-baseline.dto';
-import { ComputedTripRoute } from './dto/route-result.dto';
-import { LatLngInput } from './dto/lat-lng.input';
-import type { RouteLineString as LineString } from './trip-baseline.types';
+import { PrepareTripBaselineInput } from '../dto/prepare-trip-baseline.input';
+import { TripBaselineRecord } from '../trip-baseline.types';
+import { TripBaselineView } from '../dto/trip-baseline.dto';
+import { ComputedTripRoute } from '../dto/route-result.dto';
+import { LatLngInput } from '../dto/lat-lng.input';
+import type { RouteLineString as LineString } from '../trip-baseline.types';
 
 @Injectable()
 export class TripBaselineService {

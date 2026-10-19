@@ -1,5 +1,5 @@
 import { DataSource } from 'typeorm';
-import { RouteProximityService } from '../src/modules/maps/route-proximity.service';
+import { RouteProximityService } from '../src/modules/maps/services/route-proximity.service';
 const db=new DataSource({type:'postgres',host:'127.0.0.1',port:55439,username:'postgres',password:'routeshare-local-test',database:'routeshare_test'});
 let service:RouteProximityService;
 beforeAll(async()=>{await db.initialize();service=new RouteProximityService(db);});

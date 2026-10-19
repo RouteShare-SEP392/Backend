@@ -1,6 +1,6 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { OnEvent } from '@nestjs/event-emitter';
-import { FirebaseNotificationService } from '../firebase-notification.service';
+import { FirebaseNotificationService } from '../services/firebase-notification.service';
 import { TripDepartureReminderEvent } from '../../trips/events/trip-departure-reminder.event';
 import { TripNoShowDetectedEvent } from '../../trips/events/trip-no-show.event';
 import { TripExpiredEvent } from '../../trips/events/trip-expired.event';

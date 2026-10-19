@@ -1,7 +1,7 @@
 import { Test, TestingModule } from '@nestjs/testing';
 import { ConfigService } from '@nestjs/config';
 import { GeocodingService } from './geocoding.service';
-import { RedisService } from '../../core/redis/redis.service';
+import { RedisService } from '../../../core/redis/redis.service';
 
 describe('GeocodingService (Goong Maps Optimized)', () => {
   let service: GeocodingService;

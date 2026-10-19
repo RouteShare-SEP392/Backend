@@ -1,9 +1,9 @@
 import { Resolver, Query, Mutation, Args, ResolveField, Parent } from '@nestjs/graphql';
 import { UseGuards } from '@nestjs/common';
-import { UsersService } from './users.service';
+import { UsersService } from './services/users.service';
 import { User } from './entities/user.entity';
 import { DriverProfile } from '../drivers/entities/driver-profile.entity';
-import { DriversService } from '../drivers/drivers.service';
+import { DriversService } from '../drivers/services/drivers.service';
 import { StorageService } from '../../core/storage/storage.service';
 import { GqlJwtGuard } from '../../common/guards/gql-jwt.guard';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';

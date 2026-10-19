@@ -1,7 +1,7 @@
 import { Test, TestingModule } from "@nestjs/testing";
 import { ConfigService } from "@nestjs/config";
 import { RoutingService } from "./routing.service";
-import { RedisService } from "../../core/redis/redis.service";
+import { RedisService } from "../../../core/redis/redis.service";
 
 describe("RoutingService (Goong Maps)", () => {
   let service: RoutingService;

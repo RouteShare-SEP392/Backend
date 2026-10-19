@@ -3,9 +3,9 @@ import { TypeOrmModule } from '@nestjs/typeorm';
 import { DriverProfile } from './entities/driver-profile.entity';
 import { DriverVerification } from './entities/driver-verification.entity';
 import { DriverViolation } from './entities/driver-violation.entity';
-import { DriversService } from './drivers.service';
+import { DriversService } from './services/drivers.service';
 import { DriversResolver, DriverVerificationResolver } from './drivers.resolver';
-import { DriverViolationService } from './driver-violation.service';
+import { DriverViolationService } from './services/driver-violation.service';
 
 @Module({
   imports: [TypeOrmModule.forFeature([DriverProfile, DriverVerification, DriverViolation])],

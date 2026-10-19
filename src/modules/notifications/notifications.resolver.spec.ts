@@ -1,6 +1,6 @@
 import { Test, TestingModule } from '@nestjs/testing';
 import { NotificationsResolver } from './notifications.resolver';
-import { FirebaseNotificationService } from './firebase-notification.service';
+import { FirebaseNotificationService } from './services/firebase-notification.service';
 
 describe('NotificationsResolver', () => {
   let resolver: NotificationsResolver;

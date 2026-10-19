@@ -1,5 +1,5 @@
 jest.mock('@nestjs/bullmq', () => ({ InjectQueue: () => () => {} }));
-import { TripsService } from './trips.service';
+import { TripsService } from './services/trips.service';
 import { Trip } from './entities/trip.entity';
 import { TripStop } from './entities/trip-stop.entity';
 import { resolveSettings } from '../settings/settings.registry';

@@ -1,5 +1,5 @@
-import { TripBaselineService } from '../maps/trip-baseline.service';
-import { RouteProximityService } from '../maps/route-proximity.service';
+import { TripBaselineService } from '../../maps/services/trip-baseline.service';
+import { RouteProximityService } from '../../maps/services/route-proximity.service';
 jest.mock('@nestjs/bullmq', () => ({
   Processor: () => () => {},
   WorkerHost: class {
@@ -12,19 +12,19 @@ import { Test, TestingModule } from '@nestjs/testing';
 import { BadRequestException, ForbiddenException } from '@nestjs/common';
 import { DataSource } from 'typeorm';
 import { TripsService } from './trips.service';
-import { TripRoutingService as RoutingService } from '../maps/trip-routing.service';
-import { SettingsService } from '../settings/settings.service';
-import { resolveSettings } from '../settings/settings.registry';
-import { TripStop } from './entities/trip-stop.entity';
-import { VehiclesService } from '../vehicles/vehicles.service';
-import { VerificationStatus } from '../../common/enums/verification-status.enum';
-import { TripStatus } from './enums/trip-status.enum';
+import { TripRoutingService as RoutingService } from '../../maps/services/trip-routing.service';
+import { SettingsService } from '../../settings/services/settings.service';
+import { resolveSettings } from '../../settings/settings.registry';
+import { TripStop } from '../entities/trip-stop.entity';
+import { VehiclesService } from '../../vehicles/services/vehicles.service';
+import { VerificationStatus } from '../../../common/enums/verification-status.enum';
+import { TripStatus } from '../enums/trip-status.enum';
 import { buildSchema, graphql } from 'graphql';
 import { readFileSync } from 'fs';
 import { join } from 'path';
-import { VehicleType } from '../vehicles/enums/vehicle-type.enum';
-import { LuggageCapacity } from './enums/luggage-capacity.enum';
-import { StopType } from './enums/stop-type.enum';
+import { VehicleType } from '../../vehicles/enums/vehicle-type.enum';
+import { LuggageCapacity } from '../enums/luggage-capacity.enum';
+import { StopType } from '../enums/stop-type.enum';
 
 describe('TripsService', () => {
   let service: TripsService;
@@ -422,7 +422,6 @@ describe('TripsService', () => {
     const passengerOrigin = { latitude: 10.77, longitude: 106.69 };
     const passengerDestination = { latitude: 10.78, longitude: 106.7 };
     const departureTime = new Date('2026-10-01T07:30:00.000Z');
-
     const publishedTrip = {
       id: 'trip-search-1',
       status: TripStatus.PUBLISHED,

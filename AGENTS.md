@@ -21,6 +21,7 @@
 
 ## Backend architecture and security
 
+- Keep module services and their unit tests in `src/modules/<module>/services/`; keep queue processors in `queues/`.
 - Use a NestJS/GraphQL code-first modular monolith with TypeORM/PostgreSQL/PostGIS. Keep resolvers thin; business logic belongs in services/domain engines.
 - Use domain events for business milestones and asynchronous notification/audit/wallet effects, never pure CRUD. Do not introduce microservices or Kafka; retain Redis for OTP and BullMQ for recurring trips.
 - Derive user ownership from verified JWT @CurrentUser(), never client userId. Authenticate before role checks; roles are ADMIN/USER, with driver eligibility derived from approved profiles/verifications.

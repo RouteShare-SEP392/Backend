@@ -1,7 +1,7 @@
 import { BadRequestException, Injectable, ServiceUnavailableException } from '@nestjs/common';
 import { DataSource } from 'typeorm';
-import type { RouteLineString as LineString } from './trip-baseline.types';
-import { LatLngInput } from './dto/lat-lng.input';
+import type { RouteLineString as LineString } from '../trip-baseline.types';
+import { LatLngInput } from '../dto/lat-lng.input';
 
 @Injectable()
 export class RouteProximityService {

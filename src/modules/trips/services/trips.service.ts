@@ -1,5 +1,5 @@
-import { TripBaselineService } from '../maps/trip-baseline.service';
-import { RouteProximityService } from '../maps/route-proximity.service';
+import { TripBaselineService } from '../../maps/services/trip-baseline.service';
+import { RouteProximityService } from '../../maps/services/route-proximity.service';
 import {
   Injectable,
   BadRequestException,
@@ -13,30 +13,30 @@ import {
 import { InjectQueue } from '@nestjs/bullmq';
 import { Queue } from 'bullmq';
 import { DataSource, EntityManager } from 'typeorm';
-import { CreateTripInput } from './dto/create-trip.input';
-import { SearchTripsInput } from './dto/search-trips.input';
-import { TripSearchMatch } from './dto/trip-search-match.dto';
-import { Trip } from './entities/trip.entity';
-import { TripStop } from './entities/trip-stop.entity';
-import { TripPricing } from './entities/trip-pricing.entity';
-import { StopType } from './enums/stop-type.enum';
-import { TripStatus } from './enums/trip-status.enum';
-import { LuggageCapacity } from './enums/luggage-capacity.enum';
-import { VehicleType } from '../vehicles/enums/vehicle-type.enum';
-import { VehiclesService } from '../vehicles/vehicles.service';
-import { TripRoutingService } from '../maps/trip-routing.service';
-import { SettingsService } from '../settings/settings.service';
-import { buildTripSchedule } from './engines/trip-schedule.engine';
-import { TripRouteLeg } from './entities/trip-route-leg.entity';
-import { DriverProfile } from '../drivers/entities/driver-profile.entity';
-import { Vehicle } from '../vehicles/entities/vehicle.entity';
-import { VerificationStatus } from '../../common/enums/verification-status.enum';
-import { haversineKm } from './utils/geo-distance';
+import { CreateTripInput } from '../dto/create-trip.input';
+import { SearchTripsInput } from '../dto/search-trips.input';
+import { TripSearchMatch } from '../dto/trip-search-match.dto';
+import { Trip } from '../entities/trip.entity';
+import { TripStop } from '../entities/trip-stop.entity';
+import { TripPricing } from '../entities/trip-pricing.entity';
+import { StopType } from '../enums/stop-type.enum';
+import { TripStatus } from '../enums/trip-status.enum';
+import { LuggageCapacity } from '../enums/luggage-capacity.enum';
+import { VehicleType } from '../../vehicles/enums/vehicle-type.enum';
+import { VehiclesService } from '../../vehicles/services/vehicles.service';
+import { TripRoutingService } from '../../maps/services/trip-routing.service';
+import { SettingsService } from '../../settings/services/settings.service';
+import { buildTripSchedule } from '../engines/trip-schedule.engine';
+import { TripRouteLeg } from '../entities/trip-route-leg.entity';
+import { DriverProfile } from '../../drivers/entities/driver-profile.entity';
+import { Vehicle } from '../../vehicles/entities/vehicle.entity';
+import { VerificationStatus } from '../../../common/enums/verification-status.enum';
+import { haversineKm } from '../utils/geo-distance';
 import {
   TRIP_LIFECYCLE_QUEUE,
   JOB_TRIP_DEPARTURE_REMINDER,
   JOB_TRIP_NO_SHOW_CHECK,
-} from './queues/trip-lifecycle.constants';
+} from '../queues/trip-lifecycle.constants';
 
 /** Bán kính tối đa (km) cho phép tìm kiếm chuyến đi. */
 export const DEFAULT_SEARCH_RADIUS_KM = 5;
