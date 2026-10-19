@@ -1,4 +1,4 @@
-import { TripPreviewService } from './trip-preview.service';
+import { TripPreviewService } from './services/trip-preview.service';
 const route = {
   points: [
     { latitude: 10, longitude: 106 },

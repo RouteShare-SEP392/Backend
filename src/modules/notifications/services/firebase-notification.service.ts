@@ -5,7 +5,7 @@ import { App, initializeApp, getApps, cert } from 'firebase-admin/app';
 import { getMessaging } from 'firebase-admin/messaging';
 import * as path from 'path';
 import * as fs from 'fs';
-import { UserPushToken } from './entities/user-push-token.entity';
+import { UserPushToken } from '../entities/user-push-token.entity';
 
 export interface PushNotificationPayload {
   title: string;
@@ -41,7 +41,7 @@ export class FirebaseNotificationService implements OnModuleInit {
       const possiblePaths = [
         process.env.FIREBASE_CREDENTIALS_PATH,
         path.join(process.cwd(), 'src/core/config/firebase-key.json'),
-        path.join(__dirname, '../../core/config/firebase-key.json'),
+        path.join(__dirname, '../../../core/config/firebase-key.json'),
         path.join(process.cwd(), 'firebase-key.json'),
       ].filter(Boolean) as string[];
 

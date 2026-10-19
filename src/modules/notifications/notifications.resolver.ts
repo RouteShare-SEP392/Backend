@@ -1,6 +1,6 @@
 import { Resolver, Mutation, Args } from '@nestjs/graphql';
 import { UseGuards } from '@nestjs/common';
-import { FirebaseNotificationService } from './firebase-notification.service';
+import { FirebaseNotificationService } from './services/firebase-notification.service';
 import { GqlJwtGuard } from '../../common/guards/gql-jwt.guard';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
 

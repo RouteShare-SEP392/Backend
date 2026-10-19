@@ -1,13 +1,13 @@
 import { Injectable, ConflictException, NotFoundException, BadRequestException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
-import { User } from './entities/user.entity';
-import { DriverProfile } from '../drivers/entities/driver-profile.entity';
-import { UserRole } from './enums/user-role.enum';
-import { StorageService } from '../../core/storage/storage.service';
-import { UpdateProfileInput } from './dto/update-profile.input';
+import { User } from '../entities/user.entity';
+import { DriverProfile } from '../../drivers/entities/driver-profile.entity';
+import { UserRole } from '../enums/user-role.enum';
+import { StorageService } from '../../../core/storage/storage.service';
+import { UpdateProfileInput } from '../dto/update-profile.input';
 import { validateSync } from 'class-validator';
-import { UserStatus } from './enums/user-status.enum';
+import { UserStatus } from '../enums/user-status.enum';
 
 export interface CreateUserData {
   phone?: string;

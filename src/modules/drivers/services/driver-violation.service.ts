@@ -1,12 +1,12 @@
 import { Injectable } from '@nestjs/common';
 import { DataSource, EntityManager } from 'typeorm';
-import { DriverProfile } from './entities/driver-profile.entity';
-import { DriverViolation } from './entities/driver-violation.entity';
-import { ViolationType } from './enums/violation-type.enum';
-import { PenaltyAction } from './enums/penalty-action.enum';
-import { VerificationStatus } from '../../common/enums/verification-status.enum';
-import { TripNoShowDetectedEvent } from '../trips/events/trip-no-show.event';
-import { TripExpiredEvent } from '../trips/events/trip-expired.event';
+import { DriverProfile } from '../entities/driver-profile.entity';
+import { DriverViolation } from '../entities/driver-violation.entity';
+import { ViolationType } from '../enums/violation-type.enum';
+import { PenaltyAction } from '../enums/penalty-action.enum';
+import { VerificationStatus } from '../../../common/enums/verification-status.enum';
+import { TripNoShowDetectedEvent } from '../../trips/events/trip-no-show.event';
+import { TripExpiredEvent } from '../../trips/events/trip-expired.event';
 
 // Domain writes are performed with the caller's transaction manager.
 @Injectable()

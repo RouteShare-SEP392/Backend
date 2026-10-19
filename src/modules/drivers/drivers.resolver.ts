@@ -1,6 +1,6 @@
 import { Resolver, Query, Mutation, Args, ResolveField, Parent } from '@nestjs/graphql';
 import { UseGuards } from '@nestjs/common';
-import { DriversService } from './drivers.service';
+import { DriversService } from './services/drivers.service';
 import { DriverProfile } from './entities/driver-profile.entity';
 import { Vehicle } from '../vehicles/entities/vehicle.entity';
 import { DriverVerification } from './entities/driver-verification.entity';

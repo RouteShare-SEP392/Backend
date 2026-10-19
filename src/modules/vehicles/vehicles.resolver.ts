@@ -1,6 +1,6 @@
 import { Resolver, Query, Mutation, Args, ResolveField, Parent, ID } from '@nestjs/graphql';
 import { UseGuards } from '@nestjs/common';
-import { VehiclesService } from './vehicles.service';
+import { VehiclesService } from './services/vehicles.service';
 import { Vehicle } from './entities/vehicle.entity';
 import { VehicleVerification } from './entities/vehicle-verification.entity';
 import { CreateVehicleInput } from './dto/create-vehicle.input';

@@ -1,11 +1,11 @@
-import { TripBaselineService } from '../maps/trip-baseline.service';
-import { RouteProximityService } from '../maps/route-proximity.service';
+import { TripBaselineService } from '../../maps/services/trip-baseline.service';
+import { RouteProximityService } from '../../maps/services/route-proximity.service';
 import { Injectable, BadRequestException } from '@nestjs/common';
-import { SettingsService } from '../settings/settings.service';
-import { TripRoutingService } from '../maps/trip-routing.service';
-import { PreviewTripRouteInput } from './dto/preview-trip-route.input';
-import { TripRoutePreview } from './dto/trip-route-preview.dto';
-import { buildTripSchedule } from './engines/trip-schedule.engine';
+import { SettingsService } from '../../settings/services/settings.service';
+import { TripRoutingService } from '../../maps/services/trip-routing.service';
+import { PreviewTripRouteInput } from '../dto/preview-trip-route.input';
+import { TripRoutePreview } from '../dto/trip-route-preview.dto';
+import { buildTripSchedule } from '../engines/trip-schedule.engine';
 @Injectable()
 export class TripPreviewService {
   constructor(

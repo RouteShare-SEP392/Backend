@@ -3,18 +3,18 @@ import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { ConfigService } from '@nestjs/config';
 import { EventEmitter2 } from '@nestjs/event-emitter';
-import { StorageService } from '../../core/storage/storage.service';
-import { DriverProfile } from './entities/driver-profile.entity';
-import { DriverVerification } from './entities/driver-verification.entity';
-import { VerificationStatus } from '../../common/enums/verification-status.enum';
-import { VehicleType } from '../vehicles/enums/vehicle-type.enum';
-import { LicenseClass } from './enums/license-class.enum';
-import { DriverVerificationType } from './enums/driver-verification-type.enum';
-import { RegisterDriverProfileInput } from './dto/register-driver-profile.input';
-import { SubmitDriverVerificationInput } from './dto/submit-driver-verification.input';
-import { AdminReviewDriverVerificationInput } from './dto/admin-review-driver-verification.input';
-import { DriverVerificationApprovedEvent } from './events/driver-verification-approved.event';
-import { DriverVerificationRejectedEvent } from './events/driver-verification-rejected.event';
+import { StorageService } from '../../../core/storage/storage.service';
+import { DriverProfile } from '../entities/driver-profile.entity';
+import { DriverVerification } from '../entities/driver-verification.entity';
+import { VerificationStatus } from '../../../common/enums/verification-status.enum';
+import { VehicleType } from '../../vehicles/enums/vehicle-type.enum';
+import { LicenseClass } from '../enums/license-class.enum';
+import { DriverVerificationType } from '../enums/driver-verification-type.enum';
+import { RegisterDriverProfileInput } from '../dto/register-driver-profile.input';
+import { SubmitDriverVerificationInput } from '../dto/submit-driver-verification.input';
+import { AdminReviewDriverVerificationInput } from '../dto/admin-review-driver-verification.input';
+import { DriverVerificationApprovedEvent } from '../events/driver-verification-approved.event';
+import { DriverVerificationRejectedEvent } from '../events/driver-verification-rejected.event';
 
 @Injectable()
 export class DriversService {

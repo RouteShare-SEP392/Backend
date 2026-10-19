@@ -10,18 +10,18 @@ import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { ConfigService } from '@nestjs/config';
 import { EventEmitter2 } from '@nestjs/event-emitter';
-import { StorageService } from '../../core/storage/storage.service';
-import { Vehicle } from './entities/vehicle.entity';
-import { VehicleVerification } from './entities/vehicle-verification.entity';
-import { DriverProfile } from '../drivers/entities/driver-profile.entity';
-import { DriversService } from '../drivers/drivers.service';
-import { VerificationStatus } from '../../common/enums/verification-status.enum';
-import { VehicleType } from './enums/vehicle-type.enum';
-import { CreateVehicleInput } from './dto/create-vehicle.input';
-import { SubmitVehicleVerificationInput } from './dto/submit-vehicle-verification.input';
-import { AdminReviewVehicleVerificationInput } from './dto/admin-review-vehicle-verification.input';
-import { VehicleVerificationApprovedEvent } from './events/vehicle-verification-approved.event';
-import { VehicleVerificationRejectedEvent } from './events/vehicle-verification-rejected.event';
+import { StorageService } from '../../../core/storage/storage.service';
+import { Vehicle } from '../entities/vehicle.entity';
+import { VehicleVerification } from '../entities/vehicle-verification.entity';
+import { DriverProfile } from '../../drivers/entities/driver-profile.entity';
+import { DriversService } from '../../drivers/services/drivers.service';
+import { VerificationStatus } from '../../../common/enums/verification-status.enum';
+import { VehicleType } from '../enums/vehicle-type.enum';
+import { CreateVehicleInput } from '../dto/create-vehicle.input';
+import { SubmitVehicleVerificationInput } from '../dto/submit-vehicle-verification.input';
+import { AdminReviewVehicleVerificationInput } from '../dto/admin-review-vehicle-verification.input';
+import { VehicleVerificationApprovedEvent } from '../events/vehicle-verification-approved.event';
+import { VehicleVerificationRejectedEvent } from '../events/vehicle-verification-rejected.event';
 
 @Injectable()
 export class VehiclesService {

@@ -1,9 +1,9 @@
 import { TripRouteLeg } from './entities/trip-route-leg.entity';
 import { SettingsModule } from '../settings/settings.module';
-import { TripPreviewService } from './trip-preview.service';
+import { TripPreviewService } from './services/trip-preview.service';
 import { Module } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
-import { TripsService } from './trips.service';
+import { TripsService } from './services/trips.service';
 import { TripsResolver } from './trips.resolver';
 import { Trip } from './entities/trip.entity';
 import { TripStop } from './entities/trip-stop.entity';

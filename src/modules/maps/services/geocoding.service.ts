@@ -1,12 +1,12 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { RedisService } from '../../core/redis/redis.service';
-import { PlaceResult } from './dto/place-result.dto';
+import { RedisService } from '../../../core/redis/redis.service';
+import { PlaceResult } from '../dto/place-result.dto';
 import {
   matchVietnamTerritorySearch,
   reverseGeocodeVietnamTerritory,
   findVietnamTerritoryById,
-} from './vietnam-territories';
+} from '../vietnam-territories';
 
 interface GoongCompound {
   district?: string;

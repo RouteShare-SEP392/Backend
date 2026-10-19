@@ -2,7 +2,7 @@ import { Test, TestingModule } from '@nestjs/testing';
 import { getRepositoryToken } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { FirebaseNotificationService } from './firebase-notification.service';
-import { UserPushToken } from './entities/user-push-token.entity';
+import { UserPushToken } from '../entities/user-push-token.entity';
 import * as messaging from 'firebase-admin/messaging';
 
 jest.mock('firebase-admin/app', () => ({

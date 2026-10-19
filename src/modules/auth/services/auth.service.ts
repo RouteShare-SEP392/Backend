@@ -11,15 +11,15 @@ import { ConfigService } from '@nestjs/config';
 import * as bcrypt from 'bcrypt';
 import * as crypto from 'crypto';
 import { OAuth2Client } from 'google-auth-library';
-import { UsersService } from '../users/users.service';
-import { User } from '../users/entities/user.entity';
-import { RedisService } from '../../core/redis/redis.service';
-import { MailService } from '../../core/mail/mail.service';
-import { SmsService } from '../../core/sms/sms.service';
-import { SignUpInput } from './dto/sign-up.input';
-import { SignInInput } from './dto/sign-in.input';
-import { AuthResponse, GenericResponse, VerifyOtpResponse } from './dto/auth-response.dto';
-import { ResetPasswordInput, CompleteGoogleOnboardingInput } from './dto/reset-password.input';
+import { UsersService } from '../../users/services/users.service';
+import { User } from '../../users/entities/user.entity';
+import { RedisService } from '../../../core/redis/redis.service';
+import { MailService } from '../../../core/mail/mail.service';
+import { SmsService } from '../../../core/sms/sms.service';
+import { SignUpInput } from '../dto/sign-up.input';
+import { SignInInput } from '../dto/sign-in.input';
+import { AuthResponse, GenericResponse, VerifyOtpResponse } from '../dto/auth-response.dto';
+import { ResetPasswordInput, CompleteGoogleOnboardingInput } from '../dto/reset-password.input';
 
 @Injectable()
 export class AuthService {

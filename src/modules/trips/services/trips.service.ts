@@ -1,5 +1,5 @@
-import { TripBaselineService } from '../maps/trip-baseline.service';
-import { RouteProximityService } from '../maps/route-proximity.service';
+import { TripBaselineService } from '../../maps/services/trip-baseline.service';
+import { RouteProximityService } from '../../maps/services/route-proximity.service';
 import {
   Injectable,
   BadRequestException,
@@ -13,30 +13,31 @@ import {
 import { InjectQueue } from '@nestjs/bullmq';
 import { Queue } from 'bullmq';
 import { DataSource, EntityManager } from 'typeorm';
-import { CreateTripInput } from './dto/create-trip.input';
-import { SearchTripsInput } from './dto/search-trips.input';
-import { TripSearchMatch } from './dto/trip-search-match.dto';
-import { Trip } from './entities/trip.entity';
-import { TripStop } from './entities/trip-stop.entity';
-import { TripPricing } from './entities/trip-pricing.entity';
-import { StopType } from './enums/stop-type.enum';
-import { TripStatus } from './enums/trip-status.enum';
-import { LuggageCapacity } from './enums/luggage-capacity.enum';
-import { VehicleType } from '../vehicles/enums/vehicle-type.enum';
-import { VehiclesService } from '../vehicles/vehicles.service';
-import { TripRoutingService } from '../maps/trip-routing.service';
-import { SettingsService } from '../settings/settings.service';
-import { buildTripSchedule } from './engines/trip-schedule.engine';
-import { TripRouteLeg } from './entities/trip-route-leg.entity';
-import { DriverProfile } from '../drivers/entities/driver-profile.entity';
-import { Vehicle } from '../vehicles/entities/vehicle.entity';
-import { VerificationStatus } from '../../common/enums/verification-status.enum';
-import { haversineKm } from './utils/geo-distance';
+import { CreateTripInput } from '../dto/create-trip.input';
+import { SearchTripsInput } from '../dto/search-trips.input';
+import { TripSearchMatch } from '../dto/trip-search-match.dto';
+import { Trip } from '../entities/trip.entity';
+import { TripStop } from '../entities/trip-stop.entity';
+import { TripPricing } from '../entities/trip-pricing.entity';
+import { StopType } from '../enums/stop-type.enum';
+import { TripStatus } from '../enums/trip-status.enum';
+import { LuggageCapacity } from '../enums/luggage-capacity.enum';
+import { VehicleType } from '../../vehicles/enums/vehicle-type.enum';
+import { VehiclesService } from '../../vehicles/services/vehicles.service';
+import { TripRoutingService } from '../../maps/services/trip-routing.service';
+import { SettingsService } from '../../settings/services/settings.service';
+import { buildTripSchedule } from '../engines/trip-schedule.engine';
+import { TripRouteLeg } from '../entities/trip-route-leg.entity';
+import { DriverProfile } from '../../drivers/entities/driver-profile.entity';
+import { Vehicle } from '../../vehicles/entities/vehicle.entity';
+import { VerificationStatus } from '../../../common/enums/verification-status.enum';
+import { haversineKm } from '../utils/geo-distance';
+import { assertTripHorizon, tripHorizon } from '../utils/trip-horizon';
 import {
   TRIP_LIFECYCLE_QUEUE,
   JOB_TRIP_DEPARTURE_REMINDER,
   JOB_TRIP_NO_SHOW_CHECK,
-} from './queues/trip-lifecycle.constants';
+} from '../queues/trip-lifecycle.constants';
 
 /** Bán kính tối đa (km) cho phép tìm kiếm chuyến đi. */
 export const DEFAULT_SEARCH_RADIUS_KM = 5;
@@ -106,6 +107,7 @@ export class TripsService {
     // Giới hạn được lưu trên chuyến; thay đổi admin không sửa lịch đã đăng.
     const settings = await this.settingsService.getAppSettings();
     const departureDate = new Date(input.departureTime);
+    assertTripHorizon(departureDate);
     if (
       !Number.isFinite(departureDate.getTime()) ||
       departureDate.getTime() < Date.now() + settings.minDepartureLeadMinutes * 60000
@@ -194,6 +196,7 @@ export class TripsService {
           throw new BadRequestException(
             `Thời gian khởi hành phải sau thời điểm hiện tại ít nhất ${settings.minDepartureLeadMinutes} phút. Vui lòng chọn lại giờ khởi hành.`,
           );
+        assertTripHorizon(departureDate);
         await this.validateNoScheduleConflict(
           driverId,
           input.vehicleId,
@@ -451,6 +454,8 @@ export class TripsService {
    * pickup is within radius, dropoff is within radius, and pickup time is within timeWindow.
    */
   async searchTrips(input: SearchTripsInput): Promise<TripSearchMatch[]> {
+    const now = Date.now();
+    assertTripHorizon(new Date(input.departureTime), now);
     const settings = await this.settingsService.getAppSettings();
     const timeWindowMinutes = input.timeWindowMinutes ?? 60;
     const maxPickupRadiusKm = Math.min(
@@ -465,8 +470,8 @@ export class TripsService {
     const dropoffRadiusMeters = maxDropoffRadiusKm * 1000;
 
     const requestedAt = new Date(input.departureTime);
-    const windowStart = new Date(requestedAt.getTime() - timeWindowMinutes * 60 * 1000);
-    const windowEnd = new Date(requestedAt.getTime() + timeWindowMinutes * 60 * 1000);
+    const windowStart = new Date(Math.max(now, requestedAt.getTime() - timeWindowMinutes * 60 * 1000));
+    const windowEnd = new Date(Math.min(tripHorizon(now).end - 1, requestedAt.getTime() + timeWindowMinutes * 60 * 1000));
 
     const qb = this.dataSource
       .getRepository(Trip)

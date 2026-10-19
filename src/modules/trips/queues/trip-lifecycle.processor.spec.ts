@@ -18,7 +18,7 @@ import { TripStatus } from '../enums/trip-status.enum';
 import { EVENT_BUS_TOKEN } from '../../../core/events/constants/events.constants';
 import { IEventBus } from '../../../core/events/interfaces/event-bus.interface';
 import { TripExpiredEvent } from '../events/trip-expired.event';
-import { DriverViolationService } from '../../drivers/driver-violation.service';
+import { DriverViolationService } from '../../drivers/services/driver-violation.service';
 import { TripDepartureReminderEvent } from '../events/trip-departure-reminder.event';
 
 describe('TripLifecycleProcessor', () => {

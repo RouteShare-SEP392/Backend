@@ -1,5 +1,5 @@
-import { TripBaselineService } from '../maps/trip-baseline.service';
-import { RouteProximityService } from '../maps/route-proximity.service';
+import { TripBaselineService } from '../../maps/services/trip-baseline.service';
+import { RouteProximityService } from '../../maps/services/route-proximity.service';
 jest.mock('@nestjs/bullmq', () => ({
   Processor: () => () => {},
   WorkerHost: class {
@@ -12,25 +12,26 @@ import { Test, TestingModule } from '@nestjs/testing';
 import { BadRequestException, ForbiddenException } from '@nestjs/common';
 import { DataSource } from 'typeorm';
 import { TripsService } from './trips.service';
-import { TripRoutingService as RoutingService } from '../maps/trip-routing.service';
-import { SettingsService } from '../settings/settings.service';
-import { resolveSettings } from '../settings/settings.registry';
-import { TripStop } from './entities/trip-stop.entity';
-import { VehiclesService } from '../vehicles/vehicles.service';
-import { VerificationStatus } from '../../common/enums/verification-status.enum';
-import { TripStatus } from './enums/trip-status.enum';
+import { TripRoutingService as RoutingService } from '../../maps/services/trip-routing.service';
+import { SettingsService } from '../../settings/services/settings.service';
+import { resolveSettings } from '../../settings/settings.registry';
+import { TripStop } from '../entities/trip-stop.entity';
+import { VehiclesService } from '../../vehicles/services/vehicles.service';
+import { VerificationStatus } from '../../../common/enums/verification-status.enum';
+import { TripStatus } from '../enums/trip-status.enum';
 import { buildSchema, graphql } from 'graphql';
 import { readFileSync } from 'fs';
 import { join } from 'path';
-import { VehicleType } from '../vehicles/enums/vehicle-type.enum';
-import { LuggageCapacity } from './enums/luggage-capacity.enum';
-import { StopType } from './enums/stop-type.enum';
+import { VehicleType } from '../../vehicles/enums/vehicle-type.enum';
+import { LuggageCapacity } from '../enums/luggage-capacity.enum';
+import { StopType } from '../enums/stop-type.enum';
 
 describe('TripsService', () => {
   let service: TripsService;
   let vehiclesService: VehiclesService;
   let mockGetMany: jest.Mock;
   let mockGetOne: jest.Mock;
+  let mockAndWhere: jest.Mock;
   let savedStopsRecord: any[] = [];
 
   const mockVehicle: any = {
@@ -100,7 +101,7 @@ describe('TripsService', () => {
               leftJoinAndSelect: jest.fn().mockReturnThis(),
               innerJoin: jest.fn().mockReturnThis(),
               where: jest.fn().mockReturnThis(),
-              andWhere: jest.fn().mockReturnThis(),
+              andWhere: (mockAndWhere = jest.fn().mockReturnThis()),
               orderBy: jest.fn().mockReturnThis(),
               getMany: mockGetMany,
               getOne: mockGetOne,
@@ -418,10 +419,31 @@ describe('TripsService', () => {
     expect(savedStopsRecord[3].stopType).toBe(StopType.DESTINATION);
   });
 
+  it('rejects publication beyond the seventh following date', async () => {
+    await expect(service.createTrip('driver-123', {
+      vehicleId: 'vehicle-123', totalSeatsOffered: 1, costPerKm: 1200,
+      departureTime: new Date(Date.now() + 9 * 86400000),
+    } as any)).rejects.toThrow('7 ngày');
+  });
+
   describe('searchTrips', () => {
     const passengerOrigin = { latitude: 10.77, longitude: 106.69 };
     const passengerDestination = { latitude: 10.78, longitude: 106.7 };
     const departureTime = new Date('2026-10-01T07:30:00.000Z');
+    beforeEach(() => jest.spyOn(Date, 'now').mockReturnValue(departureTime.getTime() - 3600000));
+
+    it('rejects searches outside the seven following Vietnam dates', async () => {
+      await expect(service.searchTrips({ origin: passengerOrigin, destination: passengerDestination,
+        departureTime: new Date('2026-10-08T17:00:00Z'), seatsNeeded: 1 } as any)).rejects.toThrow('7 ngày');
+    });
+
+    it('clips the pickup time window at the last allowed Vietnam midnight', async () => {
+      await service.searchTrips({ origin: passengerOrigin, destination: passengerDestination,
+        departureTime: new Date('2026-10-08T16:50:00Z'), seatsNeeded: 1, timeWindowMinutes: 60 } as any);
+      expect(mockAndWhere).toHaveBeenCalledWith('pickup_stop.plannedArrivalTime <= :windowEnd', {
+        windowEnd: new Date('2026-10-08T16:59:59.999Z'),
+      });
+    });
 
     const publishedTrip = {
       id: 'trip-search-1',

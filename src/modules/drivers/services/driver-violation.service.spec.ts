@@ -1,10 +1,10 @@
 import { DriverViolationService } from './driver-violation.service';
-import { DriverProfile } from './entities/driver-profile.entity';
-import { DriverViolation } from './entities/driver-violation.entity';
-import { VerificationStatus } from '../../common/enums/verification-status.enum';
-import { PenaltyAction } from './enums/penalty-action.enum';
-import { TripNoShowDetectedEvent } from '../trips/events/trip-no-show.event';
-import { TripExpiredEvent } from '../trips/events/trip-expired.event';
+import { DriverProfile } from '../entities/driver-profile.entity';
+import { DriverViolation } from '../entities/driver-violation.entity';
+import { VerificationStatus } from '../../../common/enums/verification-status.enum';
+import { PenaltyAction } from '../enums/penalty-action.enum';
+import { TripNoShowDetectedEvent } from '../../trips/events/trip-no-show.event';
+import { TripExpiredEvent } from '../../trips/events/trip-expired.event';
 
 describe('DriverViolationService transaction integrity', () => {
   let manager: any;

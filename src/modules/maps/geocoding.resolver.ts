@@ -1,6 +1,6 @@
 import { Args, Float, Int, Query, Resolver } from '@nestjs/graphql';
 
-import { GeocodingService } from './geocoding.service';
+import { GeocodingService } from './services/geocoding.service';
 import { PlaceResult } from './dto/place-result.dto';
 
 @Resolver()

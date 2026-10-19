@@ -2,7 +2,7 @@ import { Args, Query, Resolver } from "@nestjs/graphql";
 import { Public } from "../../common/decorators/public.decorator";
 import { LatLngInput } from "./dto/lat-lng.input";
 import { ComputedRoute } from "./dto/route-result.dto";
-import { RoutingService } from "./routing.service";
+import { RoutingService } from "./services/routing.service";
 
 @Resolver()
 export class RoutingResolver {

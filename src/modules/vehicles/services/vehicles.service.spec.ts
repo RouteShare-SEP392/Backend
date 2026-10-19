@@ -1,16 +1,16 @@
-import { StorageService } from '../../core/storage/storage.service';
+import { StorageService } from '../../../core/storage/storage.service';
 import { Test, TestingModule } from '@nestjs/testing';
 import { getRepositoryToken } from '@nestjs/typeorm';
 import { ConfigService } from '@nestjs/config';
 import { EventEmitter2 } from '@nestjs/event-emitter';
 import { BadRequestException, ConflictException, ForbiddenException, NotFoundException } from '@nestjs/common';
 import { VehiclesService } from './vehicles.service';
-import { Vehicle } from './entities/vehicle.entity';
-import { VehicleVerification } from './entities/vehicle-verification.entity';
-import { DriverProfile } from '../drivers/entities/driver-profile.entity';
-import { DriversService } from '../drivers/drivers.service';
-import { VehicleType } from './enums/vehicle-type.enum';
-import { VerificationStatus } from '../../common/enums/verification-status.enum';
+import { Vehicle } from '../entities/vehicle.entity';
+import { VehicleVerification } from '../entities/vehicle-verification.entity';
+import { DriverProfile } from '../../drivers/entities/driver-profile.entity';
+import { DriversService } from '../../drivers/services/drivers.service';
+import { VehicleType } from '../enums/vehicle-type.enum';
+import { VerificationStatus } from '../../../common/enums/verification-status.enum';
 
 describe('VehiclesService', () => {
   let service: VehiclesService;

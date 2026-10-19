@@ -7,7 +7,7 @@ import { CurrentUser } from "../../common/decorators/current-user.decorator";
 import { UserRole } from "../users/enums/user-role.enum";
 import { AppSettings } from "./dto/app-settings.dto";
 import { UpdateSystemSettingsInput } from "./dto/update-system-settings.input";
-import { SettingsService } from "./settings.service";
+import { SettingsService } from "./services/settings.service";
 @Resolver()
 export class SettingsResolver {
   constructor(private readonly settings: SettingsService) {}

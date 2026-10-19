@@ -2,7 +2,7 @@ import { Args, ID, Query, Resolver } from '@nestjs/graphql';
 import { UseGuards } from '@nestjs/common';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import { GqlJwtGuard } from '../../common/guards/gql-jwt.guard';
-import { TripBaselineService } from './trip-baseline.service';
+import { TripBaselineService } from './services/trip-baseline.service';
 import { PrepareTripBaselineInput } from './dto/prepare-trip-baseline.input';
 import { TripBaselineView } from './dto/trip-baseline.dto';
 @Resolver()
