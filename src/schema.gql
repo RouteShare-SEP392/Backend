@@ -34,6 +34,53 @@ type AuthResponse {
   user: User
 }
 
+type Booking {
+  bookingCode: String!
+  cancellationReason: String
+  cancelledAt: DateTime
+  cancelledBy: ID
+  completedAt: DateTime
+  confirmedAt: DateTime
+  createdAt: DateTime!
+  dropoffStop: TripStop
+  dropoffStopId: ID!
+  id: ID!
+
+  """Điểm đánh giá của người dùng hiện tại cho cuốc xe này"""
+  myRating: Int
+  passenger: User
+  passengerId: ID!
+  pickupStop: TripStop
+  pickupStopId: ID!
+  seatsBooked: Int!
+  status: BookingStatus!
+  totalAmount: Float!
+  trip: Trip
+  tripId: ID!
+  updatedAt: DateTime!
+}
+
+"""Quyết định phê duyệt đặt chỗ của tài xế"""
+enum BookingDecision {
+  ACCEPT
+  REJECT
+}
+
+"""Trạng thái đặt chỗ hành khách"""
+enum BookingStatus {
+  CANCELLED
+  COMPLETED
+  CONFIRMED
+  IN_PROGRESS
+  PENDING
+  REJECTED
+}
+
+input CancelBookingInput {
+  bookingId: ID!
+  reason: String
+}
+
 input CompleteGoogleOnboardingInput {
   otp: String!
   phone: String!
@@ -58,6 +105,12 @@ type ComputedRoute {
 
   """Chuỗi polyline mã hoá tọa độ lộ trình"""
   polyline: String!
+}
+
+input CreateReviewInput {
+  bookingId: ID!
+  comment: String
+  rating: Int!
 }
 
 input CreateTripInput {
@@ -179,8 +232,23 @@ type Mutation {
   """
   adminReviewVehicleVerification(input: AdminReviewVehicleVerificationInput!): VehicleVerification!
 
+  """Hủy đặt chỗ (Hành khách hoặc Tài xế)"""
+  cancelBooking(input: CancelBookingInput!): Booking!
+
   """Hoàn tất liên kết số điện thoại cho tài khoản Google"""
   completeGoogleOnboarding(input: CompleteGoogleOnboardingInput!): AuthResponse!
+
+  """Tài xế kết thúc chuyến đi"""
+  completeTrip(tripId: ID!): Trip!
+
+  """Tài xế xác nhận đã trả khách xuống xe"""
+  confirmDropoff(bookingId: ID!): Booking!
+
+  """Tài xế xác nhận đã đón khách lên xe"""
+  confirmPickup(bookingId: ID!): Booking!
+
+  """Gửi đánh giá sau khi hoàn thành chuyến đi"""
+  createReview(input: CreateReviewInput!): Review!
 
   """Tạo và đăng chuyến đi mới (Yêu cầu tài xế đã duyệt KYC)"""
   createTrip(input: CreateTripInput!): Trip!
@@ -197,6 +265,9 @@ type Mutation {
   """Đăng ký hoặc cập nhật FCM Push Token cho thiết bị"""
   registerPushToken(deviceType: String, token: String!): Boolean!
 
+  """Hành khách gửi yêu cầu đặt chỗ"""
+  requestBooking(input: RequestBookingInput!): Booking!
+
   """Yêu cầu gửi mã OTP để đặt lại mật khẩu"""
   requestForgotPasswordOtp(email: String!): GenericResponse!
 
@@ -212,6 +283,9 @@ type Mutation {
   """Xác thực và đặt lại mật khẩu mới"""
   resetPassword(input: ResetPasswordInput!): GenericResponse!
 
+  """Tài xế chấp nhận hoặc từ chối yêu cầu đặt chỗ"""
+  respondBooking(input: RespondBookingInput!): Booking!
+
   """Gửi thử nghiệm Push Notification cho chính người dùng hiện tại"""
   sendTestNotification(body: String = "Đây là thông báo thử nghiệm từ hệ thống Firebase Cloud Messaging!", title: String = "RouteShare: Thử nghiệm thông báo 🔔"): Boolean!
 
@@ -220,6 +294,9 @@ type Mutation {
 
   """Hoàn tất đăng ký tài khoản với mã xác thực OTP"""
   signUp(input: SignUpInput!): AuthResponse!
+
+  """Tài xế bắt đầu hành trình chuyến đi"""
+  startTrip(tripId: ID!): Trip!
 
   """Nộp giấy tờ xác thực tài xế (CCCD hoặc Bằng lái xe)"""
   submitDriverVerification(input: SubmitDriverVerificationInput!): DriverVerification!
@@ -297,6 +374,9 @@ type Query {
   adminSystemSettings: AppSettings!
   appSettings: AppSettings!
 
+  """Chi tiết một lượt đặt chỗ"""
+  bookingDetail(id: ID!): Booking!
+
   """Tính tuyến đường lái xe qua Goong Maps (Direction API)"""
   computeRoute(destination: LatLngInput!, origin: LatLngInput!): ComputedRoute!
 
@@ -307,6 +387,9 @@ type Query {
 
   """Lấy thông tin tài khoản đang đăng nhập"""
   me: User!
+
+  """Danh sách đặt chỗ của hành khách hiện tại"""
+  myBookings(status: BookingStatus): [Booking!]!
 
   """Lấy thông tin hồ sơ tài xế của người dùng hiện tại"""
   myDriverProfile: DriverProfile
@@ -340,8 +423,17 @@ type Query {
   """Lấy tuyến đã xác nhận và giới hạn điểm nghỉ hiện tại"""
   tripBaseline(baselineRouteId: ID!): TripBaselineView!
 
+  """Danh sách hành khách đặt chỗ trên chuyến đi của tài xế"""
+  tripBookings(tripId: ID!): [Booking!]!
+
   """Chi tiết chuyến đi"""
   tripDetail(id: ID!): Trip!
+
+  """Danh sách đánh giá của chuyến đi"""
+  tripReviews(tripId: ID!): [Review!]!
+
+  """Danh sách đánh giá của người dùng (tài xế hoặc hành khách)"""
+  userReviews(userId: ID!): [Review!]!
 }
 
 input RegisterDriverProfileInput {
@@ -349,11 +441,46 @@ input RegisterDriverProfileInput {
   experienceYears: Int! = 0
 }
 
+input RequestBookingInput {
+  dropoffStopId: ID!
+  pickupStopId: ID!
+  seatsBooked: Int! = 1
+  tripId: ID!
+}
+
 input ResetPasswordInput {
   email: String
   newPassword: String!
   otp: String
   resetToken: String
+}
+
+input RespondBookingInput {
+  bookingId: ID!
+  decision: BookingDecision!
+  reason: String
+}
+
+type Review {
+  booking: Booking
+  bookingId: ID!
+  comment: String
+  createdAt: DateTime!
+  id: ID!
+  rating: Int!
+  reviewee: User
+  revieweeId: ID!
+  reviewer: User
+  reviewerId: ID!
+  role: ReviewRole!
+  trip: Trip
+  tripId: ID!
+}
+
+"""Vai trò đánh giá trong chuyến đi"""
+enum ReviewRole {
+  DRIVER_TO_PASSENGER
+  PASSENGER_TO_DRIVER
 }
 
 type RouteLegData {
