@@ -2,7 +2,6 @@ import { StorageService } from '../../../core/storage/storage.service';
 import { Test, TestingModule } from '@nestjs/testing';
 import { getRepositoryToken } from '@nestjs/typeorm';
 import { ConfigService } from '@nestjs/config';
-import { EventEmitter2 } from '@nestjs/event-emitter';
 import { BadRequestException, ConflictException, ForbiddenException, NotFoundException } from '@nestjs/common';
 import { VehiclesService } from './vehicles.service';
 import { Vehicle } from '../entities/vehicle.entity';
@@ -19,7 +18,6 @@ describe('VehiclesService', () => {
   let driverProfileRepo: any;
   let driversService: any;
   let configService: any;
-  let eventEmitter: any;
 
   const mockProfile: Partial<DriverProfile> = {
     id: 'uuid-driver-1',
@@ -74,9 +72,6 @@ describe('VehiclesService', () => {
       get: jest.fn((key: string, defaultValue?: any) => defaultValue || 'development'),
     };
 
-    eventEmitter = {
-      emit: jest.fn(),
-    };
 
     const module: TestingModule = await Test.createTestingModule({
       providers: [
@@ -87,7 +82,6 @@ describe('VehiclesService', () => {
         { provide: getRepositoryToken(DriverProfile), useValue: driverProfileRepo },
         { provide: DriversService, useValue: driversService },
         { provide: ConfigService, useValue: configService },
-        { provide: EventEmitter2, useValue: eventEmitter },
       ],
     }).compile();
 
@@ -199,7 +193,6 @@ describe('VehiclesService', () => {
 
       expect(result.status).toBe(VerificationStatus.APPROVED);
       expect(vehicleRepo.save).toHaveBeenCalled();
-      expect(eventEmitter.emit).toHaveBeenCalledWith('vehicle.verification.approved', expect.any(Object));
     });
   });
 

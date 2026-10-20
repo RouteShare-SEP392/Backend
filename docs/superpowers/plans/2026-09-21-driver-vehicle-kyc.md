@@ -6,7 +6,7 @@
 
 **Architecture:** Modular Monolith theo kiến trúc NestJS + TypeORM + GraphQL Code-First. Quản lý hồ sơ tài xế và phương tiện với trạng thái xác thực riêng biệt (`PENDING`, `APPROVED`, `REJECTED`), hỗ trợ upload ảnh S3 qua Presigned URL (kèm Dev mock fallback), cơ chế đối soát tương thích 2 lớp giữa Hạng GPLX (`licenseClass`) và Loại xe (`vehicleType`), và phát domain events khi xét duyệt KYC.
 
-**Tech Stack:** NestJS, TypeScript, TypeORM, PostgreSQL (RDS), GraphQL (Apollo Code-First), `@nestjs/event-emitter`, `@nestjs/jwt`, `@nestjs/config`.
+**Tech Stack:** NestJS, TypeScript, TypeORM, PostgreSQL (RDS), GraphQL (Apollo Code-First), `@nestjs/jwt`, `@nestjs/config`.
 
 **Spec:** [`docs/superpowers/specs/2026-09-21-driver-vehicle-kyc-design.md`](file:///d:/Users/ADMIN/Desktop/RouteShareProject/docs/superpowers/specs/2026-09-21-driver-vehicle-kyc-design.md)
 
@@ -127,40 +127,7 @@
 
 ---
 
-### Task 4: Domain Events cho Phê Duyệt & Từ Chối KYC
-
-**Files:**
-- Create: `src/modules/drivers/events/driver-verification-approved.event.ts`
-- Create: `src/modules/drivers/events/driver-verification-rejected.event.ts`
-- Create: `src/modules/vehicles/events/vehicle-verification-approved.event.ts`
-- Create: `src/modules/vehicles/events/vehicle-verification-rejected.event.ts`
-- Test: `src/modules/drivers/events/driver-events.spec.ts`
-
-**Interfaces:**
-- Consumes: `DomainEvent` base class từ `src/core/events/domain-event.base.ts`
-- Produces:
-  - `DriverVerificationApprovedEvent(driverId, userId, verificationType, licenseClass)`
-  - `DriverVerificationRejectedEvent(driverId, userId, reason)`
-  - `VehicleVerificationApprovedEvent(vehicleId, driverId, vehicleType, plateNumber)`
-  - `VehicleVerificationRejectedEvent(vehicleId, driverId, reason)`
-
-- [ ] **Step 1: Implement Event Classes**
-  Kế thừa `DomainEvent`, cung cấp `eventName`, payload và metadata.
-
-- [ ] **Step 2: Write unit test for events**
-  Xác nhận event auto-generate UUID `eventId`, `occurredAt`, payload truyền vào.
-
-- [ ] **Step 3: Run test**
-  Chạy: `npx jest src/modules/drivers/events/driver-events.spec.ts`
-  Kết quả mong đợi: PASS.
-
-- [ ] **Step 4: Commit**
-  `git add src/modules/drivers/events/ src/modules/vehicles/events/`
-  `git commit -m "feat(events): add domain events for driver and vehicle KYC status transitions"`
-
----
-
-### Task 5: Drivers Module (Service, Resolvers, DTOs & TDD)
+### Task 4: Drivers Module (Service, Resolvers, DTOs & TDD)
 
 **Files:**
 - Create: `src/modules/drivers/dto/register-driver-profile.input.ts`
@@ -184,7 +151,7 @@
   Test các nghiệp vụ:
   - Đăng ký hồ sơ tài xế (`bio`, `experienceYears`).
   - Nộp giấy tờ CCCD / GPLX (`licenseClass` bắt buộc khi nộp GPLX, không được để trống).
-  - Admin duyệt hồ sơ: Nếu có cả CCCD và GPLX `APPROVED`, tự động đổi trạng thái `driver_profiles.verificationStatus` sang `APPROVED` và emit event.
+  - Admin duyệt hồ sơ: Nếu có cả CCCD và GPLX `APPROVED`, tự động đổi trạng thái `driver_profiles.verificationStatus` sang `APPROVED`.
   - Admin từ chối: yêu cầu bắt buộc có `rejectionReason`.
   - Hỗ trợ cờ `AUTO_APPROVE_KYC=true` khi chạy dev: tự động duyệt sau khi submit.
 
@@ -205,7 +172,7 @@
 
 ---
 
-### Task 6: Vehicles Module (Service, License Compatibility & TDD)
+### Task 5: Vehicles Module (Service, License Compatibility & TDD)
 
 **Files:**
 - Create: `src/modules/vehicles/dto/create-vehicle.input.ts`
@@ -253,7 +220,7 @@
 
 ---
 
-### Task 7: Driver Eligibility Guard & Resolver Integration
+### Task 6: Driver Eligibility Guard & Resolver Integration
 
 **Files:**
 - Create: `src/common/guards/require-approved-driver.guard.ts`
@@ -284,11 +251,11 @@
 
 ---
 
-### Task 8: End-to-End Verification & TypeScript Build
+### Task 7: End-to-End Verification & TypeScript Build
 
 - [ ] **Step 1: Run all unit tests**
   Chạy: `npm test -- --passWithNoTests`
-  Đảm bảo 100% test suites (auth, users, drivers, vehicles, storage, guards, events) đều pass.
+  Đảm bảo 100% test suites (auth, users, drivers, vehicles, storage, guards) đều pass.
 
 - [ ] **Step 2: Run NestJS production build**
   Chạy: `npm run build`

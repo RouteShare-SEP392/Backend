@@ -24,6 +24,7 @@
 - Keep module services and their unit tests in `src/modules/<module>/services/`; keep queue processors in `queues/`.
 - Use a NestJS/GraphQL code-first modular monolith with TypeORM/PostgreSQL/PostGIS. Keep resolvers thin; business logic belongs in services/domain engines.
 - Use domain events for business milestones and asynchronous notification/audit/wallet effects, never pure CRUD. Do not introduce microservices or Kafka; retain Redis for OTP and BullMQ for recurring trips.
+- Driver and vehicle verification submission/review use direct synchronous service calls; do not emit KYC approval/rejection events.
 - Derive user ownership from verified JWT @CurrentUser(), never client userId. Authenticate before role checks; roles are ADMIN/USER, with driver eligibility derived from approved profiles/verifications.
 - Authentication is native NestJS/Passport JWT, without Clerk. Phone is unique and required; SMS OTP lives in Redis for 5 minutes. Use bcrypt with minimum 8 characters; do not add arbitrary password complexity.
 - Validate required environment variables at startup and fail fast. Use whitelist, forbidNonWhitelisted, and transform in the global validation pipe.

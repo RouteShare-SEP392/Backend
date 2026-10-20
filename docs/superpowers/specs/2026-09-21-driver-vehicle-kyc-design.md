@@ -29,8 +29,7 @@ Hệ thống RouteShare đã hoàn thiện phân hệ Authentication & User cơ 
    - Admin phê duyệt/từ chối hồ sơ và phương tiện.
    - Cơ chế `AUTO_APPROVE_KYC` phục vụ phát triển & test nhanh trong môi trường DEV.
 5. Triển khai Guard `@RequireApprovedDriver()` và GraphQL Field Resolvers để bảo vệ các mutation tạo chuyến đi sau này.
-6. Phát domain events (`DriverVerificationApprovedEvent`, `DriverVerificationRejectedEvent`, `VehicleVerificationApprovedEvent`) qua EventEmitter nội bộ.
-7. Viết unit test đạt chuẩn TDD cho toàn bộ business logic.
+6. Viết unit test đạt chuẩn TDD cho toàn bộ business logic.
 
 ---
 
@@ -181,7 +180,7 @@ Toàn bộ thông báo lỗi và phản hồi trả về client 100% bằng ti�
 1. **Unit Tests (`src/modules/drivers/drivers.service.spec.ts`)**:
    - Kiểm tra tạo hồ sơ tài xế thành công.
    - Kiểm tra nộp xác thực CCCD & GPLX (trạng thái chuyển sang `PENDING` hoặc auto-approve nếu bật cờ).
-   - Kiểm tra Admin duyệt tài xế: chuyển sang `APPROVED`, phát domain event.
+   - Kiểm tra Admin duyệt tài xế: chuyển sang `APPROVED`.
    - Kiểm tra Admin từ chối: yêu cầu có lý do từ chối rõ ràng.
 2. **Unit Tests (`src/modules/vehicles/vehicles.service.spec.ts`)**:
    - Kiểm tra đăng ký xe với biển số duy nhất.

@@ -2,7 +2,6 @@ import { StorageService } from '../../../core/storage/storage.service';
 import { Test, TestingModule } from '@nestjs/testing';
 import { getRepositoryToken } from '@nestjs/typeorm';
 import { ConfigService } from '@nestjs/config';
-import { EventEmitter2 } from '@nestjs/event-emitter';
 import { NotFoundException, BadRequestException } from '@nestjs/common';
 import { DriversService } from './drivers.service';
 import { DriverProfile } from '../entities/driver-profile.entity';
@@ -17,7 +16,6 @@ describe('DriversService', () => {
   let driverProfileRepo: any;
   let driverVerificationRepo: any;
   let configService: any;
-  let eventEmitter: any;
 
   const mockProfile: Partial<DriverProfile> = {
     id: 'uuid-driver-1',
@@ -57,9 +55,6 @@ describe('DriversService', () => {
       get: jest.fn((key: string, defaultValue?: any) => defaultValue || 'development'),
     };
 
-    eventEmitter = {
-      emit: jest.fn(),
-    };
 
     const module: TestingModule = await Test.createTestingModule({
       providers: [
@@ -68,7 +63,6 @@ describe('DriversService', () => {
         { provide: getRepositoryToken(DriverProfile), useValue: driverProfileRepo },
         { provide: getRepositoryToken(DriverVerification), useValue: driverVerificationRepo },
         { provide: ConfigService, useValue: configService },
-        { provide: EventEmitter2, useValue: eventEmitter },
       ],
     }).compile();
 
@@ -193,7 +187,6 @@ describe('DriversService', () => {
         'uuid-driver-1',
         expect.objectContaining({ verificationStatus: VerificationStatus.APPROVED }),
       );
-      expect(eventEmitter.emit).toHaveBeenCalledWith('driver.verification.approved', expect.any(Object));
     });
   });
   describe('checkLicenseCompatibility', () => {
