@@ -1,4 +1,7 @@
 import { TripRouteLeg } from './entities/trip-route-leg.entity';
+import { TripLeg } from './entities/trip-leg.entity';
+import { TripSearchService } from './services/trip-search.service';
+import { TripRouteCandidatesService } from './services/trip-route-candidates.service';
 import { SettingsModule } from '../settings/settings.module';
 import { TripPreviewService } from './services/trip-preview.service';
 import { Module } from '@nestjs/common';
@@ -18,7 +21,7 @@ import { TripLifecycleProcessor } from './queues/trip-lifecycle.processor';
 
 @Module({
   imports: [
-    TypeOrmModule.forFeature([Trip, TripStop, TripPricing, TripRouteLeg]),
+    TypeOrmModule.forFeature([Trip, TripStop, TripPricing, TripRouteLeg, TripLeg]),
     BullModule.registerQueue({
       name: TRIP_LIFECYCLE_QUEUE,
     }),
@@ -27,7 +30,7 @@ import { TripLifecycleProcessor } from './queues/trip-lifecycle.processor';
     SettingsModule,
     DriversModule,
   ],
-  providers: [TripPreviewService, TripsService, TripsResolver, TripLifecycleProcessor],
+  providers: [TripPreviewService, TripsService, TripSearchService, TripRouteCandidatesService, TripsResolver, TripLifecycleProcessor],
   exports: [TripsService, BullModule],
 })
 export class TripsModule {}

@@ -3,12 +3,8 @@ import * as dotenv from 'dotenv';
 
 dotenv.config();
 
-// Only run live RDS tests if explicit flag is set or non-local DB_HOST is present and not on CI
-const shouldRunLiveDbTest =
-  process.env.RUN_LIVE_DB_TESTS === 'true' ||
-  (Boolean(process.env.DB_HOST) &&
-    !['localhost', '127.0.0.1'].includes(process.env.DB_HOST!) &&
-    process.env.CI !== 'true');
+// A remote database must never be contacted just because .env contains its address.
+const shouldRunLiveDbTest = process.env.RUN_LIVE_DB_TESTS === 'true';
 
 const testSuite = shouldRunLiveDbTest ? describe : describe.skip;
 

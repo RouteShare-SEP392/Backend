@@ -43,7 +43,7 @@
 
 - Reserve seats transactionally with a pessimistic trip write lock. Enforce capacity on every overlapping leg; keep trip, booking, and payment state machines separate and use their actual code enums/master context.
 - Trip creation must reject driver/vehicle schedule overlaps with the 30-minute buffer.
-- Search in PostGIS using ST_DWithin on trip_stops.location::geography, ordered pickup-before-dropoff, and pickup arrival time windows. Do not filter whole trip lists in Node.js; the search radius ceiling is 5 km, with the default supplied by system settings.
+- Search in PostGIS using ST_DWithin on trip_route_legs.geometry::geography, ordered route positions, and interpolated pickup time windows. Do not filter whole trip lists in Node.js; the search radius ceiling is 5 km, with the default supplied by system settings.
 - Trip transitions emit stakeholder notifications after commit, including driver expiry and driver/passenger cancellation notices with suggested alternatives.
 - Trip state and violation writes share a transaction. Lock driver profiles and deduplicate strikes by trip/type; strike three revokes driver approval until admin review.
 - Until cancellation/passenger lookup is implemented, booked-trip no-show jobs fail visibly without cancellation/penalty. Never claim a refund without an actual result.

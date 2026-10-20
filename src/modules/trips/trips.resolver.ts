@@ -4,6 +4,7 @@ import { TripRoutePreview } from './dto/trip-route-preview.dto';
 import { Resolver, Query, Mutation, Args, ID } from '@nestjs/graphql';
 import { UseGuards } from '@nestjs/common';
 import { TripsService } from './services/trips.service';
+import { TripSearchService } from './services/trip-search.service';
 import { Trip } from './entities/trip.entity';
 import { CreateTripInput } from './dto/create-trip.input';
 import { SearchTripsInput } from './dto/search-trips.input';
@@ -19,6 +20,7 @@ export class TripsResolver {
   constructor(
     private readonly tripsService: TripsService,
     private readonly previewService: TripPreviewService,
+    private readonly searchService: TripSearchService,
   ) {}
 
   @Query(() => TripRoutePreview, {
@@ -60,9 +62,9 @@ export class TripsResolver {
   @Public()
   @Query(() => [TripSearchMatch], {
     description:
-      'Tìm chuyến PUBLISHED phù hợp (v1: query trực tiếp bảng trips theo điểm đón/đến, giờ, số ghế)',
+      'Tìm chuyến và số ghế còn trống theo quãng đường đón–trả trên tuyến',
   })
   async searchTrips(@Args('input') input: SearchTripsInput): Promise<TripSearchMatch[]> {
-    return this.tripsService.searchTrips(input);
+    return this.searchService.search(input);
   }
 }

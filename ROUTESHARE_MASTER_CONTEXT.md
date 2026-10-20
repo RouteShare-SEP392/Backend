@@ -526,13 +526,13 @@ Table trip_legs {
   route_leg_id uuid [unique, not null]
   from_stop_id uuid [not null]
   to_stop_id uuid [not null]
-  sequence int [not null]
+  sequence_order int [not null]
   distance_meters int [not null]
   cost_per_km decimal(10,2) [not null]
   segment_cost decimal(12,2) [not null]
 
   indexes {
-    (trip_id, sequence) [unique]
+    (trip_id, sequence_order) [unique]
     (trip_id, id) [unique]
   }
 }
@@ -540,12 +540,8 @@ Table trip_legs {
 Table trip_pricing {
   id uuid [pk]
   trip_id uuid [unique, not null]
-  driver_cost_per_km decimal(10,2) [not null]
-  recommended_cost_per_km decimal(10,2) [not null]
-  min_allowed_cost_per_km decimal(10,2) [not null]
-  max_allowed_cost_per_km decimal(10,2) [not null]
-  created_at timestamp [default: \`now()\`]
-  updated_at timestamp [default: \`now()\`]
+  base_cost_per_km decimal(10,2) [not null]
+  total_estimated_fare decimal(12,2) [not null]
 }
 
 // =====================================================
@@ -597,6 +593,7 @@ Table bookings {
 Table booking_segments {
   id uuid [pk]
   booking_id uuid [not null]
+  trip_id uuid [not null] // composite FK keeps booking and trip leg on the same trip
   trip_leg_id uuid [not null]
   start_fraction decimal(12,9) [not null]
   end_fraction decimal(12,9) [not null]
@@ -878,6 +875,7 @@ Ref: bookings.pickup_trip_leg_id > trip_legs.id
 Ref: bookings.dropoff_trip_leg_id > trip_legs.id
 Ref: bookings.cancelled_by > users.id
 Ref: booking_segments.booking_id > bookings.id
+Ref: booking_segments.trip_id > trips.id
 Ref: booking_segments.trip_leg_id > trip_legs.id
 Ref: booking_stop_events.booking_id > bookings.id
 Ref: booking_stop_events.trip_leg_id > trip_legs.id
@@ -1130,7 +1128,7 @@ Ref: system_settings.updated_by > users.id
 - New policy applies only to new creation/search requests, never existing prices/schedules. Omitted radius uses configuration; explicit radius still respects the 5km ceiling. Admin updates require authorization and a transaction. Minimum departure lead time is configurable from 1 to 1,440 minutes.
 
 ## Along-route booking foundation - approved 20/10/2026
-- Scope: persist fixed trip legs and partial booking segments; search passenger-selected points along saved route and calculate seat availability. Booking creation/approval, payment, and outbox integration follow separately.
+- Scope: persist fixed trip legs and partial booking segments; search passenger-selected points along saved route and calculate seat availability. The backend foundation now has schema, trip-leg persistence, route search, and interval capacity; booking creation/approval, payment, and outbox integration follow separately.
 - Fixed driver legs and partial booking intervals are the approved representation. Passenger endpoints never add `trip_stops` to a published itinerary. Search ignores PENDING bookings for capacity and returns distinct passages on route loops.
 - Detailed contract: `Backend/docs/superpowers/specs/2026-10-20-along-route-booking-foundation-design.md`.
 
@@ -1138,9 +1136,9 @@ Ref: system_settings.updated_by > users.id
 - Approved booking modes: automatic approval covers every booking meeting route, time, seat, and other eligibility conditions, including passenger-selected pickup/dropoff along the route. Drivers are responsible for stopping feasibility; do not add separate location approval or restrict automatic approval to driver-published stops. Manual mode lets drivers preview and approve/reject.
 - Scheduled driver rests are optional visit/rest milestones, not mandatory pickup/dropoff stops and not a determinant of booking approval mode. Waiting must affect downstream pass-by times and trip completion ETA.
 
-- Driver rests do not restrict all passenger pickup/dropoff locations. Product intent permits safely stoppable locations along the route, without assuming every polyline coordinate is legal. The along-route foundation design is approved; implementation is pending. Current matching still uses trip_stops.
+- Driver rests do not restrict all passenger pickup/dropoff locations. Product intent permits safely stoppable locations along the route, without assuming every polyline coordinate is legal. The along-route foundation is implemented in backend search; passenger booking commands and frontend integration are pending.
 - The system calculates arrival at each rest stop; drivers choose departure time, not wait duration. Departure must be no earlier than arrival and no later than arrival plus the configured wait limit, default 30 minutes per stop. This is distinct from the schedule-conflict buffer.
-- Approved phase A: maximum 5 rests; maxStopWaitMinutes is an integer from 1 to 1440, default 30. Preserve selected departures while valid; route/ETA changes that invalidate them block publication and require reselection instead of silently shifting appointments. Admin changes do not rewrite published trips. Phase B route-position/search/capacity design is specified separately; its implementation is pending.
+- Approved phase A: maximum 5 rests; maxStopWaitMinutes is an integer from 1 to 1440, default 30. Preserve selected departures while valid; route/ETA changes that invalidate them block publication and require reselection instead of silently shifting appointments. Admin changes do not rewrite published trips. Phase B route-position/search/capacity backend foundation is implemented; booking commands and frontend integration are pending.
 - Agreed clarification: the system checks route/direction compatibility and calculates time, seats, and cost; it does not certify stopping legality. Drivers must confirm safe/legal pickup/dropoff and arrange alternatives when necessary. Departure limits apply to scheduled driver rests, not automatically to every pickup/dropoff. trip_route_legs stores travel metadata for routing/scheduling; it does not replace booking_segments or reservation state.
 
 
