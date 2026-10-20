@@ -46,9 +46,7 @@ export class RedisService implements OnModuleInit, OnModuleDestroy {
         });
 
       this.client.on('error', (err) => {
-        if (this.isConnected) {
-          this.logger.warn(`Redis connection issue: ${err.message}`);
-        }
+        // Im lặng khi Redis offline để không spam unhandled error ra terminal
         this.isConnected = false;
       });
 
@@ -410,15 +408,57 @@ export class RedisService implements OnModuleInit, OnModuleDestroy {
       expiresAt: Date.now() + ttlSeconds * 1000,
     });
   }
-  /** Tuyến draft là dữ liệu authoritative: không dùng fallback bộ nhớ riêng từng process. */
+  /** Tuyến draft là dữ liệu authoritative: không dùng fallback bộ nhớ riêng từng process trong production. */
   async getJsonStrict<T>(key: string): Promise<T | null> {
-    if (!this.isConnected || !this.client) throw new Error('Redis unavailable');
-    const raw = await this.client.get(key);
-    return raw === null ? null : (JSON.parse(raw) as T);
+    if (this.isConnected && this.client) {
+      const raw = await this.client.get(key);
+      return raw === null ? null : (JSON.parse(raw) as T);
+    }
+
+    // In development mode without Redis running, fallback to in-memory store
+    const isDev =
+      this.configService.get<string>('NODE_ENV') !== 'production' && !process.env.JEST_WORKER_ID;
+    if (isDev) {
+      this.cleanExpiredInMemory();
+      const entry = this.inMemoryStore.get(key);
+      if (entry && entry.expiresAt > Date.now()) {
+        try {
+          return JSON.parse(entry.value) as T;
+        } catch {
+          return null;
+        }
+      }
+      return null;
+    }
+
+    throw new Error('Redis unavailable');
   }
+
   async setJsonStrict<T>(key: string, data: T, ttlSeconds: number): Promise<void> {
-    if (!this.isConnected || !this.client || !Number.isInteger(ttlSeconds) || ttlSeconds <= 0)
-      throw new Error('Redis unavailable');
-    await this.client.set(key, JSON.stringify(data), 'EX', ttlSeconds);
+    if (!Number.isInteger(ttlSeconds) || ttlSeconds <= 0) {
+      throw new Error('Redis unavailable: invalid TTL');
+    }
+
+    if (this.isConnected && this.client) {
+      await this.client.set(key, JSON.stringify(data), 'EX', ttlSeconds);
+      return;
+    }
+
+    // In development mode without Redis running, fallback to in-memory store
+    const isDev =
+      this.configService.get<string>('NODE_ENV') !== 'production' && !process.env.JEST_WORKER_ID;
+    if (isDev) {
+      this.logger.warn(
+        `Redis unavailable for setJsonStrict(${key}). Using in-memory fallback in dev mode.`,
+      );
+      this.cleanExpiredInMemory();
+      this.inMemoryStore.set(key, {
+        value: JSON.stringify(data),
+        expiresAt: Date.now() + ttlSeconds * 1000,
+      });
+      return;
+    }
+
+    throw new Error('Redis unavailable');
   }
 }
