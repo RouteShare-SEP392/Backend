@@ -15,6 +15,8 @@ import { VehiclesModule } from "./modules/vehicles/vehicles.module";
 import { TripsModule } from "./modules/trips/trips.module";
 import { MapsModule } from "./modules/maps/maps.module";
 import { NotificationsModule } from "./modules/notifications/notifications.module";
+import { BookingsModule } from "./modules/bookings/bookings.module";
+import { ReviewsModule } from "./modules/reviews/reviews.module";
 
 import { BullModule } from "@nestjs/bullmq";
 import { ConfigService } from "@nestjs/config";
@@ -30,6 +32,12 @@ import { ConfigService } from "@nestjs/config";
           port: Number(configService.get<number>("REDIS_PORT", 6379)),
           password: configService.get<string>("REDIS_PASSWORD") || undefined,
           maxRetriesPerRequest: null,
+          retryStrategy: (times) => {
+            if (times > 3) {
+              return null; // Dừng retry liên tục nếu máy dev không bật Redis
+            }
+            return 2000;
+          },
         },
       }),
     }),
@@ -48,6 +56,8 @@ import { ConfigService } from "@nestjs/config";
     TripsModule,
     SettingsModule,
     NotificationsModule,
+    BookingsModule,
+    ReviewsModule,
   ],
 })
 export class AppModule {}
