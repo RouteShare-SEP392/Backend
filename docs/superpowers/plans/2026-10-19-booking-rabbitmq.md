@@ -4,7 +4,7 @@
 
 **Goal:** Deliver recoverable booking-event notification processing with persisted notifications, RabbitMQ retries/DLQs, and controlled replay.
 
-**Architecture:** Business services append events with their transaction manager. An outbox relay publishes to RabbitMQ; separate consumers persist notifications and deliver push. API and worker use the same codebase; existing unrelated in-memory events and BullMQ jobs remain unchanged.
+**Architecture:** Business services append events with their transaction manager. An outbox relay publishes to RabbitMQ; the booking consumer persists notifications and then calls the existing Firebase push service. API and worker use the same codebase; existing unrelated in-memory events and BullMQ jobs remain unchanged.
 
 **Tech Stack:** NestJS, TypeScript, TypeORM, PostgreSQL/PostGIS, RabbitMQ AMQP 0-9-1, amqplib, Jest; existing Firebase Admin SDK.
 
@@ -49,9 +49,9 @@ Paths below are relative to Backend/ unless stated otherwise. Test files live be
 - core/messaging/adapters/: RabbitMQ publisher adapter and worker-managed channel binding.
 - core/messaging/messaging-publisher.module.ts: binds MESSAGE_PUBLISHER to RabbitMqPublisherAdapter for the worker.
 - core/messaging/queues/: relay poller, delivery dispatcher, consumer lifecycle.
-- modules/notifications/entities/: Notification and PushDelivery; retain existing UserPushToken.
-- modules/notifications/services/: durable notification handler, owner-scoped inbox, per-device push delivery.
-- modules/notifications/queues/: booking notification and push consumers.
+- modules/notifications/entities/: retain existing UserPushToken; messaging records use migration-owned tables.
+- modules/notifications/services/: durable notification handler, owner-scoped inbox, best-effort phone push through the existing Firebase service.
+- modules/notifications/queues/: booking notification consumer.
 - worker.ts and worker.module.ts: worker-only composition; retain existing main.ts as API entry.
 - core/database/migrations/: messaging and notification tables, explicit registration in data-source.ts if required by current configuration.
 - test/messaging/: isolated infrastructure fixture, integration configuration and reliability scenarios.
@@ -64,7 +64,7 @@ Paths below are relative to Backend/ unless stated otherwise. Test files live be
 - Create core/messaging/contracts/{event-envelope.ts,messaging.constants.ts}.
 - Create modules/bookings/enums/booking-status.enum.ts and modules/bookings/events/{booking-event.constants.ts,booking-event.contract.ts,booking-event.contract.spec.ts}.
 - Create core/messaging/entities/{outbox-event.entity.ts,message-receipt.entity.ts,message-replay.entity.ts}.
-- Create modules/notifications/entities/{notification.entity.ts,push-delivery.entity.ts}.
+- Create the four messaging tables through a TypeORM migration; retain existing UserPushToken.
 - Create core/database/migrations/1792368000000-CreateBookingMessaging.ts.
 - Create core/messaging/services/messaging-config.service.ts and messaging-config.service.spec.ts.
 - Create test/messaging/{jest.config.json,local-fixture.ts,schema.integration-spec.ts}.
@@ -80,7 +80,7 @@ Paths below are relative to Backend/ unless stated otherwise. Test files live be
 - [ ] Write schema.integration-spec.ts: duplicate receipt key and notification identity reject duplicates; transaction rollback persists no rows; migration up/down works against isolated PostgreSQL.
 - [ ] Write messaging-config.service.spec.ts and contract tests: version 2 rejects; API starts without broker credentials, worker rejects missing credentials; zero/negative prefetch rejects; system expiry accepts null actor only for SYSTEM.
 - [ ] Run `node node_modules/jest/bin/jest.js --runInBand --runTestsByPath src/core/messaging/services/messaging-config.service.spec.ts`; expect missing implementation failure.
-- [ ] Implement contracts and migrations with spec fields/unique constraints. UUID IDs, timestamptz timestamps, JSONB envelope, indexed eligible outbox rows. Push delivery states: PENDING, SENT, SKIPPED_INVALID, SKIPPED_OWNERSHIP, SKIPPED_MISSING. No booking foreign key until real booking schema is integrated.
+- [ ] Implement contracts and migrations with spec fields/unique constraints. UUID IDs, timestamptz timestamps, JSONB envelope, indexed eligible outbox rows. No booking foreign key until real booking schema is integrated.
 - [ ] Add amqplib and its TypeScript definitions; pin a currently supported RabbitMQ image patch after checking official documentation. Use quorum retry queues with at-least-once dead-letter strategy and reject-publish overflow; verify supported broker settings. Ports bind locally, credentials come from environment, durable named volume is explicit.
 - [ ] Create test fixture requiring a dedicated local URL and test database name, rejecting nonlocal hosts. Add `test:messaging` invoking Jest with test/messaging/jest.config.json. Run `npm run test:messaging -- --runInBand schema`; expect migration/constraint tests pass. No execution against .env Azure configuration.
 
@@ -95,7 +95,7 @@ Paths below are relative to Backend/ unless stated otherwise. Test files live be
 - OutboxWriter.append(manager: EntityManager, envelope: EventEnvelope): Promise<void>.
 - EventPublisher.publish(exchange: string, routingKey: string, envelope: EventEnvelope, headers: DeliveryHeaders): Promise<void>; resolves only after confirm and route acceptance.
 - OutboxRelay.flushBatch(workerId: string): Promise<number>; defaults: batch 50, lease 30 seconds, poll 1 second. Fenced updates require matching leaseOwner; expired leases can be reclaimed.
-- EventEnvelope includes booking events and notification.push_requested; DeliveryHeaders carries retryAttempt and optional replayId outside the immutable envelope.
+- EventEnvelope includes booking events; DeliveryHeaders carries retryAttempt and optional replayId outside the immutable envelope.
 
 - [ ] Write outbox integration assertions: rollback leaves no outbox row; two relay workers do not own one live lease; broker outage leaves publishedAt null; acceptance followed by simulated crash republishes the identical eventId; stale lease owner cannot mark a reclaimed row published.
 - [ ] Run `npm run test:messaging -- --runInBand outbox`; expect missing services failure.
@@ -116,33 +116,25 @@ Paths below are relative to Backend/ unless stated otherwise. Test files live be
 - BookingNotificationService.handle(event: BookingEventEnvelope): Promise<void>.
 - NotificationInbox.list(userId: string, first: number, after?: string): Promise<NotificationPage>; first 1..100; stable createdAt/id cursor.
 - NotificationInbox.markRead(userId: string, notificationId: string): Promise<Notification>; repeated calls retain first readAt.
-- PushRequest payload: notificationId; eventId deterministically derived from source event, recipient and notification type (UUID v5 with a constant namespace).
+- A newly inserted notification triggers a generic phone push after the inbox transaction commits.
 - GraphQL myNotifications and markNotificationRead derive user ID exclusively from CurrentUser.
 
 - [ ] Write tests: all five booking events route to the approved recipient; automatic confirmation does not generate requested notification; cancelled event notifies the other stakeholder; expired event notifies passenger.
-- [ ] Write integration assertions: concurrent duplicates create exactly one receipt, one notification and one push-request outbox row; fault after receipt insert rolls back all effects; receipt is keyed by consumerName/eventId; stale transition event does not mutate booking state.
+- [ ] Write integration assertions: concurrent duplicates create exactly one receipt and one notification; fault after receipt insert rolls back all effects; receipt is keyed by consumerName/eventId; stale transition event does not mutate booking state.
 - [ ] Run `npm run test:messaging -- --runInBand notification`; expect missing handler failure.
-- [ ] Implement handler transaction, deterministic Vietnamese templates, notifications identity constraint, and push outbox insertion. ACK belongs to the delivery wrapper only after handle resolves. Add owner-scoped list/read APIs with existing JWT guard, error masking and pagination conventions.
+- [ ] Implement handler transaction, deterministic Vietnamese templates, notifications identity constraint, and best-effort Firebase push after commit. ACK belongs to the delivery wrapper only after handle resolves. Add owner-scoped list/read APIs with existing JWT guard, error masking and pagination conventions.
 - [ ] Test cross-user markRead rejection, cursor stability for equal timestamps, invalid first/cursor, and duplicate markRead idempotency. Run matching service/resolver unit tests and notification integration tests; expect pass.
 
-## Task 4: Durable push delivery per device
+## Task 4: Reuse existing Firebase push
 
 **Files:**
-- Create modules/notifications/services/push-delivery.service.ts and push-delivery.service.spec.ts.
-- Create modules/notifications/queues/push-notification.consumer.ts.
-- Modify modules/notifications/services/firebase-notification.service.ts and its .spec.ts to expose per-token outcomes without breaking existing sendToUsers behavior.
-- Create test/messaging/push.integration-spec.ts.
+- Update modules/notifications/services/booking-notification.service.ts and worker composition.
+- Keep FirebaseNotificationService as the shared phone push transport.
+- Cover duplicate event delivery and Firebase failure in notification service tests.
 
-**Interfaces:**
-- PushDeliveryService.handle(request: PushRequestEnvelope): Promise<void>.
-- FirebaseNotificationService.sendToTokens(tokens: string[], payload: PushNotificationPayload): Promise<PushTokenResult[]>; each result maps its input token to success, invalid, or transient. Existing sendToUsers remains available to unrelated listeners.
-- Claim unfinished per-device targets with expiring leases; never hold database locks during FCM calls. Unique (notificationId,deviceTokenId) snapshot is created once per request.
-
-- [ ] Write tests: two tokens, one success and one timeout, retries only timeout; invalid token removed and terminal; no tokens completes; 501 tokens split into at most 500 per call; later batch failure does not resend earlier successes.
-- [ ] Add tests for token reassignment/deletion before retry, concurrent duplicate delivery, expired delivery lease, and crash after provider success before persistence. Assert former-owner delivery skipped when reassignment is visible at the ownership check; document unavoidable external check/send race and duplicate-push window.
-- [ ] Run push service unit test; expect failure before implementation.
-- [ ] Implement durable target snapshot, fenced lease claims, owner revalidation immediately before send, per-device terminal persistence and sanitized errors. Only mark the push request processed when all targets terminate; transient targets make processing retryable. Database receipt alone must not suppress unfinished push work.
-- [ ] Run `npm run test:messaging -- --runInBand push` and Firebase unit tests; expect pass. Preserve atomic token reassignment and owner-scoped unregister semantics.
+- [ ] After the receipt and notification transaction commits, send a generic phone alert only for a newly inserted notification.
+- [ ] Do not create a separate push event, queue, or per-device persistence tables. Push is best effort; a crash or Firebase failure can leave the in-app notification without a phone alert.
+- [ ] Verify duplicate deliveries do not create a second inbox row or trigger another normal push attempt.
 
 ## Task 5: Retry, DLQ, and audited replay
 
@@ -161,7 +153,7 @@ Paths below are relative to Backend/ unless stated otherwise. Test files live be
 - [ ] Run `npm run test:messaging -- --runInBand retry replay`; expect missing implementation failure.
 - [ ] Implement durable retry queues per consumer/delay with explicit routing back to work queues, terminal DLQs without expiry, and publish-confirm-before-ACK. Reconnection recovers unfinished originals. Test pinned broker at-least-once TTL forwarding with target unavailable; message remains recoverable.
 - [ ] Implement bounded DLQ scan: unmatched deliveries are requeued without loss, not looked up as random-access queue records. Persist replay intent, republish matching message with same eventId plus replayId/reset retryAttempt, then ACK source and record outcome. Restrict CLI to authenticated ADMIN operators; reason required; no general publish endpoint.
-- [ ] Test unauthorized replay rejection, repeated replay, crash after republish before source ACK, and incomplete replay recovery. Completed notification and successful push targets remain deduplicated.
+- [ ] Test unauthorized replay rejection, repeated replay, crash after republish before source ACK, and incomplete replay recovery. Completed notifications remain deduplicated; phone push has no separate retry record.
 - [ ] Run policy unit tests and focused retry/replay integration tests against isolated local resources. Broker retry timing and forwarding behavior require verification before release; production defaults must not be shortened for tests.
 
 ## Task 6: Separate runtime and observability
@@ -178,7 +170,7 @@ Paths below are relative to Backend/ unless stated otherwise. Test files live be
 - MessagingHealth.snapshot(): Promise<{ready:boolean; oldestOutboxAgeSeconds:number; pendingOutbox:number; retryCount:number; dlqCount:number}>; expose via existing health/metrics infrastructure if present, otherwise a worker-local diagnostics command.
 - Proposed scripts: start:worker uses compiled worker.js; messaging:replay uses a dedicated CLI entry point.
 
-- [ ] Implement role-specific module composition and monitoring: outbox backlog/age, ready/unacked queues, retries, DLQs, consumer state and per-device failures. Log eventId/correlationId/bookingId/attempt with sanitized errors. Keep Management and AMQP locally bound in development; document TLS and least-privilege production setup.
+- [ ] Implement role-specific module composition and monitoring: outbox backlog/age, ready/unacked queues, retries, DLQs, consumer state and Firebase push failures. Log eventId/correlationId/bookingId/attempt with sanitized errors. Keep Management and AMQP locally bound in development; document TLS and least-privilege production setup.
 - [ ] Run `npm run build` and focused event/lifecycle/notification tests. Run opt-in messaging integration only against guarded disposable local resources; report single-node loss and external-push limitations. Update implementation status in master contexts only to reflect demonstrated behavior.
 
 ## Task 7: Real booking integration — prerequisite gate
@@ -205,6 +197,6 @@ Paths below are relative to Backend/ unless stated otherwise. Test files live be
 
 ## Review and execution handoff
 
-Self-review mapping: every messaging acceptance scenario in the spec is covered by Tasks 1-6. Capacity, authorization of booking commands, and expiry scenarios require Task 7 and the separate booking design. The plan deliberately exposes this prerequisite instead of inventing a route model. Data interfaces, delay values, and deduplication keys are shared across tasks; push completion is distinct from notification receipt completion.
+Self-review mapping: every messaging acceptance scenario in the spec is covered by Tasks 1-6. Capacity, authorization of booking commands, and expiry scenarios require Task 7 and the separate booking design. The plan deliberately exposes this prerequisite instead of inventing a route model. Data interfaces, delay values, and deduplication keys are shared across tasks; phone push is best effort after notification receipt completion.
 
 Review this written plan before implementation. Execution method remains inline with superpowers:executing-plans. Task completion does not authorize commits; prepare reviewable changes and report focused verification results.

@@ -6,7 +6,11 @@ import { getMessaging } from 'firebase-admin/messaging';
 import * as path from 'path';
 import * as fs from 'fs';
 import { UserPushToken } from '../entities/user-push-token.entity';
-import { PushTokenResult } from './push-delivery.service';
+
+export interface PushTokenResult {
+  token: string;
+  status: 'success' | 'invalid' | 'transient';
+}
 
 export interface PushNotificationPayload {
   title: string;

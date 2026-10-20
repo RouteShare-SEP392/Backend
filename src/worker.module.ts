@@ -1,8 +1,8 @@
 import { Module, OnApplicationShutdown } from '@nestjs/common';
 import { DataSource } from 'typeorm';
+import { join } from 'path';
 import { MessagingWorker } from './core/messaging/queues/messaging-worker';
 import { MessagingHealth } from './core/messaging/services/messaging-health.service';
-import { PushDeliveryService } from './modules/notifications/services/push-delivery.service';
 import { FirebaseNotificationService } from './modules/notifications/services/firebase-notification.service';
 import { UserPushToken } from './modules/notifications/entities/user-push-token.entity';
 import { MessagingPublisherModule } from './core/messaging/messaging-publisher.module';
@@ -25,12 +25,12 @@ class WorkerDatabase extends DataSource implements OnApplicationShutdown {
                     throw new Error('DB_PORT không hợp lệ.');
                 return new WorkerDatabase({ type: 'postgres', host: process.env.DB_HOST, port,
                     username: process.env.DB_USERNAME, password: process.env.DB_PASSWORD, database: process.env.DB_DATABASE,
-                    ssl: process.env.DB_SSL === 'true' ? { rejectUnauthorized: true } : false, entities: [], synchronize: false }).initialize();
+                    ssl: process.env.DB_SSL === 'true' ? { rejectUnauthorized: true } : false,
+                    entities: [join(__dirname, '**', '*.entity.js'), join(__dirname, '**', '*.entity.ts')], synchronize: false }).initialize();
             } },
         { provide: FirebaseNotificationService, useFactory: (db: DataSource) => new FirebaseNotificationService(db.getRepository(UserPushToken)), inject: [DataSource] },
-        { provide: PushDeliveryService, useFactory: (db: DataSource, fcm: FirebaseNotificationService) => new PushDeliveryService(db, fcm), inject: [DataSource, FirebaseNotificationService] },
         { provide: MessagingHealth, useFactory: (db: DataSource) => new MessagingHealth(db), inject: [DataSource] },
-        { provide: MessagingWorker, useFactory: (db: DataSource, push: PushDeliveryService, health: MessagingHealth, publisher: MessagePublisher, channels: RabbitPublisherChannel) => new MessagingWorker(db, push, health, publisher, channels), inject: [DataSource, PushDeliveryService, MessagingHealth, MESSAGE_PUBLISHER, RabbitPublisherChannel] },
+        { provide: MessagingWorker, useFactory: (db: DataSource, push: FirebaseNotificationService, health: MessagingHealth, publisher: MessagePublisher, channels: RabbitPublisherChannel) => new MessagingWorker(db, push, health, publisher, channels), inject: [DataSource, FirebaseNotificationService, MessagingHealth, MESSAGE_PUBLISHER, RabbitPublisherChannel] },
     ] })
 export class WorkerModule {
 }

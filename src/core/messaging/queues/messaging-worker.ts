@@ -10,7 +10,7 @@ import { OutboxRelay } from '../services/outbox-relay.service';
 import { DeliveryDispatcher } from './delivery-dispatcher';
 import { QUEUES } from '../contracts/messaging.constants';
 import { BookingNotificationService } from '../../../modules/notifications/services/booking-notification.service';
-import { PushDeliveryService } from '../../../modules/notifications/services/push-delivery.service';
+import { FirebaseNotificationService } from '../../../modules/notifications/services/firebase-notification.service';
 import { MessagingHealth } from '../services/messaging-health.service';
 export class MessagingWorker implements OnModuleInit, OnModuleDestroy {
     private stopping = false;
@@ -21,7 +21,7 @@ export class MessagingWorker implements OnModuleInit, OnModuleDestroy {
     private tags: string[] = [];
     private active = new Set<Promise<void>>();
     private readonly logger = new Logger(MessagingWorker.name);
-    constructor(private readonly db: DataSource, private readonly push: PushDeliveryService, private readonly health: MessagingHealth,
+    constructor(private readonly db: DataSource, private readonly push: FirebaseNotificationService, private readonly health: MessagingHealth,
         private readonly publisher: MessagePublisher, private readonly publisherChannels: RabbitPublisherChannel) { }
     onModuleInit() { readMessagingConfig({ ...process.env, APP_ROLE: 'worker' }); this.running = this.run(); }
     private async run() {
@@ -43,7 +43,7 @@ export class MessagingWorker implements OnModuleInit, OnModuleDestroy {
                 this.consumerChannel.on('close', () => { disconnected = true; });
                 await this.consumerChannel.prefetch(cfg.prefetch);
                 const publisher = this.publisher, dispatch = new DeliveryDispatcher(this.consumerChannel, publisher);
-                const inbox = new BookingNotificationService(this.db), relay = new OutboxRelay(this.db, publisher);
+                const inbox = new BookingNotificationService(this.db, this.push), relay = new OutboxRelay(this.db, publisher);
                 this.tags = [];
                 for (const queue of QUEUES) {
                     const { consumerTag } = await this.consumerChannel.consume(queue, msg => {
@@ -51,7 +51,7 @@ export class MessagingWorker implements OnModuleInit, OnModuleDestroy {
                             disconnected = true;
                             return;
                         }
-                        const work = dispatch.handle(queue, msg, event => queue === QUEUES[0] ? inbox.handle(event) : this.push.handle(event))
+                        const work = dispatch.handle(queue, msg, event => inbox.handle(event))
                             .catch(() => { disconnected = true; this.logger.warn('MESSAGE_HANDOFF_FAILED'); })
                             .finally(() => this.active.delete(work));
                         this.active.add(work);

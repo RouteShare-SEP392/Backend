@@ -4,7 +4,7 @@
 
 Use RabbitMQ as an explicit capstone engineering objective: demonstrate recoverable delivery, idempotent processing, bounded retries, dead-letter inspection, and controlled replay. Keep one NestJS modular-monolith codebase with separate API and worker entry points.
 
-The first vertical slice covers booking request, confirmation, rejection, cancellation, pending-request expiry, persisted in-app notifications, and push delivery. Payment, actual boarding, fare finalization, migration of other domain events, and replacement of BullMQ are excluded. Redis retains OTP/cache responsibilities; BullMQ retains its existing scheduling responsibilities.
+The first vertical slice covers booking request, confirmation, rejection, cancellation, pending-request expiry, persisted in-app notifications, and best-effort phone push through the existing Firebase service. Payment, actual boarding, fare finalization, migration of other domain events, and replacement of BullMQ are excluded. Redis retains OTP/cache responsibilities; BullMQ retains its existing scheduling responsibilities.
 
 This document specifies the messaging subsystem and booking integration boundary. It does not resolve passenger-selected along-route points or segment construction. The complete passenger booking API depends on a separately reviewed route/segment contract; a messaging demonstration must not be presented as completion of that business flow.
 
@@ -46,17 +46,16 @@ Validate the envelope and payload before processing. Event notifications describ
 
 Proposed tables, implemented through migrations:
 
-- outbox_events: id/eventId, eventName, aggregateId, aggregateVersion, schemaVersion, payload/envelope, occurredAt, createdAt, publishedAt, attempts, nextAttemptAt, leaseOwner, leaseUntil, lastError. Unique eventId. Index eligible unpublished rows. Used for booking events and notification.push_requested events.
+- outbox_events: id/eventId, eventName, aggregateId, aggregateVersion, schemaVersion, payload/envelope, occurredAt, createdAt, publishedAt, attempts, nextAttemptAt, leaseOwner, leaseUntil, lastError. Unique eventId. Index eligible unpublished rows. Used for booking events.
 - notifications: id, eventId, recipientId, notificationType, bookingId, aggregateVersion, title, body, createdAt, readAt. Unique (eventId, recipientId, notificationType). Index (recipientId, createdAt, id). Store Vietnamese user-facing copy; list/read APIs enforce JWT ownership and use pagination.
 - message_receipts: consumerName, eventId, processedAt; unique (consumerName, eventId). Commit with database effects, never before them.
-- push_deliveries: id, notificationId, deviceTokenId, status, attempts, sentAt, lastError; unique (notificationId, deviceTokenId). Track each device independently. Revalidate current token ownership before sending; account switches must not disclose another user's notifications.
 - message_replays: id, sourceQueue, eventId, operatorId, reason, requestedAt, outcome. Do not log raw tokens or sensitive payloads.
 
-Notification consumer transaction: insert receipt, insert notification if absent, create a deterministic push request in outbox. Any failure rolls back all three. Duplicate delivery commits no additional notification or push request. Push requests reference notificationId, not a duplicated raw token list. Token targets are snapshotted durably on first push processing; retry only unfinished targets.
+Notification consumer transaction: insert receipt and notification together. Duplicate delivery creates no additional notification. After commit, a newly inserted notification triggers one generic phone push through the existing Firebase service. Push failure is logged and does not undo the in-app notification. A crash after commit but before Firebase can lose the phone alert; no separate push delivery record or retry is promised.
 
 ## Publishing and topology
 
-Use a durable topic exchange routeshare.booking.events.v1 and a durable work exchange routeshare.notification.work.v1. Proposed queues: booking.notifications.v1 and notification.push.v1, with separate retry queues and terminal DLQs. Routing keys are event names and notification.push_requested. Queue names and schema version are configuration contracts, not user-facing strings.
+Use the durable topic exchange routeshare.booking.events.v1 and queue booking.notifications.v1, with retry queues and a terminal DLQ. Routing keys are booking event names. Queue names and schema version are configuration contracts, not user-facing strings.
 
 The relay depends on EventPublisher; retry and replay depend on MessagePublisher, which also supports forwarding original message bytes. MessagingPublisherModule binds the MESSAGE_PUBLISHER token to RabbitMqPublisherAdapter. The worker owns connection/channel lifecycle and binds the active confirm channel through RabbitPublisherChannel. Each in-flight publish retains its original channel across reconnection. API business services only write the transactional outbox; they do not publish directly to RabbitMQ.
 
@@ -68,9 +67,9 @@ Use explicit retry publication with confirms and dedicated TTL retry queues rath
 
 ## Retry, DLQ, and replay
 
-Initial processing plus three delayed retries: 10 seconds, 60 seconds, 300 seconds. Preserve eventId and increment a transport attempt counter. Timeouts, service outages, and rate limits are transient. Invalid schemas and unsupported versions go directly to the consumer's DLQ. Exhausted transient failures go to that DLQ. Do not let a failing later batch resend successful earlier device targets.
+Initial processing plus three delayed retries: 10 seconds, 60 seconds, 300 seconds. Preserve eventId and increment a transport attempt counter. Timeouts, service outages, and rate limits are transient. Invalid schemas and unsupported versions go directly to the consumer's DLQ. Exhausted transient failures go to that DLQ.
 
-Expired/unregistered push tokens are removed using existing token lifecycle rules and their targets complete without retry. No eligible device token completes the push request without affecting the in-app notification. Push success followed by a crash before recording success can send a duplicate push: exactly-once external delivery is not promised.
+The existing Firebase service handles token lookup and removal of invalid tokens. Phone push is best effort after the inbox transaction; retry/DLQ guarantees apply to booking message processing and persisted notifications, not phone delivery.
 
 RabbitMQ Management supports inspection. Provide an operator-only CLI for bounded replay by source queue/eventId with a required reason. Persist replay intent, preserve eventId, reset the transport retry budget for this replay, and confirm republish before acknowledging the source DLQ delivery. Replays must remain harmless if repeated. Unfinished replay intent is observable/recoverable; no public unauthenticated replay endpoint or admin UI is included.
 
@@ -89,12 +88,12 @@ Use local disposable PostgreSQL/PostGIS and RabbitMQ; never remote Azure Postgre
 1. Booking rollback produces neither transition nor outbox event; successful confirmation atomically changes capacity and writes exactly one event.
 2. Concurrent confirmations for the last overlapping seat yield one success; PENDING requests do not consume capacity. Unauthorized callers cannot confirm/cancel another owner's booking.
 3. Stop RabbitMQ, commit a booking, restart RabbitMQ: the outbox eventually delivers the original event.
-4. Crash publisher after broker acceptance but before publishedAt: repeated delivery creates one notification and one durable push request per recipient.
+4. Crash publisher after broker acceptance but before publishedAt: repeated delivery creates one persisted notification per recipient.
 5. Crash notification consumer before/after commit and ACK: transaction rollback or receipt deduplication prevents partial and duplicate database effects.
 6. Simulate transient failure: observe 10/60/300-second retries and terminal DLQ. Invalid envelope goes directly to DLQ.
 7. Fail retry/DLQ publication or forwarding: no premature ACK and no silently lost original message.
-8. Mixed push batch succeeds/fails: retry only failed targets; invalid tokens and no-token cases terminate correctly. Reassigned tokens never receive former-owner content.
-9. Replay a DLQ message twice: one in-app notification, stable event identity, authorized operator audit, and no resend of recorded successful targets.
+8. A new notification calls the existing Firebase service once with a generic payload; duplicate event delivery does not call it again. Firebase failure leaves the inbox notification intact.
+9. Replay a DLQ message twice: one in-app notification, stable event identity, authorized operator audit, without duplicate inbox effects.
 10. Broker/worker restart preserves pending work on the configured volume. Out-of-order transition delivery does not regress booking state.
 11. Notification list/read operations reject cross-user access. Metrics reveal broker outage, stalled outbox, and nonempty DLQ.
 12. Expiry uses passenger pickup time even when later than trip departure. At the exact deadline, confirmation is rejected and expiry plus its outbox event commits. Race expiry against confirmation under the shared lock order; only one transition wins. Repeated scans, delayed scans, and worker restart do not duplicate expiry events; CONFIRMED bookings never expire through this path.

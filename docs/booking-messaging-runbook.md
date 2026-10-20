@@ -18,7 +18,7 @@ Integration tests are opt-in and require an independently provisioned, disposabl
 
 Run `npm run build`; existing API entry is `dist/main.js`, worker is `dist/worker.js`. Apply TypeORM migrations against the configured application database before starting the inbox or worker. Existing base migrations create users/user_push_tokens; the messaging migration creates only its own tables.
 
-API uses existing DB/JWT configuration and does not require AMQP_URL. Worker needs DB_HOST, DB_PORT, DB_USERNAME, DB_PASSWORD, DB_DATABASE, DB_SSL, AMQP_URL and optional AMQP_PREFETCH (1..100, default 10). Start `npm run start:worker`. Worker opens no GraphQL listener and does not start legacy lifecycle BullMQ consumers. A broker outage triggers reconnect/backoff while API commits can continue. Firebase credentials use existing FIREBASE_CREDENTIALS_PATH; missing Firebase credentials leaves push retryable rather than declaring success.
+API uses existing DB/JWT configuration and does not require AMQP_URL. Worker needs DB_HOST, DB_PORT, DB_USERNAME, DB_PASSWORD, DB_DATABASE, DB_SSL, AMQP_URL and optional AMQP_PREFETCH (1..100, default 10). Start `npm run start:worker`. Worker opens no GraphQL listener and does not start legacy lifecycle BullMQ consumers. A broker outage triggers reconnect/backoff while API commits can continue. Firebase credentials use existing FIREBASE_CREDENTIALS_PATH. Booking push uses the existing Firebase service after the in-app notification commits; Firebase failure is logged and does not roll back the stored notification.
 
 Remote broker connections require amqps. Restrict the vhost and management network; provision scoped publisher/consumer/operator accounts before nonlocal deployment. Keep broker credentials and ADMIN JWT out of shell history, source, logs and screenshots. A one-node quorum queue is not high availability and cannot survive permanent node/volume loss.
 
@@ -26,13 +26,13 @@ Remote broker connections require amqps. Restrict the vhost and management netwo
 
 Events: booking.requested, booking.confirmed, booking.rejected, booking.cancelled, booking.expired. They carry stable eventId, correlationId and aggregateVersion. Only real booking services may generate authoritative transitions; the consumer does not change booking state.
 
-The notification transaction inserts message_receipts, notifications, and a notification.push_requested outbox row. Uniqueness prevents duplicate inbox entries. Push requests snapshot target IDs durably, track each device separately, and revalidate token ownership. Successful targets are not resent during ordinary retry/replay. Visible pushes are generic; application detail is fetched using authenticated ownership checks. Provider success followed by a process crash before the database write can still duplicate an external push.
+The notification transaction inserts message_receipts and notifications. Uniqueness prevents duplicate inbox entries. After commit, a newly inserted notification triggers a generic push through the existing FirebaseNotificationService. Event redelivery with an existing receipt does not trigger another push. Push is best effort: a process crash between commit and Firebase, or a Firebase failure, can leave the in-app notification without a phone alert. No per-device delivery history or independent push retry is retained. The visible push carries only a notification ID; application detail requires an authenticated inbox read.
 
 GraphQL `myNotifications(first: Int = 20, after: String)` and `markNotificationRead(id: ID!)` derive ownership from JWT. Pagination preserves database timestamp precision. No public replay API is provided.
 
 ## Retry and DLQ
 
-Work queues: booking.notifications.v1 and notification.push.v1. Each has .retry.10000, .retry.60000, .retry.300000 queues and a .dlq. Retry queue TTL forwards via at-least-once quorum dead lettering with reject-publish overflow. Do not change to drop-head or at-most-once forwarding: that can discard pending messages during target outages.
+Work queue: booking.notifications.v1. It has .retry.10000, .retry.60000, .retry.300000 queues and a .dlq. Retry queue TTL forwards via at-least-once quorum dead lettering with reject-publish overflow. Do not change to drop-head or at-most-once forwarding: that can discard pending messages during target outages.
 
 Initial handling plus three transient retries, then DLQ. Permanent schema errors go directly to DLQ. Source ACK follows successful durable handoff; failed handoff closes/reconnects the consumer channel, recovering its unacknowledged delivery. Inspect .dlq and fix the root cause before replay. Never automatically expire or purge unresolved DLQ evidence.
 
@@ -42,7 +42,7 @@ Set MESSAGING_ADMIN_JWT to a short-lived valid access token for an ADMIN user in
 
 `npm run messaging:replay -- booking.notifications.v1.dlq EVENT_UUID "Root cause fixed" 100`
 
-The CLI verifies JWT signature/expiry and current database role. It scans at most 100 messages, preserves eventId, resets the retry attempt for this replay, confirms publication, then ACKs the source. Unmatched inspected messages are requeued. A bounded scan can return NOT_FOUND even if a deeper message exists; inspect queue order and repeat deliberately. Pending message_replays records indicate interrupted/ambiguous replay: inspect source/work queues and repeat for the same event. Consumer deduplication and per-target completion keep repeated replay safe.
+The CLI verifies JWT signature/expiry and current database role. It scans at most 100 messages, preserves eventId, resets the retry attempt for this replay, confirms publication, then ACKs the source. Unmatched inspected messages are requeued. A bounded scan can return NOT_FOUND even if a deeper message exists; inspect queue order and repeat deliberately. Pending message_replays records indicate interrupted/ambiguous replay: inspect source/work queues and repeat for the same event. Consumer deduplication keeps repeated replay from creating duplicate in-app notifications.
 
 ## Evidence and troubleshooting
 
@@ -52,11 +52,11 @@ The CLI verifies JWT signature/expiry and current database role. It scans at mos
 - Management UI: monitor Ready, Unacked, Consumers, retry queue depth and terminal DLQ depth. AMQP checkQueue alone does not expose Unacked; do not equate Ready with total outstanding work.
 - Broker unavailable: API may commit outbox records; after restart, verify published_at eventually fills and eventId stays unchanged.
 - Publisher crash after broker acceptance: lease eventually expires; redelivery must create one notification. Never mark a row sent on confirm if mandatory routing returned it.
-- No tokens/invalid tokens are terminal push outcomes, not failures of the stored notification. Mixed batches retry only transient targets.
+- A missing Firebase configuration or failed push does not remove the stored notification; inspect worker logs for the phone-alert failure.
 
 ## Data model implementation notes
 
-Persistence services use parameterized PostgreSQL statements and caller-supplied TypeORM EntityManager transactions. Messaging tables are migration-owned and intentionally not synchronized through ORM entities. This keeps lease claims, SKIP LOCKED and transaction deduplication explicit. push_requests records target-snapshot initialization even when there are zero devices; it prevents a duplicate event from capturing newly added devices later.
+Persistence services use parameterized PostgreSQL statements and caller-supplied TypeORM EntityManager transactions. The messaging migration owns outbox_events, message_receipts, notifications, and message_replays; these tables are not synchronized through ORM entities. Lease claims, SKIP LOCKED and transaction deduplication remain explicit.
 
 No commit or merge is implied by this runbook. Operational changes must use actual environment configuration and approved credentials.
 
