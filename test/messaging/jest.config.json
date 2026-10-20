@@ -1,0 +1,5 @@
+{
+  "rootDir": "../..", "testRegex": "test/messaging/.*integration-spec\\.ts$",
+  "transform": {"^.+\\.ts$": "ts-jest"}, "testEnvironment": "node",
+  "testTimeout": 60000, "maxWorkers": 1, "cacheDirectory": ".test-cache"
+}

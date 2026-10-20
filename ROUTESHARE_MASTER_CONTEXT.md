@@ -20,14 +20,16 @@
 
 ### 2.1 Backend Architecture
 - **KYC review**: Driver and vehicle verification submission, automatic approval, and admin approval/rejection use synchronous services. Verification status changes do not emit domain events; validation and related profile/vehicle updates belong to the review services.
+- **Event ownership**: Business statuses live in the owning module's `enums/`; event-name constants and payload validation live in its `events/`. Booking uses `modules/bookings/enums/booking-status.enum.ts`, `events/booking-event.constants.ts`, and `events/booking-event.contract.ts`. The event-to-status validation map is private and reuses BookingStatus. Generic envelope validation stays in `core/messaging/contracts/event-envelope.ts`. Relay, retry and replay depend on publisher interfaces in `core/messaging/interfaces/`; `MessagingPublisherModule` binds `MESSAGE_PUBLISHER` to `RabbitMqPublisherAdapter`. The worker owns channel lifecycle; business services write only the transactional outbox.
 - **Module layout**: Keep services and their unit tests in `src/modules/<module>/services/`. Resolvers and module definitions stay at the module root; domain engines stay in `engines/` and queue processors in `queues/`.
-- **Modular Monolith + Event-Driven**: Single deployable NestJS backend with internal domain event dispatching.
+- **Modular Monolith + Event-Driven**: One NestJS codebase with API and worker entry points. Booking notifications use RabbitMQ; existing unrelated events retain internal dispatch.
 - **NO Microservices**: Do NOT split the backend into independent microservices.
 - **Framework**: NestJS (TypeScript).
 - **API Style**: GraphQL Code-First (Resolvers only translate requests, business logic lives in Services/Domain Engines).
 - **Database**: TypeORM with Azure Database for PostgreSQL Flexible Server + PostGIS (Geometry & Spatial indexing).
 - **File & Media Storage**: Azure Blob Storage with SAS URL upload for KYC documents, vehicle photos, and user avatars.
 - **Caching & Queues**: Redis for Phone OTP storage (5-minute TTL), BullMQ / Cron job queue for recurring trips, and search caching.
+- **Booking messaging**: Booking request/confirmation/rejection/cancellation writes its event to a PostgreSQL outbox in the business transaction. RabbitMQ delivers to an idempotent consumer that persists in-app notifications and a separate durable push request atomically. Push has independent retries and a DLQ. Transient consumer failures retry after 10, 60, and 300 seconds; permanent failures and exhausted retries enter per-consumer DLQs. Replay preserves event identity and records the operator. API and worker share a codebase; the initial RabbitMQ deployment is one node with persistent storage, without high availability. Redis/BullMQ remain in place. Messaging infrastructure is prepared on feat/booking-rabbitmq: outbox, stored notifications, push delivery, retry/DLQ and replay are implemented and tested locally. Real booking commands and pending-request expiry integration await the separate route/booking design. Full contracts and failure tests are in the booking messaging design. Local development runs RabbitMQ from `Backend/docker-compose.messaging.yml` with the application database. Keep backend tests focused on distinct correctness risks; integration tests requiring a database or broker remain opt-in and guarded to disposable local resources. No separate messaging test Compose stack or synthetic demo is maintained.
 - **Map & Routing Subsystem**: 100% Goong Maps integration (Goong Places Autocomplete, Place Detail, Reverse Geocoding, and Direction API). Zero dependency on Mapbox/Google/OSRM to adhere strictly to KISS & YAGNI.
 - **Event Bus Subsystem (\`src/core/events/\`)**:
   - Interface: \`IEventBus\` (publish, publishAll).
@@ -580,7 +582,6 @@ Table booking_segments {
   booking_id uuid [not null]
   trip_leg_id uuid [not null]
   seats_booked int [not null]
-  boarded_seats int [not null, default: 0]
   segment_amount decimal(12,2) [not null, default: 0.00]
   finalized_at timestamp
 
@@ -595,7 +596,6 @@ Table booking_stop_events {
   booking_id uuid [not null]
   stop_id uuid [not null]
   event_type booking_stop_event_type [not null] // BOARD, ALIGHT
-  seats int [not null]
   occurred_at timestamp [not null, default: \`now()\`]
   created_at timestamp [not null, default: \`now()\`]
   created_by uuid [not null]
@@ -941,19 +941,26 @@ Ref: system_settings.updated_by > users.id
   \`\`\`sql
   SELECT * FROM trips WHERE id = $tripId FOR UPDATE;
   \`\`\`
-- Enforce seat capacity on every overlapping leg between pickup and dropoff:
-  $$\\sum_{\\text{active bookings}} \\text{seats\\_booked} + \\text{requested\\_seats} \\le \\text{trips.total\\_seats\\_offered}$$
-  *(Active booking statuses: \`PENDING\`, \`CONFIRMED\`)*.
+- Manual approval creates a `PENDING` request without reserving seats. On driver approval, lock the trip, recheck capacity on every requested leg, and transition to `CONFIRMED` only if all legs have enough seats. Automatic approval performs the same capacity check and confirmation atomically.
+- Set manual requests' `expires_at` to the passenger's saved planned pickup time. At or after that timestamp, a still-PENDING request transitions to EXPIRED with a `booking.expired` outbox event notifying the passenger; no seats are released because PENDING reserves none. Confirmation must check the deadline under the same trip/booking locks, even when expiry processing is delayed. Repeated expiry processing is a no-op after a state change; CONFIRMED passenger no-show is a separate workflow.
+- Multiple pending requests may exceed capacity; pending requests do not guarantee a seat. If capacity is insufficient at approval, confirmation fails and the request remains pending.
+- Count only `CONFIRMED` bookings when enforcing seat capacity on every overlapping leg between pickup and dropoff:
+  $$\\sum_{\\text{confirmed bookings}} \\text{seats\\_booked} + \\text{requested\\_seats} \\le \\text{trips.total\\_seats\\_offered}$$
+  Only CONFIRMED bookings contribute to the reserved-seat sum.
 
 ### 5.3 Dynamic Cost Sharing & Operational Event Log
 1. **Estimated Booking Fare**:
    - Initial booking shows \`estimated_total_amount\` based on current planned occupants.
 2. **Operational Boarding Events**:
+   - `booking_segments.seats_booked` records reserved seats. Derive actual passengers per leg from BOARD/ALIGHT events in `booking_stop_events`; at trip finalization, persist `segment_amount` and `finalized_at` in `booking_segments`.
+   - Passengers must travel with the full booked party. Drivers confirm pickup/dropoff for the whole booking without entering passenger counts; actual occupancy between BOARD and ALIGHT equals the booking's `seats_booked`. Booked seat counts cannot change after boarding. Events record the booking, location, time, and confirming user; passenger counts are derived from the booking.
    - Driver taps "Xác nhận đón khách" $\\to$ records \`BOARD\` event in \`booking_stop_events\`.
    - Driver taps "Xác nhận trả khách" $\\to$ records \`ALIGHT\` event in \`booking_stop_events\`.
 3. **Trip Finalization Formula**:
+   - **Approved 11/10/2026**: The driver-entered amount is the passenger-shared cost, excluding the driver's own contribution. `CostPerKm` is the per-km rate for this total share, not a per-km/per-person rate; the denominator includes only actual passengers on the segment, excluding the driver.
    - When trip finishes, calculate actual occupancy per leg:
-     $$SegmentPrice = \\frac{LegDistance \\times CostPerKm}{1 + \\text{ActualBoardedPassengersOnLeg}}$$
+     $$SegmentPrice = \\frac{LegDistance \\times CostPerKm}{\\text{ActualBoardedPassengersOnLeg}}$$
+   - Segments without passengers incur no passenger fee and must not divide by zero. Passengers who do not board are excluded from the denominator. Estimates use expected passengers per segment; settlement uses actual passengers.
    - \`base_amount\`: sum of passenger's share across their boarded legs.
    - **Wishlist Discount** (if active in \`driver_passenger_preferences\`):
      $$\\text{discount\\_amount} = \\text{base\\_amount} \\times \\left(\\frac{\\text{discount\\_percent}}{100}\\right)$$

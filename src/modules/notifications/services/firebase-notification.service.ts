@@ -6,6 +6,7 @@ import { getMessaging } from 'firebase-admin/messaging';
 import * as path from 'path';
 import * as fs from 'fs';
 import { UserPushToken } from '../entities/user-push-token.entity';
+import { PushTokenResult } from './push-delivery.service';
 
 export interface PushNotificationPayload {
   title: string;
@@ -17,6 +18,21 @@ export interface PushNotificationPayload {
 export class FirebaseNotificationService implements OnModuleInit {
   private readonly logger = new Logger(FirebaseNotificationService.name);
   private firebaseApp: App | null = null;
+
+  async sendToTokens(tokens: string[], payload: PushNotificationPayload): Promise<PushTokenResult[]> {
+    const app = this.firebaseApp || getApps()[0];
+    if (!app) throw new Error('Dịch vụ thông báo chưa sẵn sàng.');
+    const results: PushTokenResult[] = [];
+    for (let i = 0; i < tokens.length; i += 500) {
+      const batch = tokens.slice(i, i + 500);
+      const response = await getMessaging(app).sendEachForMulticast({tokens: batch,
+        notification: {title: payload.title, body: payload.body}, data: payload.data,
+        android: {priority: 'high', notification: {channelId: 'routeshare_default'}}});
+      response.responses.forEach((r, index) => results.push({token: batch[index], status: r.success ? 'success' :
+        ['messaging/registration-token-not-registered', 'messaging/invalid-registration-token'].includes(r.error?.code || '') ? 'invalid' : 'transient'}));
+    }
+    return results;
+  }
 
   constructor(
     @InjectRepository(UserPushToken)

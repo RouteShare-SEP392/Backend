@@ -15,6 +15,7 @@ import { VehiclesModule } from "./modules/vehicles/vehicles.module";
 import { TripsModule } from "./modules/trips/trips.module";
 import { MapsModule } from "./modules/maps/maps.module";
 import { NotificationsModule } from "./modules/notifications/notifications.module";
+import { MessagingModule } from './core/messaging/messaging.module';
 
 import { BullModule } from "@nestjs/bullmq";
 import { ConfigService } from "@nestjs/config";
@@ -48,6 +49,7 @@ import { ConfigService } from "@nestjs/config";
     TripsModule,
     SettingsModule,
     NotificationsModule,
+    MessagingModule,
   ],
 })
 export class AppModule {}

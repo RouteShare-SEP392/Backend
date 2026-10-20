@@ -1,0 +1,22 @@
+services:
+  rabbitmq:
+    image: rabbitmq:4.2.5-management
+    hostname: routeshare-broker
+    restart: unless-stopped
+    environment:
+      RABBITMQ_DEFAULT_USER: ${RABBITMQ_USER:-routeshare}
+      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_PASSWORD:-routeshare-dev}
+      RABBITMQ_DEFAULT_VHOST: routeshare
+    ports:
+      - '127.0.0.1:5689:5672'
+      - '127.0.0.1:15639:15672'
+    volumes:
+      - messaging_broker:/var/lib/rabbitmq
+    healthcheck:
+      test: ['CMD', 'rabbitmq-diagnostics', '-q', 'ping']
+      interval: 5s
+      timeout: 5s
+      retries: 30
+
+volumes:
+  messaging_broker:

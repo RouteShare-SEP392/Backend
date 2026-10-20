@@ -144,6 +144,15 @@ type GenericResponse {
   success: Boolean!
 }
 
+type InboxNotification {
+  body: String!
+  bookingId: ID!
+  createdAt: DateTime!
+  id: ID!
+  readAt: DateTime
+  title: String!
+}
+
 input LatLngInput {
   latitude: Float!
   longitude: Float!
@@ -190,6 +199,9 @@ type Mutation {
 
   """Đăng nhập với Google ID Token"""
   loginWithGoogle(idToken: String!): AuthResponse!
+
+  """Đánh dấu thông báo đã đọc"""
+  markNotificationRead(id: ID!): InboxNotification!
 
   """Đăng ký hoặc cập nhật hồ sơ tài xế ban đầu"""
   registerDriverProfile(input: RegisterDriverProfileInput!): DriverProfile!
@@ -242,6 +254,12 @@ type Mutation {
 
   """Xác thực mã OTP SMS và liên kết số điện thoại chính chủ"""
   verifyPhone(otp: String!, phone: String!): User!
+}
+
+type NotificationPage {
+  endCursor: String
+  hasNextPage: Boolean!
+  items: [InboxNotification!]!
 }
 
 type PlaceResult {
@@ -310,6 +328,9 @@ type Query {
 
   """Lấy thông tin hồ sơ tài xế của người dùng hiện tại"""
   myDriverProfile: DriverProfile
+
+  """Danh sách thông báo của bạn"""
+  myNotifications(after: String, first: Int! = 20): NotificationPage!
 
   """Danh sách chuyến đi của tài xế hiện tại"""
   myPublishedTrips(status: TripStatus): [Trip!]!

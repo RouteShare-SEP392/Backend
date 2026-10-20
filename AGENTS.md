@@ -11,10 +11,11 @@
 ## Working agreement
 
 - Work inline; do not spawn subagents for normal interactive tasks. Read only the files and context relevant to the request.
-- Use YAGNI, DRY, and KISS. Explain meaningful benefits, costs, alternatives, and delivery risks; consider the March 2027 deadline and the 4-5 person team.
+- Use YAGNI, DRY, and KISS. Explain meaningful benefits, costs, alternatives, and delivery risks.
 - Preserve unrelated work. Use feat/* branches for planned features and Conventional Commits; split changes by verifiable feature and explain dependencies/merge order.
 - Prepare and test changes for user review. Design/plan approval does not authorize commits. Commit, push, merge, amend, or squash only when explicitly authorized for that work.
 - The user runs FE/BE. Stop only servers/watchers started by the agent when no longer needed; verify ownership before stopping a process.
+- Keep backend tests lean: retain tests for critical behavior and regressions; remove redundant demos and expensive acceptance tests without unique value. Do not maintain a separate messaging test Compose stack.
 - Run focused checks. Do not run suites against remote Azure PostgreSQL for small changes. Test matching, cost allocation, state transitions, and authorization before claiming completion; use broader checks for major workflows or production changes.
 - Review security/state flaws, concurrency, performance, and maintainability. Report actionable findings as Critical/Important/Minor with precise file/line, impact, and remedy; also identify sound patterns.
 - If .codegraph/ exists, use CodeGraph before text search to locate/understand code. Otherwise skip it; do not index automatically.
@@ -24,6 +25,8 @@
 - Keep module services and their unit tests in `src/modules/<module>/services/`; keep queue processors in `queues/`.
 - Use a NestJS/GraphQL code-first modular monolith with TypeORM/PostgreSQL/PostGIS. Keep resolvers thin; business logic belongs in services/domain engines.
 - Use domain events for business milestones and asynchronous notification/audit/wallet effects, never pure CRUD. Do not introduce microservices or Kafka; retain Redis for OTP and BullMQ for recurring trips.
+- Booking notifications use a transactional outbox and RabbitMQ with idempotent consumers, bounded retries, and per-consumer DLQs. Persist in-app notifications before separately delivering push. Keep API/worker in one codebase; see the messaging design.
+- Keep business statuses, event names and payload contracts in their owning modules. Core messaging owns the generic envelope and transport; relay/retry/replay use publisher interfaces with the RabbitMQ adapter bound through DI; reuse BookingStatus and BOOKING_EVENTS instead of duplicating strings.
 - Driver and vehicle verification submission/review use direct synchronous service calls; do not emit KYC approval/rejection events.
 - Derive user ownership from verified JWT @CurrentUser(), never client userId. Authenticate before role checks; roles are ADMIN/USER, with driver eligibility derived from approved profiles/verifications.
 - Authentication is native NestJS/Passport JWT, without Clerk. Phone is unique and required; SMS OTP lives in Redis for 5 minutes. Use bcrypt with minimum 8 characters; do not add arbitrary password complexity.
@@ -32,6 +35,10 @@
 - Disable production schema synchronization; use TypeORM migrations. Use batched relations/DataLoader to avoid N+1 queries, structured logs with correlation/timing, Terminus health checks, and a multi-stage non-root Docker image.
 
 ## Booking, lifecycle, and data integrity
+
+- Manual PENDING requests expire at the passenger's planned pickup time. Check the deadline under locks when confirming; expire atomically with its outbox event. See master context.
+
+- Only `CONFIRMED` bookings reserve seats; manual `PENDING` requests do not. Recheck every leg under the trip lock when confirming. Drivers confirm whole-booking boarding/alighting without count input; derive actual passengers from events and the fixed booked seat count. Persist finalized segment amounts; see master context.
 
 - Reserve seats transactionally with a pessimistic trip write lock. Enforce capacity on every overlapping leg; keep trip, booking, and payment state machines separate and use their actual code enums/master context.
 - Trip creation must reject driver/vehicle schedule overlaps with the 30-minute buffer.
