@@ -65,4 +65,22 @@ export class TripsResolver {
   async searchTrips(@Args('input') input: SearchTripsInput): Promise<TripSearchMatch[]> {
     return this.tripsService.searchTrips(input);
   }
+
+  @Mutation(() => Trip, { description: 'Tài xế bắt đầu hành trình chuyến đi' })
+  @UseGuards(GqlJwtGuard)
+  async startTrip(
+    @CurrentUser('id') driverId: string,
+    @Args('tripId', { type: () => ID }) tripId: string,
+  ): Promise<Trip> {
+    return this.tripsService.startTrip(driverId, tripId);
+  }
+
+  @Mutation(() => Trip, { description: 'Tài xế kết thúc chuyến đi' })
+  @UseGuards(GqlJwtGuard)
+  async completeTrip(
+    @CurrentUser('id') driverId: string,
+    @Args('tripId', { type: () => ID }) tripId: string,
+  ): Promise<Trip> {
+    return this.tripsService.completeTrip(driverId, tripId);
+  }
 }

@@ -28,6 +28,8 @@ import { TripRoutingService } from '../../maps/services/trip-routing.service';
 import { SettingsService } from '../../settings/services/settings.service';
 import { buildTripSchedule } from '../engines/trip-schedule.engine';
 import { TripRouteLeg } from '../entities/trip-route-leg.entity';
+import { Booking } from '../../bookings/entities/booking.entity';
+import { BookingStatus } from '../../bookings/enums/booking-status.enum';
 import { DriverProfile } from '../../drivers/entities/driver-profile.entity';
 import { Vehicle } from '../../vehicles/entities/vehicle.entity';
 import { VerificationStatus } from '../../../common/enums/verification-status.enum';
@@ -595,5 +597,49 @@ export class TripsService {
     });
 
     return matches;
+  }
+
+  async startTrip(driverId: string, tripId: string): Promise<Trip> {
+    const tripRepo = this.dataSource.getRepository(Trip);
+    const trip = await tripRepo.findOne({ where: { id: tripId } });
+    if (!trip) throw new NotFoundException('Không tìm thấy chuyến đi');
+    if (trip.driverId !== driverId) {
+      throw new ForbiddenException('Bạn không phải tài xế của chuyến đi này');
+    }
+    if (trip.status !== TripStatus.PUBLISHED) {
+      throw new BadRequestException('Chỉ có thể bắt đầu chuyến đi đang ở trạng thái PUBLISHED');
+    }
+
+    trip.status = TripStatus.IN_PROGRESS;
+    return tripRepo.save(trip);
+  }
+
+  async completeTrip(driverId: string, tripId: string): Promise<Trip> {
+    const tripRepo = this.dataSource.getRepository(Trip);
+    const trip = await tripRepo.findOne({ where: { id: tripId } });
+    if (!trip) throw new NotFoundException('Không tìm thấy chuyến đi');
+    if (trip.driverId !== driverId) {
+      throw new ForbiddenException('Bạn không phải tài xế của chuyến đi này');
+    }
+    if (trip.status !== TripStatus.IN_PROGRESS) {
+      throw new BadRequestException('Chỉ có thể kết thúc chuyến đi đang ở trạng thái IN_PROGRESS');
+    }
+
+    // Tự động chuyển tất cả các booking đang CONFIRMED hoặc IN_PROGRESS sang COMPLETED
+    await this.dataSource
+      .createQueryBuilder()
+      .update(Booking)
+      .set({
+        status: BookingStatus.COMPLETED,
+        completedAt: new Date(),
+      })
+      .where('tripId = :tripId', { tripId })
+      .andWhere('status IN (:...activeStatuses)', {
+        activeStatuses: [BookingStatus.CONFIRMED, BookingStatus.IN_PROGRESS],
+      })
+      .execute();
+
+    trip.status = TripStatus.COMPLETED;
+    return tripRepo.save(trip);
   }
 }
