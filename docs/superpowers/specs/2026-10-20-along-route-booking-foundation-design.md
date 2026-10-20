@@ -1,0 +1,41 @@
+# Along-route booking foundation: design
+
+## Purpose and boundary
+
+Enable a passenger to find pickup and dropoff positions anywhere along a published driver's saved route and see whether the entire traveled interval has enough seats. Build `trip_legs`, `bookings`, and `booking_segments` as the data foundation. This slice does not expose booking creation, approval, cancellation, boarding, payment, or outbox events; those commands follow after the route and capacity contract is in place. Search availability is a snapshot, never a reservation.
+
+This design implements the previously approved product rule that driver rests are optional itinerary milestones, passengers may choose other points along the route, and the driver remains responsible for safe/legal stopping. It does not claim that every route coordinate is a lawful stop.
+
+## Chosen representation
+
+Create exactly one immutable `trip_leg` per saved `trip_route_leg`, in sequence, when the trip is published. `trip_route_legs` retain geometry and travel seconds; `trip_legs` refer to the route leg and adjacent published `trip_stops`, and snapshot distance, passenger-share rate, and total shared cost for that leg. There is no leg-level `available_seats` counter. Rests remain in `trip_stops` and their arrival/departure timestamps remain unchanged after publication.
+
+A route position is `(trip_leg_id, fraction)` where `fraction` is a stored `numeric(12,9)` from 0 through 1. The pair orders positions by leg sequence and fraction. Store a passenger's pickup and dropoff route positions, snapped route coordinates, labels, and planned times in `bookings`; do not insert passenger points into `trip_stops`. Replace the mandatory `pickup_stop_id`/`dropoff_stop_id` design with these endpoint snapshots. Normalize an exact boundary to the following leg at fraction 0 for pickup and the preceding leg at fraction 1 for dropoff. The pickup must strictly precede the dropoff.
+
+`booking_segments` contains one row per `trip_leg` crossed by a booking, with `start_fraction`, `end_fraction`, and the booking's fixed `seats_booked`. Both fractions are within `[0,1]` and `start_fraction < end_fraction`. A booking from A to C and another from B to D may overlap only within part of one fixed leg. An alighting endpoint does not occupy the following interval: all interval operations use `[start,end)`. The price for a booking segment is finalized later; its initial `segment_amount` is zero and `finalized_at` is null. Physical trip legs and existing segment identifiers never need to split when another passenger requests a seat.
+
+Keep the booking status and fare fields in the current master schema, with `PENDING`, `CONFIRMED`, `REJECTED`, `CANCELLED`, `COMPLETED`, and `EXPIRED` matching the existing `BookingStatus` enum. `bookings.trip_id`, endpoint legs, and every `booking_segments.trip_leg_id` must refer to the same trip. Enforce this through composite foreign keys or equivalent database constraints, plus service validation. Keep passenger boarding/alighting events separate from reservation segments; when implemented, an event will snapshot its actual route position, location, time, and confirming driver rather than require a `trip_stops` ID.
+
+## Position and ETA calculation
+
+Search starts in PostgreSQL/PostGIS: filter `PUBLISHED` trips in the allowed Vietnam calendar horizon; use `ST_DWithin(trip_route_legs.geometry::geography, requested_point::geography, radius_meters)` for pickup and dropoff candidates. Respect the configured default radius and 5 km ceiling. Project onto individual polyline edges after the indexed leg filter and retain each edge's path index, local fraction, and prefix length to derive the position on the full route leg. Whole-LineString `ST_LineLocatePoint` alone is insufficient: it silently selects one passage when one leg crosses itself. Deduplicate only the same physical vertex shared by neighboring edges, then compare full `(sequence,fraction)` and planned pickup time. Return distinct eligible passage pairs instead of selecting by coordinate alone. Limit the query's result set in SQL; do not fetch all trips and filter in Node.js.
+
+Estimate pickup time from the leg's preceding stop `planned_departure_time` plus `fraction × duration_seconds`. At a rest boundary, arrival belongs to the incoming leg and departure to the outgoing leg; therefore a pickup after the rest uses its saved departure, and a dropoff before the rest uses its arrival. The same rule applies to dropoff ETA and avoids adding waiting twice. These are schedule estimates, not live traffic promises. Quantizing to nine fraction decimals must never turn a positive passenger interval into a zero-length segment; reject such an interval. The search response includes the snapped pickup/dropoff points, requested-point distances, leg identities/fractions, and estimated times so the passenger can distinguish repeated passages. The booking command added later must reproject and revalidate server-side rather than trust client-supplied fractions.
+
+Use the saved route-leg distance for monetary calculations. For a partial leg, calculate the geodesic length of `ST_LineSubstring(geometry,start_fraction,end_fraction)` and divide it by the full leg's geodesic length, then multiply by the saved `distance_meters`. This preserves the published Goong distance while charging only the traveled portion. Zero-length/invalid geometry is rejected; `segment_cost` reflects the driver's passenger-share rate excluding the driver's own cost. Exact final sharing and discounts remain in the later settlement slice.
+
+## Seat availability
+
+For each candidate interval, read `booking_segments` joined to `bookings` with status `CONFIRMED` on that trip. `PENDING` does not reserve. On each crossed leg, clip confirmed intervals to the candidate's interval and sweep their starts and ends; process ends before starts at equal fractions. The largest occupancy on any subinterval is the leg's peak. Candidate availability is `trips.total_seats_offered - max(peak over all crossed legs)`. Accept a requested seat count only when it fits every subinterval. Do not use the legacy whole-trip `trips.available_seats` field for search or per-leg capacity. Search does not mutate booking state or reserve seats; the later confirm command must repeat this calculation in a transaction under a pessimistic trip lock.
+
+No passenger identities or individual booking locations appear in public search output. Query candidates with PostGIS first, then batch-load the limited candidate trips' confirmed segments for the capacity sweep; avoid N+1 database reads.
+
+## Persistence and compatibility
+
+The migration creates booking/segment/leg tables and indexes, including a geography GiST expression index on route-leg geometry. New trip publication persists `trip_legs` in the same transaction as `trip_route_legs`, stops, and pricing. Backfill legs for existing trips that already have a complete ordered `trip_route_legs`/`trip_stops` set. Trips whose saved route geometry is incomplete are excluded from along-route booking search and diagnosed explicitly; do not invent route geometry or assume their entire trip has one free-seat count. Existing `trips.available_seats` remains temporarily for the trip-lifecycle code until booking lifecycle integration replaces its use.
+
+Do not run migrations or integration tests against remote Azure PostgreSQL during implementation. The retained integration tests require an explicitly provisioned, disposable local database. Keep tests focused on different risks: route order including loops, rest-boundary ETA, partial-leg capacity including back-to-back passengers, pending exclusion, SQL spatial filtering, migration integrity, and authorization of any new nonpublic API.
+
+## Alternatives considered
+
+Splitting physical `trip_legs` at every passenger endpoint would require rewriting existing `booking_segments` and their foreign keys whenever another passenger selects a point. A fixed grid of short route slices avoids rewrites but can miscount seats and distance near slice boundaries. Immutable driver legs plus partial booking intervals retain stable references and exact interval overlap without those costs.

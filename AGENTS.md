@@ -38,6 +38,7 @@
 
 - Manual PENDING requests expire at the passenger's planned pickup time. Check the deadline under locks when confirming; expire atomically with its outbox event. See master context.
 
+- Use fixed `trip_legs` aligned with published `trip_route_legs`; `booking_segments` stores partial route intervals. Passenger pickup/dropoff points do not modify published `trip_stops`. Along-route search checks ordered positions, ETA, and the minimum seats across the interval.
 - Only `CONFIRMED` bookings reserve seats; manual `PENDING` requests do not. Recheck every leg under the trip lock when confirming. Drivers confirm whole-booking boarding/alighting without count input; derive actual passengers from events and the fixed booked seat count. Persist finalized segment amounts; see master context.
 
 - Reserve seats transactionally with a pessimistic trip write lock. Enforce capacity on every overlapping leg; keep trip, booking, and payment state machines separate and use their actual code enums/master context.

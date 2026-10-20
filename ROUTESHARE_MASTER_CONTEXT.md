@@ -516,15 +516,17 @@ Table trip_stops {
 Table trip_legs {
   id uuid [pk]
   trip_id uuid [not null]
+  route_leg_id uuid [unique, not null]
   from_stop_id uuid [not null]
   to_stop_id uuid [not null]
   sequence int [not null]
-  distance_km decimal(6,2) [not null]
+  distance_meters int [not null]
   cost_per_km decimal(10,2) [not null]
   segment_cost decimal(12,2) [not null]
 
   indexes {
     (trip_id, sequence) [unique]
+    (trip_id, id) [unique]
   }
 }
 
@@ -548,8 +550,16 @@ Table bookings {
   booking_code varchar [unique, not null]
   trip_id uuid [not null]
   passenger_id uuid [not null]
-  pickup_stop_id uuid [not null]
-  dropoff_stop_id uuid [not null]
+  pickup_trip_leg_id uuid [not null]
+  pickup_fraction decimal(12,9) [not null]
+  pickup_location "geometry(Point, 4326)" [not null]
+  pickup_label text [not null]
+  planned_pickup_time timestamp [not null]
+  dropoff_trip_leg_id uuid [not null]
+  dropoff_fraction decimal(12,9) [not null]
+  dropoff_location "geometry(Point, 4326)" [not null]
+  dropoff_label text [not null]
+  planned_dropoff_time timestamp [not null]
   seats_booked int [not null, default: 1]
   fare_status booking_fare_status [not null, default: 'ESTIMATED']
   estimated_total_amount decimal(12,2)
@@ -581,6 +591,8 @@ Table booking_segments {
   id uuid [pk]
   booking_id uuid [not null]
   trip_leg_id uuid [not null]
+  start_fraction decimal(12,9) [not null]
+  end_fraction decimal(12,9) [not null]
   seats_booked int [not null]
   segment_amount decimal(12,2) [not null, default: 0.00]
   finalized_at timestamp
@@ -594,7 +606,9 @@ Table booking_segments {
 Table booking_stop_events {
   id uuid [pk]
   booking_id uuid [not null]
-  stop_id uuid [not null]
+  trip_leg_id uuid [not null]
+  route_fraction decimal(12,9) [not null]
+  location "geometry(Point, 4326)" [not null]
   event_type booking_stop_event_type [not null] // BOARD, ALIGHT
   occurred_at timestamp [not null, default: \`now()\`]
   created_at timestamp [not null, default: \`now()\`]
@@ -603,7 +617,7 @@ Table booking_stop_events {
 
   indexes {
     booking_id
-    stop_id
+    trip_leg_id
     event_type
     occurred_at
   }
@@ -845,6 +859,7 @@ Ref: trips.recurring_series_id > recurring_trip_series.id
 Ref: trip_stops.trip_id > trips.id
 Ref: trip_route_legs.trip_id > trips.id
 Ref: trip_legs.trip_id > trips.id
+Ref: trip_legs.route_leg_id - trip_route_legs.id
 Ref: trip_legs.from_stop_id > trip_stops.id
 Ref: trip_legs.to_stop_id > trip_stops.id
 Ref: trip_pricing.trip_id - trips.id
@@ -852,13 +867,13 @@ Ref: trip_pricing.trip_id - trips.id
 // Bookings & Segments
 Ref: bookings.trip_id > trips.id
 Ref: bookings.passenger_id > users.id
-Ref: bookings.pickup_stop_id > trip_stops.id
-Ref: bookings.dropoff_stop_id > trip_stops.id
+Ref: bookings.pickup_trip_leg_id > trip_legs.id
+Ref: bookings.dropoff_trip_leg_id > trip_legs.id
 Ref: bookings.cancelled_by > users.id
 Ref: booking_segments.booking_id > bookings.id
 Ref: booking_segments.trip_leg_id > trip_legs.id
 Ref: booking_stop_events.booking_id > bookings.id
-Ref: booking_stop_events.stop_id > trip_stops.id
+Ref: booking_stop_events.trip_leg_id > trip_legs.id
 Ref: booking_stop_events.created_by > users.id
 
 // Payment & Settlement
@@ -924,19 +939,13 @@ Ref: system_settings.updated_by > users.id
    - **Driver-selected stops and stopping responsibility**: Drivers may choose intermediate stops on the map and are legally responsible for compliance with traffic law; pickup/dropoff on motorway lanes is prohibited.
    - **Schedule Conflict Guard (30-minute buffer)**: Reject creation when the driver or vehicle already has a trip in \`PUBLISHED\` or \`IN_PROGRESS\` with an overlapping interval:
      \`[departure_time - 30 minutes, estimated_arrival_time + 30 minutes]\` (\`SCHEDULE_CONFLICT_BUFFER_MINUTES = 30\`).
-2. **Passenger Search & Stop-Based Overlap (Native PostGIS Query)**:
-   - **Search radius**: Default 5km, capped at 5km (\`MAX_SEARCH_RADIUS_KM = 5\`).
-   - **Stop-specific time matching**: Compare the requested search time with that pickup stop's \`planned_arrival_time\` within \`[departure_time - timeWindowMinutes, departure_time + timeWindowMinutes]\`.
-   - **Spatial PostGIS Matching**:
-     \`\`\`sql
-     WHERE ST_DWithin(ts_pickup.location::geography, ST_SetSRID(ST_Point(lng1, lat1), 4326)::geography, radius_meters)
-       AND ST_DWithin(ts_dropoff.location::geography, ST_SetSRID(ST_Point(lng2, lat2), 4326)::geography, radius_meters)
-       AND ts_pickup.sequence_order < ts_dropoff.sequence_order
-       AND ts_pickup.planned_arrival_time BETWEEN window_start AND window_end
-     \`\`\`
+2. **Passenger Search & Along-Route Overlap (Native PostGIS Query)**:
+   - Search radius defaults to system settings and never exceeds 5 km. Query `trip_route_legs.geometry::geography` with `ST_DWithin` for both passenger-requested points, then project each candidate onto its own route leg. Retain leg sequence and `numeric(12,9)` fraction; coordinates alone are ambiguous on loops or crossing routes.
+   - Require pickup before dropoff in route order and planned pickup time within the requested window. Interpolate travel time from the saved leg departure; saved driver-rest waits affect downstream times exactly once. Return distinct time-qualified passage pairs, snapped route points, and minimum seat availability over the traveled interval. Bound results in SQL; do not filter all trips in Node.js.
+   - Search is advisory. The later booking command reprojects and validates the selected point server-side, then rechecks capacity under the trip lock. Driver responsibility for safe/legal stopping remains unchanged.
 
 ### 5.2 Dynamic Seat Reservation & Overselling Prevention Invariant
-- \`trip_legs\` does not store static \`available_seats\`.
+- `trip_legs` is fixed one-to-one with `trip_route_legs`; `booking_segments` stores a booking's `[start_fraction,end_fraction)` overlap within each leg. No static leg `available_seats` exists. See the along-route foundation design.
 - To prevent overselling, booking operations run inside a database transaction with a **Pessimistic Lock** on the trip record:
   \`\`\`sql
   SELECT * FROM trips WHERE id = $tripId FOR UPDATE;
@@ -944,7 +953,7 @@ Ref: system_settings.updated_by > users.id
 - Manual approval creates a `PENDING` request without reserving seats. On driver approval, lock the trip, recheck capacity on every requested leg, and transition to `CONFIRMED` only if all legs have enough seats. Automatic approval performs the same capacity check and confirmation atomically.
 - Set manual requests' `expires_at` to the passenger's saved planned pickup time. At or after that timestamp, a still-PENDING request transitions to EXPIRED with a `booking.expired` outbox event notifying the passenger; no seats are released because PENDING reserves none. Confirmation must check the deadline under the same trip/booking locks, even when expiry processing is delayed. Repeated expiry processing is a no-op after a state change; CONFIRMED passenger no-show is a separate workflow.
 - Multiple pending requests may exceed capacity; pending requests do not guarantee a seat. If capacity is insufficient at approval, confirmation fails and the request remains pending.
-- Count only `CONFIRMED` bookings when enforcing seat capacity on every overlapping leg between pickup and dropoff:
+- Count only `CONFIRMED` bookings when enforcing seat capacity on every overlapping subinterval between pickup and dropoff. Sweep partial intervals; process alighting before boarding at a shared boundary:
   $$\\sum_{\\text{confirmed bookings}} \\text{seats\\_booked} + \\text{requested\\_seats} \\le \\text{trips.total\\_seats\\_offered}$$
   Only CONFIRMED bookings contribute to the reserved-seat sum.
 
@@ -952,14 +961,14 @@ Ref: system_settings.updated_by > users.id
 1. **Estimated Booking Fare**:
    - Initial booking shows \`estimated_total_amount\` based on current planned occupants.
 2. **Operational Boarding Events**:
-   - `booking_segments.seats_booked` records reserved seats. Derive actual passengers per leg from BOARD/ALIGHT events in `booking_stop_events`; at trip finalization, persist `segment_amount` and `finalized_at` in `booking_segments`.
+   - `booking_segments.seats_booked` records the fixed party size over that booking's partial leg interval. Derive actual passengers over each subinterval from BOARD/ALIGHT events; at trip finalization, sum subinterval shares into `segment_amount` and set `finalized_at`.
    - Passengers must travel with the full booked party. Drivers confirm pickup/dropoff for the whole booking without entering passenger counts; actual occupancy between BOARD and ALIGHT equals the booking's `seats_booked`. Booked seat counts cannot change after boarding. Events record the booking, location, time, and confirming user; passenger counts are derived from the booking.
    - Driver taps "Xác nhận đón khách" $\\to$ records \`BOARD\` event in \`booking_stop_events\`.
    - Driver taps "Xác nhận trả khách" $\\to$ records \`ALIGHT\` event in \`booking_stop_events\`.
 3. **Trip Finalization Formula**:
    - **Approved 11/10/2026**: The driver-entered amount is the passenger-shared cost, excluding the driver's own contribution. `CostPerKm` is the per-km rate for this total share, not a per-km/per-person rate; the denominator includes only actual passengers on the segment, excluding the driver.
    - When trip finishes, calculate actual occupancy per leg:
-     $$SegmentPrice = \\frac{LegDistance \\times CostPerKm}{\\text{ActualBoardedPassengersOnLeg}}$$
+     $$SubintervalPrice = \\frac{SubintervalDistance \\times CostPerKm}{\\text{ActualBoardedPassengersOnSubinterval}}$$
    - Segments without passengers incur no passenger fee and must not divide by zero. Passengers who do not board are excluded from the denominator. Estimates use expected passengers per segment; settlement uses actual passengers.
    - \`base_amount\`: sum of passenger's share across their boarded legs.
    - **Wishlist Discount** (if active in \`driver_passenger_preferences\`):
@@ -1113,13 +1122,18 @@ Ref: system_settings.updated_by > users.id
 - Missing configuration rows use defaults: 800 VND, 2,500 VND, 5km, and 15 minutes. Invalid values/database errors fail visibly without fallback. Minimum rate must not exceed maximum; the search ceiling remains 5km.
 - New policy applies only to new creation/search requests, never existing prices/schedules. Omitted radius uses configuration; explicit radius still respects the 5km ceiling. Admin updates require authorization and a transaction. Minimum departure lead time is configurable from 1 to 1,440 minutes.
 
+## Along-route booking foundation - approved 20/10/2026
+- Scope: persist fixed trip legs and partial booking segments; search passenger-selected points along saved route and calculate seat availability. Booking creation/approval, payment, and outbox integration follow separately.
+- Fixed driver legs and partial booking intervals are the approved representation. Passenger endpoints never add `trip_stops` to a published itinerary. Search ignores PENDING bookings for capacity and returns distinct passages on route loops.
+- Detailed contract: `Backend/docs/superpowers/specs/2026-10-20-along-route-booking-foundation-design.md`.
+
 ## Rest stops and scheduling requirements - 11/10/2026 (design phase)
 - Approved booking modes: automatic approval covers every booking meeting route, time, seat, and other eligibility conditions, including passenger-selected pickup/dropoff along the route. Drivers are responsible for stopping feasibility; do not add separate location approval or restrict automatic approval to driver-published stops. Manual mode lets drivers preview and approve/reject.
 - Scheduled driver rests are optional visit/rest milestones, not mandatory pickup/dropoff stops and not a determinant of booking approval mode. Waiting must affect downstream pass-by times and trip completion ETA.
 
-- Driver rests do not restrict all passenger pickup/dropoff locations. Product intent permits safely stoppable locations along the route, without assuming every polyline coordinate is legal. Along-route matching, reservation, and cost-allocation design is unfinished; current matching still uses trip_stops.
+- Driver rests do not restrict all passenger pickup/dropoff locations. Product intent permits safely stoppable locations along the route, without assuming every polyline coordinate is legal. The along-route foundation design is approved; implementation is pending. Current matching still uses trip_stops.
 - The system calculates arrival at each rest stop; drivers choose departure time, not wait duration. Departure must be no earlier than arrival and no later than arrival plus the configured wait limit, default 30 minutes per stop. This is distinct from the schedule-conflict buffer.
-- Approved phase A: maximum 5 rests; maxStopWaitMinutes is an integer from 1 to 1440, default 30. Preserve selected departures while valid; route/ETA changes that invalidate them block publication and require reselection instead of silently shifting appointments. Admin changes do not rewrite published trips. Phase B along-route matching/booking needs separate design; phase A was implemented on feat/trip-waypoints-schedule and not yet merged at this point; phase B was not implemented.
+- Approved phase A: maximum 5 rests; maxStopWaitMinutes is an integer from 1 to 1440, default 30. Preserve selected departures while valid; route/ETA changes that invalidate them block publication and require reselection instead of silently shifting appointments. Admin changes do not rewrite published trips. Phase B route-position/search/capacity design is specified separately; its implementation is pending.
 - Agreed clarification: the system checks route/direction compatibility and calculates time, seats, and cost; it does not certify stopping legality. Drivers must confirm safe/legal pickup/dropoff and arrange alternatives when necessary. Departure limits apply to scheduled driver rests, not automatically to every pickup/dropoff. trip_route_legs stores travel metadata for routing/scheduling; it does not replace booking_segments or reservation state.
 
 
