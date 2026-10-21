@@ -14,6 +14,7 @@ import { TripPricing } from './entities/trip-pricing.entity';
 import { VehiclesModule } from '../vehicles/vehicles.module';
 import { MapsModule } from '../maps/maps.module';
 import { DriversModule } from '../drivers/drivers.module';
+import { NotificationsModule } from '../notifications/notifications.module';
 
 import { BullModule } from '@nestjs/bullmq';
 import { TRIP_LIFECYCLE_QUEUE } from './queues/trip-lifecycle.constants';
@@ -29,6 +30,7 @@ import { TripLifecycleProcessor } from './queues/trip-lifecycle.processor';
     MapsModule,
     SettingsModule,
     DriversModule,
+    NotificationsModule,
   ],
   providers: [TripPreviewService, TripsService, TripSearchService, TripRouteCandidatesService, TripsResolver, TripLifecycleProcessor],
   exports: [TripsService, BullModule],

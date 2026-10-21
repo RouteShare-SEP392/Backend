@@ -5,6 +5,9 @@ import { BookingStatus } from '../enums/booking-status.enum';
 @Index(['tripId', 'status'])
 export class Booking {
   @PrimaryGeneratedColumn('uuid') id: string;
+  @Column({ name: 'client_request_id', type: 'uuid' }) clientRequestId: string;
+  @Column({ name: 'request_fingerprint', type: 'varchar', length: 64 }) requestFingerprint: string;
+  @Column({ name: 'transition_version', type: 'int', default: 1 }) transitionVersion: number;
   @Column({ name: 'booking_code', type: 'varchar', unique: true }) bookingCode: string;
   @Column({ name: 'trip_id', type: 'uuid' }) tripId: string;
   @Column({ name: 'passenger_id', type: 'uuid' }) passengerId: string;

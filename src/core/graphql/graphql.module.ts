@@ -31,7 +31,7 @@ import { ApolloServerPluginLandingPageLocalDefault } from '@apollo/server/plugin
             // Production Error Masking: Hide internal database and runtime details
             if (!isDev && error.extensions?.code === 'INTERNAL_SERVER_ERROR') {
               return {
-                message: 'An unexpected internal error occurred. Please try again later.',
+                message: 'Đã xảy ra lỗi hệ thống. Vui lòng thử lại sau.',
                 extensions: {
                   code: 'INTERNAL_SERVER_ERROR',
                 },

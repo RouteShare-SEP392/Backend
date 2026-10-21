@@ -24,9 +24,13 @@
 
 - Keep module services and their unit tests in `src/modules/<module>/services/`; keep queue processors in `queues/`.
 - Use a NestJS/GraphQL code-first modular monolith with TypeORM/PostgreSQL/PostGIS. Keep resolvers thin; business logic belongs in services/domain engines.
-- Use domain events for business milestones and asynchronous notification/audit/wallet effects, never pure CRUD. Do not introduce microservices or Kafka; retain Redis for OTP and BullMQ for recurring trips.
-- Booking notifications use a transactional outbox and RabbitMQ with idempotent consumers, bounded retries, and per-consumer DLQs. Persist in-app notifications before separately delivering push. Keep API/worker in one codebase; see the messaging design.
-- Keep business statuses, event names and payload contracts in their owning modules. Core messaging owns the generic envelope and transport; relay/retry/replay use publisher interfaces with the RabbitMQ adapter bound through DI; reuse BookingStatus and BOOKING_EVENTS instead of duplicating strings.
+- Keep core/events for meaningful business milestones; notification delivery may be called directly from its owning BullMQ job. Never emit events for pure CRUD. Do not introduce microservices or Kafka; retain Redis for OTP and BullMQ for recurring trips.
+- RabbitMQ is not a mandatory project objective. Booking enqueues BullMQ notification jobs after committing state; the API hosts the processor. The commit-to-enqueue gap is best effort. Persist both in-app notifications idempotently before best-effort Firebase push.
+- Trip lifecycle BullMQ jobs use the shared notification delivery service directly; retain core/events. Persist trip inbox rows before best-effort push.
+- Every booking state change notifies both passenger and driver in-app, including the actor; phone push is best effort.
+- Before planned pickup, passengers may cancel PENDING/CONFIRMED bookings; drivers may reject PENDING or cancel CONFIRMED bookings. Post-boarding cancellation is a separate workflow.
+- Booking creation uses a passenger-scoped clientRequestId for idempotency; identical retries return the existing booking and conflicting reuse fails.
+- Keep business statuses and notification work types in their owning modules; reuse BookingStatus and BOOKING_EVENTS instead of duplicating strings.
 - Driver and vehicle verification submission/review use direct synchronous service calls; do not emit KYC approval/rejection events.
 - Derive user ownership from verified JWT @CurrentUser(), never client userId. Authenticate before role checks; roles are ADMIN/USER, with driver eligibility derived from approved profiles/verifications.
 - Authentication is native NestJS/Passport JWT, without Clerk. Phone is unique and required; SMS OTP lives in Redis for 5 minutes. Use bcrypt with minimum 8 characters; do not add arbitrary password complexity.
@@ -36,7 +40,7 @@
 
 ## Booking, lifecycle, and data integrity
 
-- Manual PENDING requests expire at the passenger's planned pickup time. Check the deadline under locks when confirming; expire atomically with its outbox event. See master context.
+- Manual PENDING requests expire at the passenger's planned pickup time. Check the deadline under locks when confirming; enqueue notifications after the expiry commit. See master context.
 
 - Use fixed `trip_legs` aligned with published `trip_route_legs`; `booking_segments` stores partial route intervals. Passenger pickup/dropoff points do not modify published `trip_stops`. Along-route search checks ordered positions, ETA, and the minimum seats across the interval.
 - Only `CONFIRMED` bookings reserve seats; manual `PENDING` requests do not. Recheck every leg under the trip lock when confirming. Drivers confirm whole-booking boarding/alighting without count input; derive actual passengers from events and the fixed booked seat count. Persist finalized segment amounts; see master context.

@@ -34,6 +34,37 @@ type AuthResponse {
   user: User
 }
 
+type BookingDto {
+  bookingCode: String!
+  dropoffLabel: String!
+  estimatedTotalAmount: String
+  expiresAt: DateTime
+  id: ID!
+  pickupLabel: String!
+  plannedDropoffTime: DateTime!
+  plannedPickupTime: DateTime!
+  requestedAt: DateTime!
+  seatsBooked: Int!
+  status: BookingStatus!
+  tripId: ID!
+}
+
+type BookingPage {
+  endCursor: String
+  hasNextPage: Boolean!
+  items: [BookingDto!]!
+}
+
+"""Trạng thái đặt chỗ"""
+enum BookingStatus {
+  CANCELLED
+  COMPLETED
+  CONFIRMED
+  EXPIRED
+  PENDING
+  REJECTED
+}
+
 input CompleteGoogleOnboardingInput {
   otp: String!
   phone: String!
@@ -58,6 +89,20 @@ type ComputedRoute {
 
   """Chuỗi polyline mã hoá tọa độ lộ trình"""
   polyline: String!
+}
+
+input CreateBookingInput {
+  clientRequestId: ID!
+  dropoff: LatLngInput!
+  dropoffFraction: String!
+  dropoffLabel: String!
+  dropoffTripLegId: ID!
+  pickup: LatLngInput!
+  pickupFraction: String!
+  pickupLabel: String!
+  pickupTripLegId: ID!
+  seatsBooked: Int!
+  tripId: ID!
 }
 
 input CreateTripInput {
@@ -146,11 +191,12 @@ type GenericResponse {
 
 type InboxNotification {
   body: String!
-  bookingId: ID!
+  bookingId: ID
   createdAt: DateTime!
   id: ID!
   readAt: DateTime
   title: String!
+  tripId: ID
 }
 
 input LatLngInput {
@@ -187,9 +233,12 @@ type Mutation {
   Dành cho Admin: Phê duyệt hoặc từ chối giấy tờ phương tiện (có kiểm tra đối soát GPLX)
   """
   adminReviewVehicleVerification(input: AdminReviewVehicleVerificationInput!): VehicleVerification!
+  cancelBooking(id: ID!): BookingDto!
 
   """Hoàn tất liên kết số điện thoại cho tài khoản Google"""
   completeGoogleOnboarding(input: CompleteGoogleOnboardingInput!): AuthResponse!
+  confirmBooking(id: ID!): BookingDto!
+  createBooking(input: CreateBookingInput!): BookingDto!
 
   """Tạo và đăng chuyến đi mới (Yêu cầu tài xế đã duyệt KYC)"""
   createTrip(input: CreateTripInput!): Trip!
@@ -208,6 +257,7 @@ type Mutation {
 
   """Đăng ký hoặc cập nhật FCM Push Token cho thiết bị"""
   registerPushToken(deviceType: String, token: String!): Boolean!
+  rejectBooking(id: ID!): BookingDto!
 
   """Yêu cầu gửi mã OTP để đặt lại mật khẩu"""
   requestForgotPasswordOtp(email: String!): GenericResponse!
@@ -314,6 +364,7 @@ type Query {
   adminPendingVehicleVerifications: [VehicleVerification!]!
   adminSystemSettings: AppSettings!
   appSettings: AppSettings!
+  booking(id: ID!): BookingDto!
 
   """Tính tuyến đường lái xe qua Goong Maps (Direction API)"""
   computeRoute(destination: LatLngInput!, origin: LatLngInput!): ComputedRoute!
@@ -323,8 +374,9 @@ type Query {
   """
   getPresignedUploadUrl(input: PresignedUrlInput!): PresignedUrlResponse!
 
-  """Lấy thông tin tài khoản đang đăng nhập"""
+  """Lấy thông tin tài khoản người dùng hiện tại"""
   me: User!
+  myBookings(after: String, first: Int! = 20): BookingPage!
 
   """Lấy thông tin hồ sơ tài xế của người dùng hiện tại"""
   myDriverProfile: DriverProfile
@@ -534,13 +586,13 @@ type TripSearchMatch {
   """Chuyến khớp tốt nhất (gần giờ + gần điểm đón/đến)"""
   isBestMatch: Boolean!
 
-  """Khoảng cách (km) từ điểm đến hành khách đến điểm kết thúc chuyến"""
+  """Khoảng cách (km) từ điểm đến hành khách đến vị trí trả trên tuyến"""
   nearestDropoffDistanceKm: Float!
 
-  """Khoảng cách (km) từ điểm đón hành khách đến điểm xuất phát chuyến"""
+  """Khoảng cách (km) từ điểm đón hành khách đến vị trí đón trên tuyến"""
   nearestPickupDistanceKm: Float!
 
-  """Tên/địa chỉ điểm đón gần hành khách nhất trên chuyến"""
+  """Nhãn vị trí đón trên tuyến"""
   nearestPickupLabel: String!
   pickupFraction: String!
   pickupLatitude: Float!

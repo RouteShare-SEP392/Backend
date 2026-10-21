@@ -1,6 +1,7 @@
 import { Processor, WorkerHost } from '@nestjs/bullmq';
 import { Job } from 'bullmq';
-import { Injectable, Logger, Inject } from '@nestjs/common';
+import { Injectable, Logger } from '@nestjs/common';
+import { createHash } from 'crypto';
 import { DataSource } from 'typeorm';
 import {
   TRIP_LIFECYCLE_QUEUE,
@@ -11,11 +12,14 @@ import {
 } from './trip-lifecycle.constants';
 import { Trip } from '../entities/trip.entity';
 import { TripStatus } from '../enums/trip-status.enum';
-import { IEventBus } from '../../../core/events/interfaces/event-bus.interface';
-import { EVENT_BUS_TOKEN } from '../../../core/events/constants/events.constants';
 import { TripExpiredEvent } from '../events/trip-expired.event';
 import { DriverViolationService } from '../../drivers/services/driver-violation.service';
-import { TripDepartureReminderEvent } from '../events/trip-departure-reminder.event';
+import { NotificationDeliveryService } from '../../notifications/services/notification-delivery.service';
+
+function notificationEventId(type: string, tripId: string): string {
+  const hex = createHash('sha256').update(`${type}:${tripId}`).digest('hex');
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20, 32)}`;
+}
 
 @Processor(TRIP_LIFECYCLE_QUEUE)
 @Injectable()
@@ -24,8 +28,7 @@ export class TripLifecycleProcessor extends WorkerHost {
 
   constructor(
     private readonly dataSource: DataSource,
-    @Inject(EVENT_BUS_TOKEN)
-    private readonly eventBus: IEventBus,
+    private readonly delivery: NotificationDeliveryService,
     private readonly violations: DriverViolationService,
   ) {
     super();
@@ -54,9 +57,13 @@ export class TripLifecycleProcessor extends WorkerHost {
     }
 
     this.logger.log(`Gửi nhắc nhở xuất phát trước 15 phút cho chuyến xe ${tripId}`);
-    await this.eventBus.publish(
-      new TripDepartureReminderEvent(trip.id, trip.driverId, trip.departureTime),
-    );
+    const created = await this.dataSource.transaction(manager => this.delivery.persist(manager, {
+      eventId: notificationEventId('trip.departure.reminder', trip.id),
+      type: 'trip.departure.reminder', tripId: trip.id, aggregateVersion: 1,
+      messages: [{recipientId: trip.driverId, title: 'Chuyến đi sắp khởi hành! ⏰',
+        body: 'Chuyến đi của bạn sẽ xuất phát trong 15 phút nữa. Vui lòng chuẩn bị và đón khách đúng giờ.'}],
+    }));
+    await this.delivery.pushCreated(created);
   }
 
   async handleNoShowCheck(data: TripNoShowCheckPayload): Promise<void> {
@@ -72,7 +79,10 @@ export class TripLifecycleProcessor extends WorkerHost {
         return new TripExpiredEvent(trip.id, trip.driverId, trip.departureTime);
       }
       if (trip.status !== TripStatus.PUBLISHED) return null;
-      if (trip.totalSeatsOffered !== trip.availableSeats) {
+      const [{has_bookings: hasBookings}] = await manager.query(`SELECT EXISTS (
+        SELECT 1 FROM bookings WHERE trip_id=$1 AND status IN ('PENDING','CONFIRMED')
+      ) AS has_bookings`, [trip.id]);
+      if (hasBookings) {
         throw new Error('Chưa thể xử lý chuyến có khách: cần tích hợp nghiệp vụ đặt chỗ.');
       }
       const expired = new TripExpiredEvent(trip.id, trip.driverId, trip.departureTime);
@@ -81,6 +91,14 @@ export class TripLifecycleProcessor extends WorkerHost {
       await manager.save(Trip, trip);
       return expired;
     });
-    if (event) await this.eventBus.publish(event);
+    if (event) {
+      const created = await this.dataSource.transaction(manager => this.delivery.persist(manager, {
+        eventId: notificationEventId('trip.expired', event.tripId),
+        type: 'trip.expired', tripId: event.tripId, aggregateVersion: 1,
+        messages: [{recipientId: event.driverId, title: 'Chuyến đi đã hết hạn ℹ️',
+          body: 'Chuyến đi không có hành khách và đã quá giờ khởi hành nên hệ thống đã tự động đóng.'}],
+      }));
+      await this.delivery.pushCreated(created);
+    }
   }
 }

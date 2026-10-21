@@ -15,26 +15,22 @@ import {
 } from './trip-lifecycle.constants';
 import { Trip } from '../entities/trip.entity';
 import { TripStatus } from '../enums/trip-status.enum';
-import { EVENT_BUS_TOKEN } from '../../../core/events/constants/events.constants';
-import { IEventBus } from '../../../core/events/interfaces/event-bus.interface';
-import { TripExpiredEvent } from '../events/trip-expired.event';
 import { DriverViolationService } from '../../drivers/services/driver-violation.service';
-import { TripDepartureReminderEvent } from '../events/trip-departure-reminder.event';
+import { NotificationDeliveryService } from '../../notifications/services/notification-delivery.service';
 
 describe('TripLifecycleProcessor', () => {
   let processor: TripLifecycleProcessor;
-  let eventBus: jest.Mocked<IEventBus>;
+  let delivery: {persist: jest.Mock; pushCreated: jest.Mock};
   let dataSource: any;
   let mockManager: any;
 
   beforeEach(async () => {
-    eventBus = {
-      publish: jest.fn().mockResolvedValue(undefined),
-      publishAll: jest.fn().mockResolvedValue(undefined),
-    };
+    delivery = {persist: jest.fn().mockResolvedValue([{id: 'notification', recipientId: 'driver-1'}]),
+      pushCreated: jest.fn().mockResolvedValue(undefined)};
 
     mockManager = {
       findOne: jest.fn(),
+      query: jest.fn().mockResolvedValue([{has_bookings: false}]),
       save: jest.fn().mockImplementation((entityClass, entity) => Promise.resolve(entity)),
     };
 
@@ -50,7 +46,7 @@ describe('TripLifecycleProcessor', () => {
         TripLifecycleProcessor,
         { provide: DriverViolationService, useValue: { recordExpiry: jest.fn().mockResolvedValue(undefined) } },
         { provide: DataSource, useValue: dataSource },
-        { provide: EVENT_BUS_TOKEN, useValue: eventBus },
+        { provide: NotificationDeliveryService, useValue: delivery },
       ],
     }).compile();
 
@@ -58,7 +54,7 @@ describe('TripLifecycleProcessor', () => {
   });
 
   describe('handleDepartureReminder', () => {
-    it('should emit TripDepartureReminderEvent if trip is still PUBLISHED', async () => {
+    it('should persist and push a reminder if trip is still PUBLISHED', async () => {
       const mockTrip = {
         id: 'trip-1',
         driverId: 'driver-1',
@@ -73,9 +69,10 @@ describe('TripLifecycleProcessor', () => {
         data: { tripId: 'trip-1', driverId: 'driver-1' },
       } as any);
 
-      expect(eventBus.publish).toHaveBeenCalledWith(
-        expect.any(TripDepartureReminderEvent),
-      );
+      expect(delivery.persist).toHaveBeenCalledWith(mockManager, expect.objectContaining({
+        type: 'trip.departure.reminder', tripId: 'trip-1',
+      }));
+      expect(delivery.pushCreated).toHaveBeenCalledTimes(1);
     });
 
     it('should ignore if trip is not PUBLISHED (e.g. IN_PROGRESS)', async () => {
@@ -93,12 +90,12 @@ describe('TripLifecycleProcessor', () => {
         data: { tripId: 'trip-1', driverId: 'driver-1' },
       } as any);
 
-      expect(eventBus.publish).not.toHaveBeenCalled();
+      expect(delivery.persist).not.toHaveBeenCalled();
     });
   });
 
   describe('handleNoShowCheck', () => {
-    it('should transition trip to EXPIRED when 0 seats booked and emit TripExpiredEvent', async () => {
+    it('should transition trip to EXPIRED when 0 seats booked and persist notification', async () => {
       const mockTrip = {
         id: 'trip-empty',
         driverId: 'driver-1',
@@ -117,50 +114,51 @@ describe('TripLifecycleProcessor', () => {
 
       expect(mockTrip.status).toBe(TripStatus.EXPIRED);
       expect(mockManager.save).toHaveBeenCalledWith(Trip, mockTrip);
-      expect(eventBus.publish).toHaveBeenCalledWith(
-        expect.any(TripExpiredEvent),
-      );
+      expect(delivery.persist).toHaveBeenCalledWith(mockManager, expect.objectContaining({
+        type: 'trip.expired', tripId: 'trip-empty',
+      }));
     });
 
     it('refuses to cancel booked trips until booking integration is available', async () => {
-      const trip = { id: 'trip-booked', status: TripStatus.PUBLISHED, totalSeatsOffered: 3, availableSeats: 1 };
+      const trip = { id: 'trip-booked', status: TripStatus.PUBLISHED, totalSeatsOffered: 3, availableSeats: 3 };
       mockManager.findOne.mockResolvedValue(trip);
+      mockManager.query.mockResolvedValue([{has_bookings: true}]);
       await expect(processor.handleNoShowCheck({ tripId: trip.id })).rejects.toThrow('nghiệp vụ đặt chỗ');
       expect(trip.status).toBe(TripStatus.PUBLISHED);
       expect(mockManager.save).not.toHaveBeenCalled();
-      expect(eventBus.publish).not.toHaveBeenCalled();
+      expect(delivery.persist).not.toHaveBeenCalled();
     });
     it('rolls back expiry when the violation write fails', async () => {
       mockManager.findOne.mockResolvedValue({ id: 'trip', driverId: 'driver', departureTime: new Date(), status: TripStatus.PUBLISHED, totalSeatsOffered: 3, availableSeats: 3 });
       (processor as any).violations.recordExpiry.mockRejectedValue(new Error('violation failed'));
       await expect(processor.handleNoShowCheck({ tripId: 'trip' })).rejects.toThrow('violation failed');
       expect(mockManager.save).not.toHaveBeenCalled();
-      expect(eventBus.publish).not.toHaveBeenCalled();
+      expect(delivery.persist).not.toHaveBeenCalled();
     });
-    it('publishes only after transaction commit', async () => {
+    it('pushes only after notification transaction commit', async () => {
       mockManager.findOne.mockResolvedValue({ id: 'trip', driverId: 'driver', departureTime: new Date(), status: TripStatus.PUBLISHED, totalSeatsOffered: 3, availableSeats: 3 });
       let committed = false;
       dataSource.transaction.mockImplementation(async (cb: any) => {
         const result = await cb(mockManager);
-        expect(eventBus.publish).not.toHaveBeenCalled();
+        expect(delivery.pushCreated).not.toHaveBeenCalled();
         committed = true;
         return result;
       });
-      eventBus.publish.mockImplementation(async () => { expect(committed).toBe(true); });
+      delivery.pushCreated.mockImplementation(async () => { expect(committed).toBe(true); });
       await processor.handleNoShowCheck({ tripId: 'trip' });
-      expect(eventBus.publish).toHaveBeenCalledTimes(1);
+      expect(delivery.pushCreated).toHaveBeenCalledTimes(1);
     });
     it('redelivers expiry on a post-commit retry without another state write', async () => {
       mockManager.findOne.mockResolvedValue({ id: 'trip', driverId: 'driver', departureTime: new Date(), status: TripStatus.EXPIRED });
       await processor.handleNoShowCheck({ tripId: 'trip' });
       expect(mockManager.save).not.toHaveBeenCalled();
-      expect(eventBus.publish).toHaveBeenCalledWith(expect.any(TripExpiredEvent));
+      expect(delivery.persist).toHaveBeenCalledWith(mockManager, expect.objectContaining({type: 'trip.expired'}));
     });
     it('does not publish if commit fails', async () => {
       mockManager.findOne.mockResolvedValue({ id: 'trip', driverId: 'driver', departureTime: new Date(), status: TripStatus.PUBLISHED, totalSeatsOffered: 3, availableSeats: 3 });
       dataSource.transaction.mockImplementation(async (cb: any) => { await cb(mockManager); throw new Error('commit failed'); });
       await expect(processor.handleNoShowCheck({ tripId: 'trip' })).rejects.toThrow('commit failed');
-      expect(eventBus.publish).not.toHaveBeenCalled();
+      expect(delivery.persist).not.toHaveBeenCalled();
     });
 
     it('should skip if trip has already transitioned away from PUBLISHED', async () => {
@@ -180,7 +178,7 @@ describe('TripLifecycleProcessor', () => {
       } as any);
 
       expect(mockManager.save).not.toHaveBeenCalled();
-      expect(eventBus.publish).not.toHaveBeenCalled();
+      expect(delivery.persist).not.toHaveBeenCalled();
     });
   });
 });

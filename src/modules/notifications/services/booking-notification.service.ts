@@ -1,41 +1,33 @@
-import { DataSource } from 'typeorm';
-import { randomUUID } from 'crypto';
-import { Logger } from '@nestjs/common';
-import { parseBookingEvent } from '../../bookings/events/booking-event.contract';
+import { EntityManager } from 'typeorm';
 import { BOOKING_EVENTS } from '../../bookings/events/booking-event.constants';
+import { BookingNotificationWork } from '../../bookings/events/booking-notification-work';
+import { NotificationDeliveryService, NotificationMessage } from './notification-delivery.service';
 
-export interface BookingPushGateway {
-    sendToUsers(userIds: string[], payload: { title: string; body: string; data: Record<string, string> }): Promise<void>;
-}
 export class BookingNotificationService {
-    private readonly logger = new Logger(BookingNotificationService.name);
-    constructor(private readonly db: DataSource, private readonly push?: BookingPushGateway) { }
-    async handle(input: unknown): Promise<void> {
-        const e = parseBookingEvent(input), p = e.payload;
-        const recipient = e.eventName === BOOKING_EVENTS.REQUESTED ? p.driverId :
-            e.eventName === BOOKING_EVENTS.CANCELLED && p.actorId === p.passengerId ? p.driverId : p.passengerId;
-        const titles = { [BOOKING_EVENTS.REQUESTED]: 'Có yêu cầu đặt chỗ mới', [BOOKING_EVENTS.CONFIRMED]: 'Đặt chỗ đã được xác nhận',
-            [BOOKING_EVENTS.REJECTED]: 'Yêu cầu đặt chỗ bị từ chối', [BOOKING_EVENTS.CANCELLED]: 'Đặt chỗ đã bị hủy', [BOOKING_EVENTS.EXPIRED]: 'Yêu cầu đặt chỗ đã hết hạn' };
-        const notification = await this.db.transaction(async (m) => {
-            const receipt = await m.query(`INSERT INTO message_receipts(consumer_name,event_id) VALUES('booking.notifications.v1',$1)
-        ON CONFLICT DO NOTHING RETURNING event_id`, [e.eventId]);
-            if (!receipt.length)
-                return null;
-            const id = randomUUID();
-            const title = titles[e.eventName];
-            const body = `${title}. Mã đặt chỗ: ${p.bookingCode}.`;
-            await m.query(`INSERT INTO notifications(id,event_id,recipient_id,notification_type,booking_id,aggregate_version,title,body)
-        VALUES($1,$2,$3,$4,$5,$6,$7,$8)`, [id, e.eventId, recipient, e.eventName, e.aggregateId, e.aggregateVersion, title, body]);
-            return { id };
-        });
-        if (notification && this.push) {
-            try {
-                await this.push.sendToUsers([recipient], { title: 'RouteShare', body: 'Bạn có thông báo mới.',
-                    data: { notificationId: notification.id } });
-            }
-            catch {
-                this.logger.warn(`Không gửi được push cho sự kiện ${e.eventId}.`);
-            }
-        }
+  constructor(private readonly delivery: NotificationDeliveryService) {}
+
+  async persistForBoth(manager: EntityManager, work: BookingNotificationWork): Promise<Array<{id: string; recipientId: string}>> {
+    const titles: Record<string, string> = {
+      [BOOKING_EVENTS.REQUESTED]: 'Yêu cầu đặt chỗ mới',
+      [BOOKING_EVENTS.CONFIRMED]: 'Đặt chỗ đã được xác nhận',
+      [BOOKING_EVENTS.REJECTED]: 'Yêu cầu đặt chỗ bị từ chối',
+      [BOOKING_EVENTS.CANCELLED]: 'Đặt chỗ đã bị hủy',
+      [BOOKING_EVENTS.EXPIRED]: 'Yêu cầu đặt chỗ đã hết hạn',
+    };
+    const title = titles[work.type];
+    if (!title || work.passengerId === work.driverId || !work.bookingId || !work.id)
+      throw new Error('Dữ liệu thông báo đặt chỗ không hợp lệ.');
+    const messages: NotificationMessage[] = [];
+    for (const [recipientId, role] of [[work.passengerId, 'passenger'], [work.driverId, 'driver']] as const) {
+      const action = role === 'passenger' ? 'Đặt chỗ của bạn' : 'Đặt chỗ trên chuyến của bạn';
+      const body = `${action}: ${title.toLowerCase()}. Mã đặt chỗ: ${work.bookingCode}.${work.estimatedTotalAmount ? ` Chi phí ước tính: ${work.estimatedTotalAmount}.` : ''}`;
+      messages.push({recipientId, title, body});
     }
+    return this.delivery.persist(manager, {eventId: work.id, type: work.type,
+      bookingId: work.bookingId, aggregateVersion: work.transitionVersion, messages});
+  }
+
+  async pushCreated(created: Array<{id: string; recipientId: string}>): Promise<void> {
+    await this.delivery.pushCreated(created);
+  }
 }

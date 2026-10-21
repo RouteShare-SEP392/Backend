@@ -3,8 +3,10 @@ import { Field, ID, ObjectType } from '@nestjs/graphql';
 export class InboxNotification {
     @Field(() => ID)
     id: string;
-    @Field(() => ID)
-    bookingId: string;
+    @Field(() => ID, { nullable: true })
+    bookingId: string | null;
+    @Field(() => ID, { nullable: true })
+    tripId: string | null;
     @Field()
     title: string;
     @Field()
