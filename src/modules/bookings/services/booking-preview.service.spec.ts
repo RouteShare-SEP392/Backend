@@ -1,0 +1,48 @@
+import { ConflictException } from '@nestjs/common';
+import { BookingPreviewService } from './booking-preview.service';
+import { decodePolyline } from '../../maps/utils/polyline';
+
+describe('BookingPreviewService', () => {
+  const input = {tripId: 'trip', pickup: {latitude: 10, longitude: 106}, pickupLabel: 'A',
+    dropoff: {latitude: 11, longitude: 107}, dropoffLabel: 'C', seatsBooked: 1};
+  const pair = {tripId: 'trip', pickup: {tripLegId: 'ab', sequenceOrder: 0, fraction: '0.500000000',
+    longitude: 106, latitude: 10, plannedAt: new Date('2030-01-01T01:00:00Z')},
+  dropoff: {tripLegId: 'bc', sequenceOrder: 1, fraction: '0.500000000',
+    longitude: 107, latitude: 11, plannedAt: new Date('2030-01-01T02:00:00Z')}};
+  it('returns snapped route positions, interval seats and estimated fare without writing', async () => {
+    const query = jest.fn(async (sql: string) => sql.includes('clock_timestamp') ? [{now: new Date('2029-01-01')}]
+      : sql.includes('ST_AsGeoJSON') ? [{geometry: {coordinates: [[106,10],[106.5,10.5]]}},
+          {geometry: {coordinates: [[106.5,10.5],[107,11]]}}]
+      : sql.includes('ST_LineSubstring') ? [{distance_meters: 500}]
+        : sql.includes('FROM trip_legs') ? [{id: 'ab', sequence_order: 0, distance_meters: 1000, cost_per_km: '1000'},
+        {id: 'bc', sequence_order: 1, distance_meters: 1000, cost_per_km: '1000'}]
+        : []);
+    const db = {query, manager: {query}, getRepository: () => ({findOne: async () => ({id: 'trip', status: 'PUBLISHED',
+      totalSeatsOffered: 2, driverId: 'driver'})})};
+    const candidates = {findForTrip: jest.fn(async () => pair)};
+    const settings = {getAppSettings: async () => ({maxSearchRadiusMeters: 3000})};
+    const preview = await new BookingPreviewService(db as never, candidates as never, settings as never)
+      .preview('passenger', input as never);
+    expect(preview).toMatchObject({pickupTripLegId: 'ab', pickupFraction: '0.500000000',
+      dropoffTripLegId: 'bc', dropoffFraction: '0.500000000',
+      availableSeatsOnSegment: 2, estimatedTotalAmount: '1000.00'});
+    expect(candidates.findForTrip).toHaveBeenCalledWith('trip', input.pickup, input.dropoff, 3000);
+    expect(db).not.toHaveProperty('transaction');
+    expect(decodePolyline(preview.segmentPolyline!)).toEqual([
+      {latitude: 10, longitude: 106}, {latitude: 10.5, longitude: 106.5}, {latitude: 11, longitude: 107},
+    ]);
+    expect(query).toHaveBeenCalledWith(expect.stringContaining('ST_AsGeoJSON'), ['trip', JSON.stringify([
+      {trip_leg_id: 'ab', start_fraction: 0.5, end_fraction: 1},
+      {trip_leg_id: 'bc', start_fraction: 0, end_fraction: 0.5},
+    ])]);
+  });
+
+  it('rejects a request after the pickup deadline', async () => {
+    const db = {query: async () => [{now: new Date('2031-01-01')}],
+      getRepository: () => ({findOne: async () => ({id: 'trip', status: 'PUBLISHED', driverId: 'driver'})})};
+    const candidates = {findForTrip: async () => pair};
+    const settings = {getAppSettings: async () => ({maxSearchRadiusMeters: 3000})};
+    await expect(new BookingPreviewService(db as never, candidates as never, settings as never)
+      .preview('passenger', input as never)).rejects.toBeInstanceOf(ConflictException);
+  });
+});

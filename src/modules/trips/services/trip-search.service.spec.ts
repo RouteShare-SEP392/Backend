@@ -2,6 +2,28 @@ import { TripSearchService } from './trip-search.service';
 import { TripStatus } from '../enums/trip-status.enum';
 
 describe('TripSearchService interval availability', () => {
+  it('returns the best available pair once per trip, including across candidate pages', async () => {
+    const trip = { id: 'trip-1', status: TripStatus.PUBLISHED, totalSeatsOffered: 3 };
+    const position = (fraction: string) => ({ tripLegId: 'leg', sequenceOrder: 0, fraction,
+      latitude: 10, longitude: 106, distanceMeters: 100, plannedAt: new Date(Date.now() + 3600000) });
+    const best = { tripId: trip.id, pickup: position('0.100000000'), dropoff: position('0.900000000') };
+    const alternative = { ...best, pickup: position('0.200000000') };
+    const candidates: any = { findCandidates: jest.fn(async (_input, _pick, _drop, _start, _end, offset = 0) =>
+      offset === 0 ? [best, ...Array.from({ length: 99 }, () => alternative)] : [alternative]) };
+    const dataSource: any = {
+      getRepository: jest.fn((entity: any) => ({ find: jest.fn(async () => entity.name === 'Trip' ? [trip] :
+        [{ id: 'leg', tripId: trip.id, sequenceOrder: 0 }]) })),
+      query: jest.fn(async () => []),
+    };
+    const service = new TripSearchService(dataSource,
+      { getAppSettings: async () => ({ defaultSearchRadiusMeters: 5000 }) } as any, candidates);
+    const matches = await service.search({ origin: { latitude: 10, longitude: 106 },
+      destination: { latitude: 10, longitude: 106 }, departureTime: new Date(Date.now() + 3600000), seatsNeeded: 1 } as any);
+    expect(matches).toHaveLength(1);
+    expect(matches[0].pickupFraction).toBe(best.pickup.fraction);
+    expect(candidates.findCandidates.mock.calls.map((call: any[]) => call[5])).toEqual([0, 100]);
+  });
+
   it('reports the narrowest confirmed interval and ignores pending requests', async () => {
     const trip = { id: 'trip-1', status: TripStatus.PUBLISHED, totalSeatsOffered: 3, departureTime: new Date(), stops: [], pricing: null };
     const dataSource: any = {

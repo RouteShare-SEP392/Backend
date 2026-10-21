@@ -36,23 +36,76 @@ type AuthResponse {
 
 type BookingDto {
   bookingCode: String!
+  driverDisplayName: String
+  driverRejectionExplanation: String
   dropoffLabel: String!
+  dropoffLatitude: Float
+  dropoffLongitude: Float
   estimatedTotalAmount: String
   expiresAt: DateTime
   id: ID!
+  passengerDisplayName: String
   pickupLabel: String!
+  pickupLatitude: Float
+  pickupLongitude: Float
   plannedDropoffTime: DateTime!
   plannedPickupTime: DateTime!
+  rejectionReasonCode: BookingRejectionReason
   requestedAt: DateTime!
   seatsBooked: Int!
   status: BookingStatus!
   tripId: ID!
+  vehicleLabel: String
+  vehiclePlate: String
+}
+
+enum BookingListScope {
+  ALL
+  PASSENGER
 }
 
 type BookingPage {
   endCursor: String
   hasNextPage: Boolean!
   items: [BookingDto!]!
+}
+
+type BookingPreviewDto {
+  availableSeatsOnSegment: Int!
+  dropoffFraction: String!
+  dropoffLabel: String!
+  dropoffLatitude: Float!
+  dropoffLongitude: Float!
+  dropoffTripLegId: ID!
+  estimatedTotalAmount: String!
+  pickupFraction: String!
+  pickupLabel: String!
+  pickupLatitude: Float!
+  pickupLongitude: Float!
+  pickupTripLegId: ID!
+  plannedDropoffTime: DateTime!
+  plannedPickupTime: DateTime!
+  requestedDropoffLatitude: Float!
+  requestedDropoffLongitude: Float!
+  requestedPickupLatitude: Float!
+  requestedPickupLongitude: Float!
+  seatsBooked: Int!
+  segmentPolyline: String
+  tripId: ID!
+}
+
+input BookingPreviewInput {
+  dropoff: LatLngInput!
+  dropoffLabel: String!
+  pickup: LatLngInput!
+  pickupLabel: String!
+  seatsBooked: Int!
+  tripId: ID!
+}
+
+enum BookingRejectionReason {
+  DRIVER_DECLINED
+  SEATS_UNAVAILABLE
 }
 
 """Trạng thái đặt chỗ"""
@@ -138,6 +191,20 @@ A date-time string at UTC, such as 2019-12-03T09:54:33Z, compliant with the date
 """
 scalar DateTime
 
+type DriverMapBooking {
+  dropoffLabel: String!
+  dropoffLatitude: Float
+  dropoffLongitude: Float
+  id: ID!
+  passengerName: String!
+  pickupLabel: String!
+  pickupLatitude: Float
+  pickupLongitude: Float
+  plannedDropoffTime: DateTime!
+  plannedPickupTime: DateTime!
+  seatsBooked: Int!
+}
+
 type DriverProfile {
   bio: String
   createdAt: DateTime!
@@ -152,6 +219,26 @@ type DriverProfile {
   verificationStatus: VerificationStatus!
   verifications: [DriverVerification!]
   verifiedAt: DateTime
+}
+
+type DriverSeatInterval {
+  availableSeats: Int!
+  endFraction: String!
+  fromLabel: String!
+  reservedSeats: Int!
+  startFraction: String!
+  toLabel: String!
+  tripLegId: ID!
+}
+
+type DriverTripSummary {
+  confirmedCount: Int!
+  intervals: [DriverSeatInterval!]!
+  mapBookings: [DriverMapBooking!]!
+  nextPendingPickup: DateTime
+  passengerJourneys: Int!
+  pendingCount: Int!
+  totalSeats: Int!
 }
 
 type DriverVerification {
@@ -257,7 +344,7 @@ type Mutation {
 
   """Đăng ký hoặc cập nhật FCM Push Token cho thiết bị"""
   registerPushToken(deviceType: String, token: String!): Boolean!
-  rejectBooking(id: ID!): BookingDto!
+  rejectBooking(explanation: String, id: ID!): BookingDto!
 
   """Yêu cầu gửi mã OTP để đặt lại mật khẩu"""
   requestForgotPasswordOtp(email: String!): GenericResponse!
@@ -365,18 +452,21 @@ type Query {
   adminSystemSettings: AppSettings!
   appSettings: AppSettings!
   booking(id: ID!): BookingDto!
+  bookingPreview(input: BookingPreviewInput!): BookingPreviewDto!
 
   """Tính tuyến đường lái xe qua Goong Maps (Direction API)"""
   computeRoute(destination: LatLngInput!, origin: LatLngInput!): ComputedRoute!
+  driverTripBookings(after: String, first: Int! = 20, status: BookingStatus, tripId: ID!): BookingPage!
+  driverTripSummary(tripId: ID!): DriverTripSummary!
 
   """
   Lấy pre-signed SAS URL để upload trực tiếp ảnh giấy tờ (CCCD, GPLX, Đăng ký xe) lên Azure Blob Storage
   """
   getPresignedUploadUrl(input: PresignedUrlInput!): PresignedUrlResponse!
 
-  """Lấy thông tin tài khoản người dùng hiện tại"""
+  """Lấy thông tin tài khoản đang đăng nhập"""
   me: User!
-  myBookings(after: String, first: Int! = 20): BookingPage!
+  myBookings(after: String, first: Int! = 20, scope: BookingListScope! = ALL): BookingPage!
 
   """Lấy thông tin hồ sơ tài xế của người dùng hiện tại"""
   myDriverProfile: DriverProfile
@@ -386,6 +476,8 @@ type Query {
 
   """Danh sách chuyến đi của tài xế hiện tại"""
   myPublishedTrips(status: TripStatus): [Trip!]!
+  myTripPendingBookingCounts: [TripPendingBookingCount!]!
+  myUpcomingBookings: [BookingDto!]!
 
   """Lấy danh sách các phương tiện đã đăng ký của người dùng hiện tại"""
   myVehicles: [Vehicle!]!
@@ -544,6 +636,11 @@ type TripBaselineView {
   expiresAt: String!
   maxWaypointDistanceMeters: Int!
   route: ComputedRoute!
+}
+
+type TripPendingBookingCount {
+  count: Int!
+  tripId: ID!
 }
 
 type TripPricing {

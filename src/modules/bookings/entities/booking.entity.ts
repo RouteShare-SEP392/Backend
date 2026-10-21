@@ -1,5 +1,6 @@
 import { Column, Entity, Index, PrimaryGeneratedColumn } from 'typeorm';
 import { BookingStatus } from '../enums/booking-status.enum';
+import { BookingRejectionReason } from '../enums/booking-rejection-reason.enum';
 
 @Entity('bookings')
 @Index(['tripId', 'status'])
@@ -33,6 +34,8 @@ export class Booking {
   @Column({ name: 'total_amount', type: 'decimal', precision: 12, scale: 2, nullable: true }) totalAmount: string | null;
   @Column({ name: 'driver_earnings', type: 'decimal', precision: 12, scale: 2, nullable: true }) driverEarnings: string | null;
   @Column({ name: 'cancellation_reason', type: 'text', nullable: true }) cancellationReason: string | null;
+  @Column({ name: 'rejection_reason_code', type: 'varchar', length: 32, nullable: true }) rejectionReasonCode: BookingRejectionReason | null;
+  @Column({ name: 'driver_rejection_explanation', type: 'varchar', length: 200, nullable: true }) driverRejectionExplanation: string | null;
   @Column({ name: 'cancelled_by', type: 'uuid', nullable: true }) cancelledBy: string | null;
   @Column({ name: 'requested_at', type: 'timestamptz', default: () => 'now()' }) requestedAt: Date;
   @Column({ name: 'confirmed_at', type: 'timestamptz', nullable: true }) confirmedAt: Date | null;

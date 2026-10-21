@@ -1,5 +1,6 @@
-import { Field, ID, Int, ObjectType } from '@nestjs/graphql';
+import { Field, Float, ID, Int, ObjectType } from '@nestjs/graphql';
 import { BookingStatus } from '../enums/booking-status.enum';
+import { BookingRejectionReason } from '../enums/booking-rejection-reason.enum';
 import { Booking } from '../entities/booking.entity';
 
 @ObjectType()
@@ -16,9 +17,24 @@ export class BookingDto {
   @Field(() => String) dropoffLabel: string;
   @Field(() => Date, {nullable: true}) expiresAt: Date | null;
   @Field(() => Date) requestedAt: Date;
+  @Field(() => BookingRejectionReason, {nullable: true}) rejectionReasonCode: BookingRejectionReason | null;
+  @Field(() => String, {nullable: true}) driverRejectionExplanation: string | null;
+  @Field(() => String, {nullable: true}) passengerDisplayName: string | null;
+  @Field(() => String, {nullable: true}) driverDisplayName: string | null;
+  @Field(() => String, {nullable: true}) vehicleLabel: string | null;
+  @Field(() => String, {nullable: true}) vehiclePlate: string | null;
+  @Field(() => Float, {nullable: true}) pickupLatitude: number | null;
+  @Field(() => Float, {nullable: true}) pickupLongitude: number | null;
+  @Field(() => Float, {nullable: true}) dropoffLatitude: number | null;
+  @Field(() => Float, {nullable: true}) dropoffLongitude: number | null;
 
   static from(booking: Booking): BookingDto {
-    return Object.assign(new BookingDto(), booking);
+    const dto = Object.assign(new BookingDto(), booking);
+    dto.pickupLongitude = booking.pickupLocation?.coordinates[0] ?? null;
+    dto.pickupLatitude = booking.pickupLocation?.coordinates[1] ?? null;
+    dto.dropoffLongitude = booking.dropoffLocation?.coordinates[0] ?? null;
+    dto.dropoffLatitude = booking.dropoffLocation?.coordinates[1] ?? null;
+    return dto;
   }
 }
 
@@ -27,4 +43,10 @@ export class BookingPage {
   @Field(() => [BookingDto]) items: BookingDto[];
   @Field(() => Boolean) hasNextPage: boolean;
   @Field(() => String, {nullable: true}) endCursor: string | null;
+}
+
+@ObjectType()
+export class TripPendingBookingCount {
+  @Field(() => ID) tripId: string;
+  @Field(() => Int) count: number;
 }

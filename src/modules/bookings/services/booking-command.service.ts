@@ -6,6 +6,7 @@ import { TripStatus } from '../../trips/enums/trip-status.enum';
 import { Booking } from '../entities/booking.entity';
 import { BookingSegment } from '../entities/booking-segment.entity';
 import { BookingStatus } from '../enums/booking-status.enum';
+import { BookingRejectionReason } from '../enums/booking-rejection-reason.enum';
 import { BOOKING_EVENTS } from '../events/booking-event.constants';
 import { CreateBookingInput } from '../dto/create-booking.input';
 import { BookingRouteService } from './booking-route.service';
@@ -13,11 +14,13 @@ import { BookingNotificationQueue } from '../../notifications/queues/booking-not
 import { BookingNotificationWork } from '../events/booking-notification-work';
 import { FareSpan, estimateBookingFare } from '../engines/estimated-fare.engine';
 import { LegSpan, minimumAvailableSeats } from '../engines/seat-capacity.engine';
+import { PendingCapacityService } from './pending-capacity.service';
 
 @Injectable()
 export class BookingCommandService {
   constructor(private readonly db: DataSource, private readonly routes: BookingRouteService,
-    private readonly notifications: BookingNotificationQueue) {}
+    private readonly notifications: BookingNotificationQueue,
+    private readonly pendingCapacity: PendingCapacityService = new PendingCapacityService()) {}
 
   fingerprint(input: CreateBookingInput): string {
     const canonical = {
@@ -52,7 +55,7 @@ export class BookingCommandService {
         const route = await this.routes.resolve({...input, tripId: trip.id}, manager);
         if (route.pickup.plannedAt <= new Date(now)) throw new ConflictException('Đã qua thời gian đón dự kiến.');
         const confirmed = await this.confirmedSegments(manager, trip.id);
-        if (trip.isInstantBooking && minimumAvailableSeats(trip.totalSeatsOffered, route.spans, confirmed) < input.seatsBooked)
+        if (minimumAvailableSeats(trip.totalSeatsOffered, route.spans, confirmed) < input.seatsBooked)
           throw new ConflictException('Không còn đủ ghế trên toàn bộ chặng đã chọn.');
         const fareSpans = await this.fareSpans(manager, route.spans);
         const estimate = await estimateBookingFare(manager, fareSpans, confirmed, input.seatsBooked);
@@ -79,9 +82,12 @@ export class BookingCommandService {
           type: status === BookingStatus.PENDING ? BOOKING_EVENTS.REQUESTED : BOOKING_EVENTS.CONFIRMED,
           tripId: trip.id, passengerId, driverId: trip.driverId, actorId: passengerId, status,
           bookingCode: booking.bookingCode, estimatedTotalAmount: estimate};
-        return {booking, work};
+        const displaced = status === BookingStatus.CONFIRMED
+          ? await this.pendingCapacity.rejectUnfillable(manager, trip, new Date(now)) : [];
+        return {booking, work, extraWork: displaced.map(b => this.capacityRejectionWork(b, trip))};
       });
       if (result.work) await this.notifications.enqueue(result.work);
+      for (const work of result.extraWork ?? []) await this.notifications.enqueue(work);
       return result.booking;
     } catch (error) {
       if ((error as {code?: string}).code === '23505') {
@@ -98,8 +104,10 @@ export class BookingCommandService {
     return result.booking;
   }
 
-  async reject(driverId: string, bookingId: string): Promise<Booking> {
-    return (await this.transition('reject', driverId, bookingId)).booking;
+  async reject(driverId: string, bookingId: string, explanation?: string): Promise<Booking> {
+    if (explanation !== undefined && (!explanation.trim() || explanation.trim().length > 200))
+      throw new BadRequestException('Lý do từ chối phải có từ 1 đến 200 ký tự.');
+    return (await this.transition('reject', driverId, bookingId, explanation?.trim() ?? 'Không thể nhận yêu cầu này')).booking;
   }
 
   async cancel(actorId: string, bookingId: string): Promise<Booking> {
@@ -111,7 +119,7 @@ export class BookingCommandService {
   }
 
   private async transition(action: 'confirm' | 'reject' | 'cancel' | 'expire', actorId: string | null,
-    bookingId: string): Promise<{booking: Booking; expired: boolean}> {
+    bookingId: string, explanation?: string): Promise<{booking: Booking; expired: boolean}> {
     const reference = await this.db.getRepository(Booking).findOne({where: {id: bookingId}});
     if (!reference) throw new NotFoundException('Không tìm thấy đặt chỗ.');
     const result = await this.db.transaction(async manager => {
@@ -150,9 +158,12 @@ export class BookingCommandService {
         booking.estimatedTotalAmount = await estimateBookingFare(manager,
           await this.fareSpans(manager, spans), confirmed, booking.seatsBooked);
         const work = await this.applyTransition(manager, booking, trip, BookingStatus.CONFIRMED, actorId, clock);
-        return {booking, expired: false, work};
+        const displaced = await this.pendingCapacity.rejectUnfillable(manager, trip, clock);
+        return {booking, expired: false, work, extraWork: displaced.map(b => this.capacityRejectionWork(b, trip))};
       }
       if (action === 'reject' && booking.status === BookingStatus.PENDING) {
+        booking.rejectionReasonCode = BookingRejectionReason.DRIVER_DECLINED;
+        booking.driverRejectionExplanation = explanation ?? 'Không thể nhận yêu cầu này';
         const work = await this.applyTransition(manager, booking, trip, BookingStatus.REJECTED, actorId, clock);
         return {booking, expired: false, work};
       }
@@ -164,7 +175,16 @@ export class BookingCommandService {
       throw new ConflictException('Không thể thay đổi trạng thái đặt chỗ hiện tại.');
     });
     if (result.work) await this.notifications.enqueue(result.work);
+    for (const work of 'extraWork' in result ? result.extraWork : []) await this.notifications.enqueue(work);
     return result;
+  }
+
+  private capacityRejectionWork(booking: Booking, trip: Trip): BookingNotificationWork {
+    return {id: randomUUID(), bookingId: booking.id, transitionVersion: booking.transitionVersion,
+      type: BOOKING_EVENTS.REJECTED, tripId: trip.id, passengerId: booking.passengerId,
+      driverId: trip.driverId, actorId: null, status: BookingStatus.REJECTED,
+      bookingCode: booking.bookingCode, estimatedTotalAmount: booking.estimatedTotalAmount,
+      rejectionReasonCode: BookingRejectionReason.SEATS_UNAVAILABLE};
   }
 
   private async applyTransition(manager: EntityManager, booking: Booking, trip: Trip,
@@ -184,7 +204,9 @@ export class BookingCommandService {
     return {id: randomUUID(), bookingId: booking.id,
       transitionVersion: booking.transitionVersion, type, tripId: trip.id,
       passengerId: booking.passengerId, driverId: trip.driverId, actorId, status,
-      bookingCode: booking.bookingCode, estimatedTotalAmount: booking.estimatedTotalAmount};
+      bookingCode: booking.bookingCode, estimatedTotalAmount: booking.estimatedTotalAmount,
+      rejectionReasonCode: booking.rejectionReasonCode,
+      driverRejectionExplanation: booking.driverRejectionExplanation};
   }
 
   private matchRequest(existing: Booking, fingerprint: string): Booking {

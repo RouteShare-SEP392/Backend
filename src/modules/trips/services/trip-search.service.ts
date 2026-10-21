@@ -26,6 +26,7 @@ export class TripSearchService {
     const windowEnd = new Date(Math.min(tripHorizon(now).end - 1, requestedAt.getTime() + windowMs));
     if (windowStart > windowEnd) return [];
     const result: TripSearchMatch[] = [];
+    const selectedTripIds = new Set<string>();
     let offset = 0;
     // Bound work for a public search while allowing full first pages to be skipped.
     while (result.length < 100 && offset < 1000) {
@@ -42,6 +43,7 @@ export class TripSearchService {
       ]);
       const byTrip = new Map(trips.map(trip => [trip.id, trip]));
       for (const pair of pairs) {
+      if (selectedTripIds.has(pair.tripId)) continue;
       const trip = byTrip.get(pair.tripId);
       if (!trip) continue;
       const tripLegs = legs.filter(leg => leg.tripId === pair.tripId);
@@ -51,6 +53,9 @@ export class TripSearchService {
       }));
       const available = minimumAvailableSeats(trip.totalSeatsOffered, spans, confirmed);
       if (available < (input.seatsNeeded ?? 1)) continue;
+      // Candidates are ranked by distance, then pickup time. Keep the first
+      // seat-qualified pair, allowing later pairs when an earlier interval is full.
+      selectedTripIds.add(pair.tripId);
       result.push({ trip, nearestPickupDistanceKm: pair.pickup.distanceMeters / 1000,
         nearestDropoffDistanceKm: pair.dropoff.distanceMeters / 1000,
         nearestPickupLabel: 'Điểm đón trên tuyến',

@@ -2,6 +2,7 @@ import { Injectable } from '@nestjs/common';
 import { DataSource } from 'typeorm';
 import { SearchTripsInput } from '../dto/search-trips.input';
 import { RoutePosition } from '../../bookings/engines/seat-capacity.engine';
+import { LatLngInput } from '../../maps/dto/lat-lng.input';
 import { tripHorizon } from '../utils/trip-horizon';
 
 export interface RouteCandidatePosition extends RoutePosition {
@@ -13,7 +14,18 @@ export interface RouteCandidatePair { tripId: string; pickup: RouteCandidatePosi
 export class TripRouteCandidatesService {
   constructor(private readonly dataSource: DataSource) {}
 
-  async findCandidates(input: SearchTripsInput, pickupRadiusMeters: number, dropoffRadiusMeters: number, windowStart: Date, windowEnd: Date, offset = 0): Promise<RouteCandidatePair[]> {
+  async findForTrip(tripId: string, pickup: LatLngInput, dropoff: LatLngInput,
+    radiusMeters: number): Promise<RouteCandidatePair | null> {
+    const rows = await this.dataSource.query(`SELECT departure_time,estimated_arrival_time FROM trips
+      WHERE id=$1 AND status='PUBLISHED'`, [tripId]);
+    if (!rows.length) return null;
+    const matches = await this.findCandidates({origin: pickup, destination: dropoff} as SearchTripsInput,
+      radiusMeters, radiusMeters, new Date(Math.max(Date.now(), Date.parse(rows[0].departure_time))),
+      new Date(rows[0].estimated_arrival_time), 0, tripId);
+    return matches[0] ?? null;
+  }
+
+  async findCandidates(input: SearchTripsInput, pickupRadiusMeters: number, dropoffRadiusMeters: number, windowStart: Date, windowEnd: Date, offset = 0, tripId?: string): Promise<RouteCandidatePair[]> {
     const horizon = tripHorizon();
     const rows = await this.dataSource.query(`
       WITH requested AS (
@@ -26,6 +38,7 @@ export class TripRouteCandidatesService {
         JOIN trip_legs tl ON tl.route_leg_id=r.id AND tl.trip_id=t.id
         JOIN trip_stops s ON s.trip_id=t.id AND s.sequence_order=r.sequence_order
         WHERE t.status='PUBLISHED' AND t.departure_time <= $8::timestamptz
+          AND ($13::uuid IS NULL OR t.id=$13::uuid)
           AND t.estimated_arrival_time >= $7::timestamptz
           AND t.departure_time >= $10::timestamptz AND t.departure_time < $11::timestamptz
           AND ($9::text IS NULL OR EXISTS (SELECT 1 FROM vehicles v WHERE v.id=t.vehicle_id AND v.vehicle_type::text=$9))
@@ -78,7 +91,7 @@ export class TripRouteCandidatesService {
         AND p.planned_at<d.planned_at
       ORDER BY p.distance_meters+d.distance_meters,p.planned_at,p.trip_id,p.sequence_order,p.fraction,d.sequence_order,d.fraction
       LIMIT 100 OFFSET $12::int
-    `, [input.origin.longitude,input.origin.latitude,input.destination.longitude,input.destination.latitude,pickupRadiusMeters,dropoffRadiusMeters,windowStart,windowEnd,input.vehicleType ?? null,new Date(horizon.start),new Date(horizon.end),offset]);
+    `, [input.origin.longitude,input.origin.latitude,input.destination.longitude,input.destination.latitude,pickupRadiusMeters,dropoffRadiusMeters,windowStart,windowEnd,input.vehicleType ?? null,new Date(horizon.start),new Date(horizon.end),offset,tripId ?? null]);
     return rows.map((row: any) => ({
       tripId: row.trip_id,
       pickup: { tripLegId: row.pickup_leg_id, sequenceOrder: Number(row.pickup_seq), fraction: Number(row.pickup_fraction).toFixed(9), longitude: Number(row.pickup_lng), latitude: Number(row.pickup_lat), distanceMeters: Number(row.pickup_distance), plannedAt: new Date(row.pickup_at) },
