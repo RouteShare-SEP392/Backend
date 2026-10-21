@@ -1,3 +1,5 @@
+import { TripLifecycleRecovery } from './services/trip-lifecycle-recovery.service';
+import { TripNoShowService } from './services/trip-no-show.service';
 import { TripRouteLeg } from './entities/trip-route-leg.entity';
 import { TripLeg } from './entities/trip-leg.entity';
 import { TripSearchService } from './services/trip-search.service';
@@ -22,7 +24,13 @@ import { TripLifecycleProcessor } from './queues/trip-lifecycle.processor';
 
 @Module({
   imports: [
-    TypeOrmModule.forFeature([Trip, TripStop, TripPricing, TripRouteLeg, TripLeg]),
+    TypeOrmModule.forFeature([
+      Trip,
+      TripStop,
+      TripPricing,
+      TripRouteLeg,
+      TripLeg,
+    ]),
     BullModule.registerQueue({
       name: TRIP_LIFECYCLE_QUEUE,
     }),
@@ -32,7 +40,16 @@ import { TripLifecycleProcessor } from './queues/trip-lifecycle.processor';
     DriversModule,
     NotificationsModule,
   ],
-  providers: [TripPreviewService, TripsService, TripSearchService, TripRouteCandidatesService, TripsResolver, TripLifecycleProcessor],
+  providers: [
+    TripPreviewService,
+    TripsService,
+    TripSearchService,
+    TripRouteCandidatesService,
+    TripsResolver,
+    TripLifecycleProcessor,
+    TripNoShowService,
+    TripLifecycleRecovery,
+  ],
   exports: [TripsService, BullModule],
 })
 export class TripsModule {}

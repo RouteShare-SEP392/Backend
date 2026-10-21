@@ -11,3 +11,6 @@ export interface TripDepartureReminderPayload {
 export interface TripNoShowCheckPayload {
   tripId: string;
 }
+
+export const JOB_TRIP_LIFECYCLE_RECOVERY = 'TRIP_LIFECYCLE_RECOVERY';
+export const TRIP_NO_SHOW_GRACE_MS = 15 * 60000;

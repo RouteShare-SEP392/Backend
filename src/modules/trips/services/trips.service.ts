@@ -35,6 +35,7 @@ import {
   TRIP_LIFECYCLE_QUEUE,
   JOB_TRIP_DEPARTURE_REMINDER,
   JOB_TRIP_NO_SHOW_CHECK,
+  TRIP_NO_SHOW_GRACE_MS,
 } from '../queues/trip-lifecycle.constants';
 
 /** Khoảng đệm an toàn giữa 2 chuyến của cùng tài xế / xe để tránh trùng lịch và đảm bảo nghỉ ngơi. */
@@ -359,7 +360,7 @@ export class TripsService {
       const nowMs = Date.now();
       const depMs = new Date(trip.departureTime).getTime();
       const reminderDelay = Math.max(0, depMs - 15 * 60000 - nowMs);
-      const noShowDelay = Math.max(0, depMs + 15 * 60000 - nowMs);
+      const noShowDelay = Math.max(0, depMs + TRIP_NO_SHOW_GRACE_MS - nowMs);
 
       await this.tripLifecycleQueue.add(
         JOB_TRIP_DEPARTURE_REMINDER,
