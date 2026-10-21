@@ -27,4 +27,15 @@ describe('NotificationDeliveryService', () => {
       tripId: 't', aggregateVersion: 1, messages: []})).rejects.toThrow();
     expect(manager.query).not.toHaveBeenCalled();
   });
+
+  it.each([{bookingId: 'booking'}, {tripId: 'trip'}])('routes push to its persisted subject', async subject => {
+    const manager = {query: jest.fn(async () => [{id: 'new'}])};
+    const created = await service.persist(manager as never, {eventId: 'event', type: 'booking.confirmed',
+      ...subject, aggregateVersion: 1, messages: [{recipientId: 'passenger', title: 'Xác nhận', body: 'Đã xác nhận'}]});
+    await service.pushCreated(created);
+    expect(push.sendToUsers).toHaveBeenCalledWith(['passenger'], expect.objectContaining({
+      title: 'Xác nhận', body: 'Đã xác nhận',
+      data: {notificationId: created[0].id, ...subject},
+    }));
+  });
 });
