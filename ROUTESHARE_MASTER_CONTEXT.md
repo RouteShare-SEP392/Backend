@@ -1166,8 +1166,9 @@ Ref: system_settings.updated_by > users.id
 - Implement planned features on feat/* branches, split commits by verifiable changes, and document dependencies/merge order. Keep unrelated dirty-workspace edits separate; prepare Goong stages for incremental merging into main rather than automatically merging them.
 
 ## System configuration phase 1 - 11/10/2026
-- BE manages minimum/maximum rates, default search radius, and minimum departure lead time. App/admin use fixed GraphQL fields; internal keys and defaults are centralized in BE.
-- Missing configuration rows use defaults: 800 VND, 2,500 VND, 5km, and 15 minutes. Invalid values/database errors fail visibly without fallback. Minimum rate must not exceed maximum; the search ceiling remains 5km.
+- The implementation/handoff inventory for current and planned server-owned configuration is maintained in `docs/system-settings-catalog.md`; feature work must update it when introducing or consuming a setting.
+- BE currently manages minimum/maximum rates, default search radius, minimum departure lead time, maximum rest-stop wait, and maximum waypoint distance. App/admin use fixed GraphQL fields; internal keys and defaults are centralized in BE.
+- Missing configuration rows use defaults: 800 VND, 2,500 VND, 5km, 15 minutes, 30 minutes per rest, and 1km waypoint distance. Invalid values/database errors fail visibly without fallback. Minimum rate must not exceed maximum; the search ceiling remains 5km.
 - New policy applies only to new creation/search requests, never existing prices/schedules. Omitted radius uses configuration; explicit radius still respects the 5km ceiling. Admin updates require authorization and a transaction. Minimum departure lead time is configurable from 1 to 1,440 minutes.
 
 ## Along-route booking foundation - approved 20/10/2026

@@ -64,6 +64,7 @@
 
 - Publishing/search allow today plus the next seven Vietnam calendar days (through today + 7); future recurring generation covers tomorrow through today + 7 on selected weekdays. See the master context.
 - BE owns typed GraphQL configuration fields, internal setting keys, defaults, and validation. Missing rows use defaults; invalid values/database errors fail visibly. Admin writes require authorization and a transaction; new policy never rewrites posted prices/schedules.
+- Maintain `docs/system-settings-catalog.md` as the handoff checklist for implemented and planned server-owned configuration; update it when a feature introduces or consumes a setting.
 - Rest stops are optional itinerary milestones, not an exclusive pickup/dropoff list. Automatic approval applies to every otherwise-eligible booking; manual approval lets the driver preview and decide. Drivers remain responsible for safe/legal stopping.
 - Validate all rest stops against the fixed, owner-bound A-B baseline and server policy. Use the actual route through stops for ETA; preserve selected departures and reject invalid schedules instead of silently shifting times. Do not add itinerary content after publication.
 - Show scheduled rests affecting the passenger's segment with arrival/departure times. Saved ETA includes waits exactly once; it is an estimate, not a guaranteed real arrival. Consult the master context for limits, formulas, and the distinction between planned rests and passenger stops.
