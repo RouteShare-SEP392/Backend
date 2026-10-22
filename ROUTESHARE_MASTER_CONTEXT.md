@@ -85,9 +85,17 @@
 
 ---
 
-## 4. COMPLETE DATABASE SCHEMA (DBML v2)
+## 4. DATABASE DESIGN (DBML; not an initialization script)
 
-\`\`\`dbml
+This diagram includes implemented structures and future product design (for example payments, settlements and recurring templates). It is not an executable PostgreSQL bootstrap or a replacement for migration history. Runtime columns, SQL types, composite constraints, partial indexes and triggers are defined by Backend migrations and entities.
+
+For an existing/restored database, back up first, inspect the recorded TypeORM migrations, and apply only pending migrations from the Backend repository. Do not copy this diagram over existing tables, enable synchronization, or mark migrations as applied to bypass a mismatch. A database created manually from DBML must be reconciled before running upgrades; the current migration chain assumes its original base schema (including users), not a completely empty database.
+
+See `Backend/docs/database-schema-and-upgrade.md` in the workspace (`docs/database-schema-and-upgrade.md` inside Backend) for commands and read-only verification. The latest migration covered here is `1792886400000-AddBookingRejectionDetails`.
+
+Active notifications use `notifications` plus BullMQ/Redis. `notification_outbox` is retired; older RabbitMQ audit tables may remain only when preserved by the retirement migration. They are not active queues and must not be recreated from an old diagram.
+
+```dbml
 // =====================================================
 // 1. ENUMS
 // =====================================================
@@ -299,8 +307,8 @@ Table users {
   total_rides_as_passenger int [default: 0]
   is_phone_verified boolean [default: false]
   is_identity_verified boolean [default: false]
-  created_at timestamp [default: \`now()\`]
-  updated_at timestamp [default: \`now()\`]
+  created_at timestamp [default: `now()`]
+  updated_at timestamp [default: `now()`]
 }
 
 Table user_preferences {
@@ -310,7 +318,7 @@ Table user_preferences {
   music_preference text
   smoking_allowed boolean [default: false]
   pets_allowed boolean [default: false]
-  updated_at timestamp [default: \`now()\`]
+  updated_at timestamp [default: `now()`]
 }
 
 // =====================================================
@@ -322,8 +330,8 @@ Table driver_profiles {
   user_id uuid [unique, not null]
   no_show_strike_count int [not null, default: 0]
   suspended_until timestamp
-  created_at timestamp [default: \`now()\`]
-  updated_at timestamp [default: \`now()\`]
+  created_at timestamp [default: `now()`]
+  updated_at timestamp [default: `now()`]
 }
 
 Table driver_verifications {
@@ -339,8 +347,8 @@ Table driver_verifications {
   reject_reason text
   reviewed_by uuid
   reviewed_at timestamp
-  created_at timestamp [default: \`now()\`]
-  updated_at timestamp [default: \`now()\`]
+  created_at timestamp [default: `now()`]
+  updated_at timestamp [default: `now()`]
 
   indexes {
     driver_profile_id
@@ -363,8 +371,8 @@ Table vehicles {
   vehicle_type vehicle_type [not null, default: 'CAR_4_SEATS']
   seat_capacity int [not null]
   photo_url varchar
-  created_at timestamp [default: \`now()\`]
-  updated_at timestamp [default: \`now()\`]
+  created_at timestamp [default: `now()`]
+  updated_at timestamp [default: `now()`]
 
   indexes {
     owner_id
@@ -383,8 +391,8 @@ Table vehicle_verifications {
   reject_reason text
   reviewed_by uuid
   reviewed_at timestamp
-  created_at timestamp [default: \`now()\`]
-  updated_at timestamp [default: \`now()\`]
+  created_at timestamp [default: `now()`]
+  updated_at timestamp [default: `now()`]
 
   indexes {
     vehicle_id
@@ -403,8 +411,8 @@ Table driver_passenger_preferences {
   passenger_id uuid [not null]
   discount_percent decimal(5,2) [not null, default: 0.00]
   is_active boolean [not null, default: true]
-  created_at timestamp [default: \`now()\`]
-  updated_at timestamp [default: \`now()\`]
+  created_at timestamp [default: `now()`]
+  updated_at timestamp [default: `now()`]
 
   indexes {
     (driver_id, passenger_id) [unique]
@@ -423,6 +431,7 @@ Table recurring_trip_series {
   default_vehicle_id uuid
   default_cost_per_km decimal(10,2) [not null]
   total_seats_offered int [not null]
+  available_seats int [not null] // Legacy compatibility; interval reservations are authoritative
   luggage_allowed luggage_capacity [not null, default: 'MEDIUM']
   is_instant_booking boolean [not null, default: false]
   departure_time time [not null]
@@ -431,8 +440,8 @@ Table recurring_trip_series {
   end_date date
   status recurring_trip_status [not null, default: 'ACTIVE']
   driver_notes text
-  created_at timestamp [default: \`now()\`]
-  updated_at timestamp [default: \`now()\`]
+  created_at timestamp [default: `now()`]
+  updated_at timestamp [default: `now()`]
 
   indexes {
     driver_id
@@ -479,14 +488,17 @@ Table trips {
   total_seats_offered int [not null]
   luggage_allowed luggage_capacity [not null, default: 'MEDIUM']
   is_instant_booking boolean [not null, default: false]
+  route_polyline text
   route_geometry "geometry(LineString, 4326)"
   total_distance_km decimal(6,2) [not null]
   total_duration_minutes int [not null] // Includes rest time
   max_stop_wait_minutes_snapshot int // NULL for older trips; limit in effect at publication
   status trip_status [not null, default: 'PUBLISHED']
   driver_notes text
-  created_at timestamp [default: \`now()\`]
-  updated_at timestamp [default: \`now()\`]
+  cancellation_reason text
+  cancelled_by uuid
+  created_at timestamp [default: `now()`]
+  updated_at timestamp [default: `now()`]
 
   indexes {
     driver_id
@@ -514,6 +526,8 @@ Table trip_stops {
   stop_name varchar [not null]
   stop_address text [not null]
   stop_type stop_type [not null]
+  latitude decimal(10,7) [not null]
+  longitude decimal(10,7) [not null]
   location "geometry(Point, 4326)" [not null]
   planned_arrival_time timestamp [not null]
   planned_departure_time timestamp [not null]
@@ -553,6 +567,9 @@ Table trip_pricing {
 
 Table bookings {
   id uuid [pk]
+  client_request_id uuid [not null]
+  request_fingerprint varchar(64) [not null]
+  transition_version int [not null, default: 1]
   booking_code varchar [unique, not null]
   trip_id uuid [not null]
   passenger_id uuid [not null]
@@ -577,15 +594,18 @@ Table bookings {
   total_amount decimal(12,2)
   driver_earnings decimal(12,2)
   status booking_status [not null, default: 'PENDING']
+  rejection_reason_code varchar(32) // NULL, DRIVER_DECLINED or SEATS_UNAVAILABLE
+  driver_rejection_explanation varchar(200)
   cancellation_reason text
   cancelled_by uuid
-  requested_at timestamp [default: \`now()\`]
+  requested_at timestamp [default: `now()`]
   confirmed_at timestamp
   cancelled_at timestamp
   completed_at timestamp
   expires_at timestamp
 
   indexes {
+    (passenger_id, client_request_id) [unique]
     trip_id
     passenger_id
     status
@@ -617,8 +637,8 @@ Table booking_stop_events {
   route_fraction decimal(12,9) [not null]
   location "geometry(Point, 4326)" [not null]
   event_type booking_stop_event_type [not null] // BOARD, ALIGHT
-  occurred_at timestamp [not null, default: \`now()\`]
-  created_at timestamp [not null, default: \`now()\`]
+  occurred_at timestamp [not null, default: `now()`]
+  created_at timestamp [not null, default: `now()`]
   created_by uuid [not null]
   notes text
 
@@ -649,8 +669,8 @@ Table payments {
   paid_at timestamp
   failed_at timestamp
   refunded_at timestamp
-  created_at timestamp [default: \`now()\`]
-  updated_at timestamp [default: \`now()\`]
+  created_at timestamp [default: `now()`]
+  updated_at timestamp [default: `now()`]
 
   indexes {
     payer_id
@@ -675,7 +695,7 @@ Table payment_transactions {
   response_message text
   signature_verified boolean [not null, default: false]
   idempotency_key varchar
-  created_at timestamp [default: \`now()\`]
+  created_at timestamp [default: `now()`]
   completed_at timestamp
 
   indexes {
@@ -700,8 +720,8 @@ Table settlements {
   status settlement_status [not null, default: 'PENDING']
   provider_transaction_id varchar
   settled_at timestamp
-  created_at timestamp [default: \`now()\`]
-  updated_at timestamp [default: \`now()\`]
+  created_at timestamp [default: `now()`]
+  updated_at timestamp [default: `now()`]
 
   indexes {
     payment_id
@@ -725,7 +745,7 @@ Table reviews {
   rating int [not null]
   comment text
   driving_safety_score int
-  created_at timestamp [default: \`now()\`]
+  created_at timestamp [default: `now()`]
 
   indexes {
     (booking_id, reviewer_id) [unique]
@@ -739,7 +759,7 @@ Table trip_conversations {
   trip_id uuid [not null]
   participant_one_id uuid [not null]
   participant_two_id uuid [not null]
-  created_at timestamp [default: \`now()\`]
+  created_at timestamp [default: `now()`]
 }
 
 Table trip_messages {
@@ -748,7 +768,7 @@ Table trip_messages {
   sender_id uuid [not null]
   content text [not null]
   is_read boolean [not null, default: false]
-  created_at timestamp [default: \`now()\`]
+  created_at timestamp [default: `now()`]
 
   indexes {
     conversation_id
@@ -764,8 +784,8 @@ Table emergency_contacts {
   phone varchar [not null]
   relationship varchar
   is_active boolean [not null, default: true]
-  created_at timestamp [default: \`now()\`]
-  updated_at timestamp [default: \`now()\`]
+  created_at timestamp [default: `now()`]
+  updated_at timestamp [default: `now()`]
 }
 
 Table sos_events {
@@ -773,7 +793,7 @@ Table sos_events {
   trip_id uuid [not null]
   user_id uuid [not null]
   current_location "geometry(Point, 4326)" [not null]
-  triggered_at timestamp [not null, default: \`now()\`]
+  triggered_at timestamp [not null, default: `now()`]
   resolved_at timestamp
   notes text
 
@@ -795,8 +815,8 @@ Table reports {
   status report_status [not null, default: 'OPEN']
   resolved_by uuid
   resolved_at timestamp
-  created_at timestamp [not null, default: \`now()\`]
-  updated_at timestamp [not null, default: \`now()\`]
+  created_at timestamp [not null, default: `now()`]
+  updated_at timestamp [not null, default: `now()`]
 
   indexes {
     reporter_id
@@ -818,7 +838,7 @@ Table driver_violations {
   is_forgiven boolean [not null, default: false]
   forgiven_by uuid
   forgiven_reason text
-  created_at timestamp [not null, default: \`now()\`]
+  created_at timestamp [not null, default: `now()`]
 
   indexes {
     driver_id
@@ -834,8 +854,8 @@ Table system_settings {
   setting_value text [not null]
   description text
   updated_by uuid
-  created_at timestamp [not null, default: \`now()\`]
-  updated_at timestamp [not null, default: \`now()\`]
+  created_at timestamp [not null, default: `now()`]
+  updated_at timestamp [not null, default: `now()`]
 }
 
 // =====================================================
@@ -862,6 +882,7 @@ Ref: recurring_trip_stops.recurring_series_id > recurring_trip_series.id
 // Concrete trips
 Ref: trips.driver_id > users.id
 Ref: trips.vehicle_id > vehicles.id
+Ref: trips.cancelled_by > users.id
 Ref: trips.recurring_series_id > recurring_trip_series.id
 Ref: trip_stops.trip_id > trips.id
 Ref: trip_route_legs.trip_id > trips.id
@@ -909,6 +930,27 @@ Ref: sos_events.trip_id > trips.id
 Ref: sos_events.user_id > users.id
 Ref: reports.reporter_id > users.id
 Ref: reports.reported_user_id > users.id
+// Active durable inbox; exactly one of booking_id and trip_id is set (SQL CHECK).
+// Other inbox ownership/subject relationships are logical; migrations define physical FKs.
+Table notifications {
+  id uuid [pk]
+  event_id uuid [not null]
+  recipient_id uuid [not null]
+  notification_type text [not null]
+  booking_id uuid
+  trip_id uuid
+  aggregate_version int [not null]
+  title text [not null]
+  body text [not null]
+  created_at timestamptz [not null, default: `clock_timestamp()`]
+  read_at timestamptz
+
+  indexes {
+    (event_id, recipient_id, notification_type) [unique]
+    (recipient_id, created_at, id)
+  }
+}
+
 Table user_push_tokens {
   id uuid [pk]
   user_id uuid [not null]
@@ -930,8 +972,9 @@ Ref: driver_violations.driver_id > users.id
 Ref: driver_violations.trip_id > trips.id
 Ref: driver_violations.forgiven_by > users.id
 Ref: user_push_tokens.user_id > users.id
+Ref: notifications.trip_id > trips.id
 Ref: system_settings.updated_by > users.id
-\`\`\`
+```
 
 ---
 
@@ -1203,3 +1246,4 @@ Ref: system_settings.updated_by > users.id
 - Driver trip maps include all CONFIRMED passenger pickup/dropoff points independently of paginated booking lists. The owner-only summary supplies names, seats, saved coordinates and planned times. Group coincident coordinates without displacement; use compact plain blue pickup and purple dropoff pins (indigo for mixed points), with passenger/time details on tap. Keep published route and rest markers; reuse saved geometry without Directions calls. Invalid coordinates show a visible notice rather than substituted locations. The compact driver summary separates departure time/date, two endpoint rows, status and an offered-seats/distance/duration footer.
 
 - Successful passenger booking creation clears the search/review stack and opens booking detail above Home; booking detail also exposes a direct Home action. Booking review/detail display driver avatar and vehicle photo from existing signed trip media URLs, with compact fallbacks for missing/failed media. Refresh trip data when entering these screens to renew signed URLs; never expose private KYC documents. Phone push uses the same recipient-specific title/body persisted in the inbox, retaining the booking/trip routing IDs; system lock-screen privacy settings still apply.
+
