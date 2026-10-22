@@ -75,3 +75,7 @@
 - After booking creation, clear search/review history and keep Home directly below booking detail. Reuse signed avatar/vehicle-photo URLs; push the persisted notification title/body.
 
 - Booking push/inbox content identifies the passenger segment, Vietnam pickup date/time and seats; use role-specific event titles and actual cancellation/rejection/expiry causes. Driver penalty notices state the persisted restriction/deadline.
+
+- For the upcoming active-trip release, follow the confirmed active-trip section in master context: fixed booked-seat charging after code-verified boarding, separate appointment/live ETA, foreground tracking, pre-boarding cancellation, and reported absence without automatic fault. These design decisions supersede earlier conflicting summaries; implementation is pending.
+- Vehicle GPS access is limited to the owner driver and their CONFIRMED, not-yet-alighted passengers while the trip is active. Revoke on cancellation, reported absence, alighting or trip termination, including direct API/cache reads. PENDING passengers have no access.
+- Boarding uses a booking-bound four-digit Redis code (leading zeroes allowed), separate from login OTP, with five failed guesses per five minutes. PostgreSQL BOARD is authoritative; invalidate access on terminal state, clean Redis after commit, and reissue to the passenger after Redis data loss without a driver bypass.
