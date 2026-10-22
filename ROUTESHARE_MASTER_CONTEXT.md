@@ -19,14 +19,27 @@
 ## 2. SYSTEM ARCHITECTURE & TECH STACK
 
 ### 2.1 Backend Architecture
+- **KYC review**: Driver and vehicle verification submission, automatic approval, and admin approval/rejection use synchronous services. Verification status changes do not emit domain events; validation and related profile/vehicle updates belong to the review services.
+- **Event ownership**: Business statuses live in the owning module's `enums/`; notification work types live in its `events/`. Booking uses `BookingStatus` and `BOOKING_EVENTS`.
 - **Module layout**: Keep services and their unit tests in `src/modules/<module>/services/`. Resolvers and module definitions stay at the module root; domain engines stay in `engines/` and queue processors in `queues/`.
-- **Modular Monolith + Event-Driven**: Single deployable NestJS backend with internal domain event dispatching.
+- **Modular Monolith + Event-Driven**: One NestJS codebase with API and worker entry points. Booking notification delivery may be asynchronous; RabbitMQ is not a mandatory project objective.
 - **NO Microservices**: Do NOT split the backend into independent microservices.
 - **Framework**: NestJS (TypeScript).
 - **API Style**: GraphQL Code-First (Resolvers only translate requests, business logic lives in Services/Domain Engines).
 - **Database**: TypeORM with Azure Database for PostgreSQL Flexible Server + PostGIS (Geometry & Spatial indexing).
 - **File & Media Storage**: Azure Blob Storage with SAS URL upload for KYC documents, vehicle photos, and user avatars.
 - **Caching & Queues**: Redis for Phone OTP storage (5-minute TTL), BullMQ / Cron job queue for recurring trips, and search caching.
+- **Booking notifications (confirmed 21/10/2026)**: Commit booking state and seat capacity first, then enqueue an immediate BullMQ job. The API hosts its processor, which idempotently persists one in-app notification for each stakeholder and sends best-effort Firebase push after commit. Retry transient job failures; a crash or Redis failure between booking commit and enqueue can lose the notification and is an accepted best-effort tradeoff. No booking notification outbox or separate worker process is required.
+- **Booking notification recipients (confirmed 20/10/2026; delivery revised 21/10/2026)**: Every successfully enqueued booking state change creates an in-app notification for both the passenger and the driver, including the actor. This applies to PENDING, CONFIRMED, REJECTED, CANCELLED, and EXPIRED. BullMQ retries failed jobs and retains exhausted jobs for inspection; processing must not create duplicates. Phone push remains best effort.
+- **Booking cancellation and rejection (confirmed 20/10/2026)**: Before the planned passenger pickup, a passenger may cancel a PENDING or CONFIRMED booking. A driver may reject a PENDING request or cancel a CONFIRMED booking. Cancellation/rejection after boarding belongs to a later workflow. Each successful transition emits its booking event and notifies both stakeholders.
+- **Driver rejection UX and active-trip boundary (confirmed 21/10/2026)**: Driver rejection uses reason code DRIVER_DECLINED plus an optional short explanation. FE presents exactly three editable text suggestions, selecting the generic one by default; the driver may keep or edit it without having to type. Automatic capacity rejection uses SEATS_UNAVAILABLE and no driver explanation. EXPIRED derives from the planned pickup deadline and needs no driver input. In this release, booking requests and approval belong to a PUBLISHED trip's detail screen, with a pending count on the driver's trip list. Booking/approval while IN_PROGRESS and live navigation are a later design; do not imply they work now.
+- **Booking estimate refresh (confirmed 20/10/2026)**: Compute `estimated_total_amount` at request creation from the requested party plus currently CONFIRMED occupants across the traveled partial intervals; other PENDING requests do not enter the expected occupancy. Recompute and persist the estimate when a manual request is confirmed, and show the changed estimate to the passenger. Neither estimate is a fixed payable fare; final settlement uses actual boarded occupancy after the trip.
+- **Booking command idempotency (confirmed 20/10/2026)**: A booking creation mutation requires a client-generated `clientRequestId` UUID, unique per passenger. Retrying with the same ID and identical request returns the existing booking without reserving additional seats or emitting another event; reusing the ID with different input fails. Repeated transition commands do not emit duplicate events when the state has already changed.
+- **Legacy booking migration (confirmed 21/10/2026)**: Preserve historical booking IDs, reviews, and recorded `total_amount` when upgrading the old stop-based schema. Backfill route intervals where the saved itinerary permits it; historical `booking_segments.segment_amount` remains 0 with `finalized_at` null because actual per-segment charges cannot be reconstructed. Abort and roll back the migration if a historical booking cannot be mapped. Do not infer or redistribute historical charges.
+
+  | Table | Purpose | Key fields |
+  | --- | --- | --- |
+  | `notifications` | Persisted in-app notification for one recipient; booking uses its BullMQ payload ID and trip jobs use a stable ID per trip and notification type. Exactly one of `booking_id` and `trip_id` is set. | `id`, `event_id`, `recipient_id`, `notification_type`, nullable `booking_id`, nullable `trip_id`, `aggregate_version`, `title`, `body`, `created_at`, `read_at`; unique `(event_id, recipient_id, notification_type)` |
 - **Map & Routing Subsystem**: 100% Goong Maps integration (Goong Places Autocomplete, Place Detail, Reverse Geocoding, and Direction API). Zero dependency on Mapbox/Google/OSRM to adhere strictly to KISS & YAGNI.
 - **Event Bus Subsystem (\`src/core/events/\`)**:
   - Interface: \`IEventBus\` (publish, publishAll).
@@ -513,27 +526,25 @@ Table trip_stops {
 Table trip_legs {
   id uuid [pk]
   trip_id uuid [not null]
+  route_leg_id uuid [unique, not null]
   from_stop_id uuid [not null]
   to_stop_id uuid [not null]
-  sequence int [not null]
-  distance_km decimal(6,2) [not null]
+  sequence_order int [not null]
+  distance_meters int [not null]
   cost_per_km decimal(10,2) [not null]
   segment_cost decimal(12,2) [not null]
 
   indexes {
-    (trip_id, sequence) [unique]
+    (trip_id, sequence_order) [unique]
+    (trip_id, id) [unique]
   }
 }
 
 Table trip_pricing {
   id uuid [pk]
   trip_id uuid [unique, not null]
-  driver_cost_per_km decimal(10,2) [not null]
-  recommended_cost_per_km decimal(10,2) [not null]
-  min_allowed_cost_per_km decimal(10,2) [not null]
-  max_allowed_cost_per_km decimal(10,2) [not null]
-  created_at timestamp [default: \`now()\`]
-  updated_at timestamp [default: \`now()\`]
+  base_cost_per_km decimal(10,2) [not null]
+  total_estimated_fare decimal(12,2) [not null]
 }
 
 // =====================================================
@@ -545,8 +556,16 @@ Table bookings {
   booking_code varchar [unique, not null]
   trip_id uuid [not null]
   passenger_id uuid [not null]
-  pickup_stop_id uuid [not null]
-  dropoff_stop_id uuid [not null]
+  pickup_trip_leg_id uuid [not null]
+  pickup_fraction decimal(12,9) [not null]
+  pickup_location "geometry(Point, 4326)" [not null]
+  pickup_label text [not null]
+  planned_pickup_time timestamp [not null]
+  dropoff_trip_leg_id uuid [not null]
+  dropoff_fraction decimal(12,9) [not null]
+  dropoff_location "geometry(Point, 4326)" [not null]
+  dropoff_label text [not null]
+  planned_dropoff_time timestamp [not null]
   seats_booked int [not null, default: 1]
   fare_status booking_fare_status [not null, default: 'ESTIMATED']
   estimated_total_amount decimal(12,2)
@@ -577,9 +596,11 @@ Table bookings {
 Table booking_segments {
   id uuid [pk]
   booking_id uuid [not null]
+  trip_id uuid [not null] // composite FK keeps booking and trip leg on the same trip
   trip_leg_id uuid [not null]
+  start_fraction decimal(12,9) [not null]
+  end_fraction decimal(12,9) [not null]
   seats_booked int [not null]
-  boarded_seats int [not null, default: 0]
   segment_amount decimal(12,2) [not null, default: 0.00]
   finalized_at timestamp
 
@@ -592,9 +613,10 @@ Table booking_segments {
 Table booking_stop_events {
   id uuid [pk]
   booking_id uuid [not null]
-  stop_id uuid [not null]
+  trip_leg_id uuid [not null]
+  route_fraction decimal(12,9) [not null]
+  location "geometry(Point, 4326)" [not null]
   event_type booking_stop_event_type [not null] // BOARD, ALIGHT
-  seats int [not null]
   occurred_at timestamp [not null, default: \`now()\`]
   created_at timestamp [not null, default: \`now()\`]
   created_by uuid [not null]
@@ -602,7 +624,7 @@ Table booking_stop_events {
 
   indexes {
     booking_id
-    stop_id
+    trip_leg_id
     event_type
     occurred_at
   }
@@ -844,6 +866,7 @@ Ref: trips.recurring_series_id > recurring_trip_series.id
 Ref: trip_stops.trip_id > trips.id
 Ref: trip_route_legs.trip_id > trips.id
 Ref: trip_legs.trip_id > trips.id
+Ref: trip_legs.route_leg_id - trip_route_legs.id
 Ref: trip_legs.from_stop_id > trip_stops.id
 Ref: trip_legs.to_stop_id > trip_stops.id
 Ref: trip_pricing.trip_id - trips.id
@@ -851,13 +874,14 @@ Ref: trip_pricing.trip_id - trips.id
 // Bookings & Segments
 Ref: bookings.trip_id > trips.id
 Ref: bookings.passenger_id > users.id
-Ref: bookings.pickup_stop_id > trip_stops.id
-Ref: bookings.dropoff_stop_id > trip_stops.id
+Ref: bookings.pickup_trip_leg_id > trip_legs.id
+Ref: bookings.dropoff_trip_leg_id > trip_legs.id
 Ref: bookings.cancelled_by > users.id
 Ref: booking_segments.booking_id > bookings.id
+Ref: booking_segments.trip_id > trips.id
 Ref: booking_segments.trip_leg_id > trip_legs.id
 Ref: booking_stop_events.booking_id > bookings.id
-Ref: booking_stop_events.stop_id > trip_stops.id
+Ref: booking_stop_events.trip_leg_id > trip_legs.id
 Ref: booking_stop_events.created_by > users.id
 
 // Payment & Settlement
@@ -923,36 +947,37 @@ Ref: system_settings.updated_by > users.id
    - **Driver-selected stops and stopping responsibility**: Drivers may choose intermediate stops on the map and are legally responsible for compliance with traffic law; pickup/dropoff on motorway lanes is prohibited.
    - **Schedule Conflict Guard (30-minute buffer)**: Reject creation when the driver or vehicle already has a trip in \`PUBLISHED\` or \`IN_PROGRESS\` with an overlapping interval:
      \`[departure_time - 30 minutes, estimated_arrival_time + 30 minutes]\` (\`SCHEDULE_CONFLICT_BUFFER_MINUTES = 30\`).
-2. **Passenger Search & Stop-Based Overlap (Native PostGIS Query)**:
-   - **Search radius**: Default 5km, capped at 5km (\`MAX_SEARCH_RADIUS_KM = 5\`).
-   - **Stop-specific time matching**: Compare the requested search time with that pickup stop's \`planned_arrival_time\` within \`[departure_time - timeWindowMinutes, departure_time + timeWindowMinutes]\`.
-   - **Spatial PostGIS Matching**:
-     \`\`\`sql
-     WHERE ST_DWithin(ts_pickup.location::geography, ST_SetSRID(ST_Point(lng1, lat1), 4326)::geography, radius_meters)
-       AND ST_DWithin(ts_dropoff.location::geography, ST_SetSRID(ST_Point(lng2, lat2), 4326)::geography, radius_meters)
-       AND ts_pickup.sequence_order < ts_dropoff.sequence_order
-       AND ts_pickup.planned_arrival_time BETWEEN window_start AND window_end
-     \`\`\`
+2. **Passenger Search & Along-Route Overlap (Native PostGIS Query)**:
+   - Search radius defaults to system settings and never exceeds 5 km. Query `trip_route_legs.geometry::geography` with `ST_DWithin` for both passenger-requested points, then project each candidate onto its own route leg. Retain leg sequence and `numeric(12,9)` fraction; coordinates alone are ambiguous on loops or crossing routes.
+   - Require pickup before dropoff in route order and planned pickup time within the requested window. Interpolate travel time from the saved leg departure; saved driver-rest waits affect downstream times exactly once. Retain distinct time-qualified passage pairs internally. Return one match per trip: the first pair with enough interval seats in the existing total pickup/dropoff distance, pickup-time, and route-position ranking, including across candidate pages. Do not discard alternatives before capacity checks. Return its snapped route points and minimum seat availability over the traveled interval. Bound results in SQL; do not filter all trips in Node.js.
+   - Search is advisory. The later booking command reprojects and validates the selected point server-side, then rechecks capacity under the trip lock. Driver responsibility for safe/legal stopping remains unchanged.
 
 ### 5.2 Dynamic Seat Reservation & Overselling Prevention Invariant
-- \`trip_legs\` does not store static \`available_seats\`.
+- `trip_legs` is fixed one-to-one with `trip_route_legs`; `booking_segments` stores a booking's `[start_fraction,end_fraction)` overlap within each leg. No static leg `available_seats` exists. See the along-route foundation design.
 - To prevent overselling, booking operations run inside a database transaction with a **Pessimistic Lock** on the trip record:
   \`\`\`sql
   SELECT * FROM trips WHERE id = $tripId FOR UPDATE;
   \`\`\`
-- Enforce seat capacity on every overlapping leg between pickup and dropoff:
-  $$\\sum_{\\text{active bookings}} \\text{seats\\_booked} + \\text{requested\\_seats} \\le \\text{trips.total\\_seats\\_offered}$$
-  *(Active booking statuses: \`PENDING\`, \`CONFIRMED\`)*.
+- Manual approval creates a `PENDING` request without reserving seats. On driver approval, lock the trip, recheck capacity on every requested leg, and transition to `CONFIRMED` only if all legs have enough seats. Automatic approval performs the same capacity check and confirmation atomically.
+- Set manual requests' `expires_at` to the passenger's saved planned pickup time. At or after that timestamp, a still-PENDING request transitions to EXPIRED and enqueues a best-effort notification job for both passenger and driver after commit; no seats are released because PENDING reserves none. Confirmation must check the deadline under the same trip/booking locks, even when expiry processing is delayed. Repeated expiry processing is a no-op after a state change; CONFIRMED passenger no-show is a separate workflow.
+- Multiple pending requests may exceed capacity; pending requests do not guarantee a seat. After any booking becomes CONFIRMED, recheck each remaining PENDING request against CONFIRMED occupancy over its entire partial route interval under the same trip lock. Atomically transition only requests that no longer fit to REJECTED with reason `SEATS_UNAVAILABLE`; keep non-overlapping requests pending. Enqueue passenger and driver notifications after commit. If a confirmed booking later cancels, rejected passengers must create a new request; there is no waitlist or automatic reinstatement.
+- Count only `CONFIRMED` bookings when enforcing seat capacity on every overlapping subinterval between pickup and dropoff. Sweep partial intervals; process alighting before boarding at a shared boundary:
+  $$\\sum_{\\text{confirmed bookings}} \\text{seats\\_booked} + \\text{requested\\_seats} \\le \\text{trips.total\\_seats\\_offered}$$
+  Only CONFIRMED bookings contribute to the reserved-seat sum.
 
 ### 5.3 Dynamic Cost Sharing & Operational Event Log
 1. **Estimated Booking Fare**:
    - Initial booking shows \`estimated_total_amount\` based on current planned occupants.
 2. **Operational Boarding Events**:
+   - `booking_segments.seats_booked` records the fixed party size over that booking's partial leg interval. Derive actual passengers over each subinterval from BOARD/ALIGHT events; at trip finalization, sum subinterval shares into `segment_amount` and set `finalized_at`.
+   - Passengers must travel with the full booked party. Drivers confirm pickup/dropoff for the whole booking without entering passenger counts; actual occupancy between BOARD and ALIGHT equals the booking's `seats_booked`. Booked seat counts cannot change after boarding. Events record the booking, location, time, and confirming user; passenger counts are derived from the booking.
    - Driver taps "Xác nhận đón khách" $\\to$ records \`BOARD\` event in \`booking_stop_events\`.
    - Driver taps "Xác nhận trả khách" $\\to$ records \`ALIGHT\` event in \`booking_stop_events\`.
 3. **Trip Finalization Formula**:
+   - **Approved 11/10/2026**: The driver-entered amount is the passenger-shared cost, excluding the driver's own contribution. `CostPerKm` is the per-km rate for this total share, not a per-km/per-person rate; the denominator includes only actual passengers on the segment, excluding the driver.
    - When trip finishes, calculate actual occupancy per leg:
-     $$SegmentPrice = \\frac{LegDistance \\times CostPerKm}{1 + \\text{ActualBoardedPassengersOnLeg}}$$
+     $$SubintervalPrice = \\frac{SubintervalDistance \\times CostPerKm}{\\text{ActualBoardedPassengersOnSubinterval}}$$
+   - Segments without passengers incur no passenger fee and must not divide by zero. Passengers who do not board are excluded from the denominator. Estimates use expected passengers per segment; settlement uses actual passengers.
    - \`base_amount\`: sum of passenger's share across their boarded legs.
    - **Wishlist Discount** (if active in \`driver_passenger_preferences\`):
      $$\\text{discount\\_amount} = \\text{base\\_amount} \\times \\left(\\frac{\\text{discount\\_percent}}{100}\\right)$$
@@ -1011,8 +1036,8 @@ Ref: system_settings.updated_by > users.id
   - Job 2 (`departure_time + 15m`): Check trip state in a transaction with a pessimistic lock (`SELECT ... FOR UPDATE`).
 - **No-show and expiry handling**:
   - If `trip.status !== PUBLISHED`, skip; the job is invalid when the trip has already started or been cancelled.
-  - If the trip has **NO bookings**, transition to `EXPIRED`, notify the driver, and record `driver_violations` with type `EXPIRED_WITHOUT_PASSENGERS` without a penalty.
-  - If the trip **HAS bookings**, trigger the driver no-show workflow:
+  - If the trip has **NO CONFIRMED bookings**, expire remaining PENDING requests and transition to `EXPIRED`, notify the driver, and record `driver_violations` with type `EXPIRED_WITHOUT_PASSENGERS` without a penalty.
+  - If the trip **HAS CONFIRMED bookings**, trigger the driver no-show workflow:
     - Set `trips.status = CANCELLED` with `cancellation_reason = 'DRIVER_NO_SHOW'`.
     - Cancel all bookings with the Vietnamese reason `Tài xế không khởi hành đúng giờ`.
     - Send urgent passenger notifications with links to suggested alternative trips on similar routes.
@@ -1039,10 +1064,7 @@ Ref: system_settings.updated_by > users.id
 - **Backend Multicast & Automatic Token Pruning**:
   - `FirebaseNotificationService` uses Firebase Admin SDK v13 (`firebase-admin/app`, `firebase-admin/messaging`) with multicast batches of up to 500 tokens.
   - Prune expired/uninstalled-device tokens on Firebase errors `messaging/registration-token-not-registered` or `messaging/invalid-registration-token`.
-- **Domain Event Handlers (`NotificationListener`)**:
-  - `trip.departure.reminder`: Send a driver reminder 15 minutes before departure with a deep link to trip details (`/trips/:id`).
-  - `trip.no_show`: Warn the driver about the violation and notify affected passengers with an apology, a 100% refund notice, and suggested alternatives.
-  - `trip.expired`: Notify the driver of automatic closure when the trip is 15 minutes past departure without bookings.
+- **Trip notification delivery (confirmed 21/10/2026)**: The existing trip lifecycle BullMQ jobs call the shared notification service directly. The service idempotently persists an in-app notification before best-effort FCM push; it does not enqueue a second job. `core/events` remains available for other business milestones. The active reminder and no-passenger expiry paths notify the driver. No-show processing distinguishes CONFIRMED passengers from PENDING requests; inbox rows are persisted with the state transaction and push follows commit. No refund is claimed.
 
 ---
 
@@ -1077,7 +1099,7 @@ Ref: system_settings.updated_by > users.id
 - Trip expiry and its unpenalized violation record are committed atomically. Notification events run after commit; delivery retries are at-least-once, not exactly-once or a durable outbox.
 - Driver no-show recording locks the driver profile and deduplicates by trip/type; strike three changes approval to REJECTED until admin review.
 - Token registration is an atomic upsert. Unregistration requires authenticated ownership, protecting a shared device from stale logout requests.
-- Booking/payment modules are not implemented yet. A no-show job with reserved seats fails visibly and leaves trip state unchanged until atomic booking cancellation and real passenger lookup are available. This is an implementation limitation, not a replacement for the full no-show business flow above.
+- At departure + 15 minutes, lock/recheck the PUBLISHED trip and active bookings. Without CONFIRMED bookings, expire the trip and remaining PENDING requests without a penalty. With CONFIRMED bookings, cancel the trip with DRIVER_NO_SHOW, cancel active bookings with the Vietnamese reason "Tài xế không khởi hành đúng giờ", and record the existing driver penalty in the same transaction. Persist a notification for both parties for each changed booking plus a driver trip notice before commit; push is best effort after commit. Terminal-state retries are no-ops. A persistent one-minute BullMQ recovery job reconciles bounded batches of overdue PUBLISHED trips. Payment/refund processing remains separate.
 - Passenger notifications do not claim completed refunds without a recorded refund result.
 
 ## Profile and KYC media security — 08/10/2026
@@ -1105,13 +1127,18 @@ Ref: system_settings.updated_by > users.id
 - Missing configuration rows use defaults: 800 VND, 2,500 VND, 5km, and 15 minutes. Invalid values/database errors fail visibly without fallback. Minimum rate must not exceed maximum; the search ceiling remains 5km.
 - New policy applies only to new creation/search requests, never existing prices/schedules. Omitted radius uses configuration; explicit radius still respects the 5km ceiling. Admin updates require authorization and a transaction. Minimum departure lead time is configurable from 1 to 1,440 minutes.
 
+## Along-route booking foundation - approved 20/10/2026
+- Scope: persist fixed trip legs and partial booking segments; search passenger-selected points along saved route and calculate seat availability. The backend foundation has schema, trip-leg persistence, route search, and interval capacity. Booking creation/approval uses the booking commands flow; payment remains separate.
+- Fixed driver legs and partial booking intervals are the approved representation. Passenger endpoints never add `trip_stops` to a published itinerary. Search ignores PENDING bookings for capacity and returns distinct passages on route loops.
+- Detailed contract: `Backend/docs/superpowers/specs/2026-10-20-along-route-booking-foundation-design.md`.
+
 ## Rest stops and scheduling requirements - 11/10/2026 (design phase)
 - Approved booking modes: automatic approval covers every booking meeting route, time, seat, and other eligibility conditions, including passenger-selected pickup/dropoff along the route. Drivers are responsible for stopping feasibility; do not add separate location approval or restrict automatic approval to driver-published stops. Manual mode lets drivers preview and approve/reject.
 - Scheduled driver rests are optional visit/rest milestones, not mandatory pickup/dropoff stops and not a determinant of booking approval mode. Waiting must affect downstream pass-by times and trip completion ETA.
 
-- Driver rests do not restrict all passenger pickup/dropoff locations. Product intent permits safely stoppable locations along the route, without assuming every polyline coordinate is legal. Along-route matching, reservation, and cost-allocation design is unfinished; current matching still uses trip_stops.
+- Driver rests do not restrict all passenger pickup/dropoff locations. Product intent permits safely stoppable locations along the route, without assuming every polyline coordinate is legal. The along-route foundation is implemented in backend search; passenger booking commands and frontend integration are pending.
 - The system calculates arrival at each rest stop; drivers choose departure time, not wait duration. Departure must be no earlier than arrival and no later than arrival plus the configured wait limit, default 30 minutes per stop. This is distinct from the schedule-conflict buffer.
-- Approved phase A: maximum 5 rests; maxStopWaitMinutes is an integer from 1 to 1440, default 30. Preserve selected departures while valid; route/ETA changes that invalidate them block publication and require reselection instead of silently shifting appointments. Admin changes do not rewrite published trips. Phase B along-route matching/booking needs separate design; phase A was implemented on feat/trip-waypoints-schedule and not yet merged at this point; phase B was not implemented.
+- Approved phase A: maximum 5 rests; maxStopWaitMinutes is an integer from 1 to 1440, default 30. Preserve selected departures while valid; route/ETA changes that invalidate them block publication and require reselection instead of silently shifting appointments. Admin changes do not rewrite published trips. Phase B route-position/search/capacity backend foundation is implemented; booking commands and frontend integration are pending.
 - Agreed clarification: the system checks route/direction compatibility and calculates time, seats, and cost; it does not certify stopping legality. Drivers must confirm safe/legal pickup/dropoff and arrange alternatives when necessary. Departure limits apply to scheduled driver rests, not automatically to every pickup/dropoff. trip_route_legs stores travel metadata for routing/scheduling; it does not replace booking_segments or reservation state.
 
 
@@ -1155,3 +1182,24 @@ Ref: system_settings.updated_by > users.id
 
 ## Agent instruction maintenance
 - Keep AGENTS.md and ROUTESHARE_MASTER_CONTEXT.md prose in English; keep agent instructions concise. Preserve exact Vietnamese UI strings and user-facing messages as quoted examples. Preserve durable security, architecture, workflow, and business constraints; keep detailed feature flows, examples, and implementation history in the master context or existing design documents.
+
+## Passenger booking presentation
+- Preserve the seat count chosen during search; booking review displays it without another seat selector. Changes return to search, and preview/creation still validate capacity server-side.
+- Emphasize the passenger's matched pickup-to-dropoff segment, with snapped endpoints and all scheduled rests within that interval. Show arrival, departure, wait duration, and estimated pickup/dropoff times from the saved schedule; never add waits twice. Exclude a rest ending exactly at pickup or beginning exactly at dropoff.
+- Show the full published planned route and the passenger segment together on one map: a thin grey context route behind the thicker green passenger segment. Omit driver origin/destination markers, letter labels, legends, and route-mode switching. Use plain colored location pins without glyphs or letters: green pickup, red dropoff, orange rests within the passenger segment and grey rests outside. Tapping a pin reveals its location and saved times. Initially fit the full saved driver route and all rests; an optional focus control may zoom to the passenger segment. Booking review is read-only: no point-editing block or picker; changes return to search. This supersedes a passenger-only route-access restriction. There is no live vehicle GPS in this release.
+- Reuse saved geometry. Booking preview returns optional segmentPolyline cut by fixed leg IDs and fractions, preserving route-loop order; do not request Goong Directions for map mode switches. Missing segment geometry must not be replaced with a newly computed route.
+
+## Driver capacity and upcoming-trip presentation
+
+- Driver seat views split each fixed route leg at confirmed passenger pickup/dropoff fractions. Show reserved/free seats on each subinterval; alighting releases a seat before boarding at the same boundary. Planned rests do not change occupancy by themselves. Keep published trip stops unchanged and use no new Directions calls.
+- Driver summaries show offered seats with access to segment detail, never a fixed remaining-seat count for the entire trip. The owner-only summary query returns interval occupancy and full pending/confirmed totals independently of paginated passenger lists. Only CONFIRMED bookings reserve capacity.
+- Mobile driver detail prioritizes pending requests, confirmed passengers, seat intervals, itinerary, then costs/vehicle. Sections show summaries while collapsed and allow multiple sections open. Initially expand pending requests only when present; preserve manual expansion on refresh and never auto-open on a new request. Confirmed summaries distinguish booking count from passenger journeys, not simultaneous occupancy.
+- Home combines future PUBLISHED driver trips with the passenger's future eligible PENDING/CONFIRMED bookings, ordered by scheduled departure/pickup. Include later today, show at most two role-labelled cards, and link to all trips when more exist. Fetch nearest passenger bookings server-side across history rather than filtering the most recently created page. Refresh on Home focus/foreground, without driver-mode switching.
+
+
+- Booking approval mode is selected when publishing. Do not expose a post-publication automatic-approval switch or mutation. Existing bookings are unchanged; a control for closing new requests is deferred.
+- Pending-request counts use a red circular badge counting requests, not seats; confirmed passengers use blue accents and capacity retains green/red semantic colors. Passenger estimated party totals remain visible before review and after confirmation, labelled as estimates rather than driver net settlement.
+
+- Driver trip maps include all CONFIRMED passenger pickup/dropoff points independently of paginated booking lists. The owner-only summary supplies names, seats, saved coordinates and planned times. Group coincident coordinates without displacement; use compact plain blue pickup and purple dropoff pins (indigo for mixed points), with passenger/time details on tap. Keep published route and rest markers; reuse saved geometry without Directions calls. Invalid coordinates show a visible notice rather than substituted locations. The compact driver summary separates departure time/date, two endpoint rows, status and an offered-seats/distance/duration footer.
+
+- Successful passenger booking creation clears the search/review stack and opens booking detail above Home; booking detail also exposes a direct Home action. Booking review/detail display driver avatar and vehicle photo from existing signed trip media URLs, with compact fallbacks for missing/failed media. Refresh trip data when entering these screens to renew signed URLs; never expose private KYC documents. Phone push uses the same recipient-specific title/body persisted in the inbox, retaining the booking/trip routing IDs; system lock-screen privacy settings still apply.

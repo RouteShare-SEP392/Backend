@@ -11,10 +11,11 @@
 ## Working agreement
 
 - Work inline; do not spawn subagents for normal interactive tasks. Read only the files and context relevant to the request.
-- Use YAGNI, DRY, and KISS. Explain meaningful benefits, costs, alternatives, and delivery risks; consider the March 2027 deadline and the 4-5 person team.
+- Use YAGNI, DRY, and KISS. Explain meaningful benefits, costs, alternatives, and delivery risks.
 - Preserve unrelated work. Use feat/* branches for planned features and Conventional Commits; split changes by verifiable feature and explain dependencies/merge order.
 - Prepare and test changes for user review. Design/plan approval does not authorize commits. Commit, push, merge, amend, or squash only when explicitly authorized for that work.
 - The user runs FE/BE. Stop only servers/watchers started by the agent when no longer needed; verify ownership before stopping a process.
+- Keep backend tests lean: retain tests for critical behavior and regressions; remove redundant demos and expensive acceptance tests without unique value. Do not maintain a separate messaging test Compose stack.
 - Run focused checks. Do not run suites against remote Azure PostgreSQL for small changes. Test matching, cost allocation, state transitions, and authorization before claiming completion; use broader checks for major workflows or production changes.
 - Review security/state flaws, concurrency, performance, and maintainability. Report actionable findings as Critical/Important/Minor with precise file/line, impact, and remedy; also identify sound patterns.
 - If .codegraph/ exists, use CodeGraph before text search to locate/understand code. Otherwise skip it; do not index automatically.
@@ -23,7 +24,14 @@
 
 - Keep module services and their unit tests in `src/modules/<module>/services/`; keep queue processors in `queues/`.
 - Use a NestJS/GraphQL code-first modular monolith with TypeORM/PostgreSQL/PostGIS. Keep resolvers thin; business logic belongs in services/domain engines.
-- Use domain events for business milestones and asynchronous notification/audit/wallet effects, never pure CRUD. Do not introduce microservices or Kafka; retain Redis for OTP and BullMQ for recurring trips.
+- Keep core/events for meaningful business milestones; notification delivery may be called directly from its owning BullMQ job. Never emit events for pure CRUD. Do not introduce microservices or Kafka; retain Redis for OTP and BullMQ for recurring trips.
+- RabbitMQ is not a mandatory project objective. Booking enqueues BullMQ notification jobs after committing state; the API hosts the processor. The commit-to-enqueue gap is best effort. Persist both in-app notifications idempotently before best-effort Firebase push.
+- Trip lifecycle BullMQ jobs use the shared notification delivery service directly; retain core/events. Persist trip inbox rows before best-effort push.
+- Every booking state change notifies both passenger and driver in-app, including the actor; phone push is best effort.
+- Before planned pickup, passengers may cancel PENDING/CONFIRMED bookings; drivers may reject PENDING or cancel CONFIRMED bookings. Post-boarding cancellation is a separate workflow.
+- Booking creation uses a passenger-scoped clientRequestId for idempotency; identical retries return the existing booking and conflicting reuse fails.
+- Keep business statuses and notification work types in their owning modules; reuse BookingStatus and BOOKING_EVENTS instead of duplicating strings.
+- Driver and vehicle verification submission/review use direct synchronous service calls; do not emit KYC approval/rejection events.
 - Derive user ownership from verified JWT @CurrentUser(), never client userId. Authenticate before role checks; roles are ADMIN/USER, with driver eligibility derived from approved profiles/verifications.
 - Authentication is native NestJS/Passport JWT, without Clerk. Phone is unique and required; SMS OTP lives in Redis for 5 minutes. Use bcrypt with minimum 8 characters; do not add arbitrary password complexity.
 - Validate required environment variables at startup and fail fast. Use whitelist, forbidNonWhitelisted, and transform in the global validation pipe.
@@ -32,13 +40,25 @@
 
 ## Booking, lifecycle, and data integrity
 
+- Manual PENDING requests expire at the passenger's planned pickup time. Check the deadline under locks when confirming; enqueue notifications after the expiry commit. See master context.
+
+- Use fixed `trip_legs` aligned with published `trip_route_legs`; `booking_segments` stores partial route intervals. Passenger pickup/dropoff points do not modify published `trip_stops`. Along-route search checks ordered positions, ETA, and the minimum seats across the interval.
+- Only `CONFIRMED` bookings reserve seats; manual `PENDING` requests do not. Recheck every leg under the trip lock when confirming. Drivers confirm whole-booking boarding/alighting without count input; derive actual passengers from events and the fixed booked seat count. Persist finalized segment amounts; see master context.
+- After confirmation, reject pending requests that no longer fit on their full route interval under the same trip lock, with `SEATS_UNAVAILABLE` reason and notifications after commit; keep non-overlapping requests pending.
+- Driver rejection accepts a short optional explanation (FE offers three editable suggestions); EXPIRED needs no driver input. This booking phase reviews requests inside a PUBLISHED trip's detail; live navigation and IN_PROGRESS booking remain separate.
+
 - Reserve seats transactionally with a pessimistic trip write lock. Enforce capacity on every overlapping leg; keep trip, booking, and payment state machines separate and use their actual code enums/master context.
 - Trip creation must reject driver/vehicle schedule overlaps with the 30-minute buffer.
-- Search in PostGIS using ST_DWithin on trip_stops.location::geography, ordered pickup-before-dropoff, and pickup arrival time windows. Do not filter whole trip lists in Node.js; the search radius ceiling is 5 km, with the default supplied by system settings.
+- Search in PostGIS using ST_DWithin on trip_route_legs.geometry::geography, ordered route positions, and interpolated pickup time windows. Do not filter whole trip lists in Node.js; the search radius ceiling is 5 km, with the default supplied by system settings.
+- Search returns one seat-qualified match per trip; preserve alternative passage pairs until capacity is checked.
 - Trip transitions emit stakeholder notifications after commit, including driver expiry and driver/passenger cancellation notices with suggested alternatives.
 - Trip state and violation writes share a transaction. Lock driver profiles and deduplicate strikes by trip/type; strike three revokes driver approval until admin review.
-- Until cancellation/passenger lookup is implemented, booked-trip no-show jobs fail visibly without cancellation/penalty. Never claim a refund without an actual result.
+- At departure + 15 minutes, expire trips without CONFIRMED passengers; otherwise atomically cancel trip/bookings and record driver no-show. Persist both parties' inbox notifications with state; push after commit. Recover overdue published trips through BullMQ. Never claim an unperformed refund.
 - Register push tokens with atomic upsert and reassign on account changes. Logout removes only the current user's token; batch multicast and prune stale/unregistered tokens.
+
+- Driver capacity is displayed by partial route intervals from CONFIRMED bookings; published-trip summaries show offered seats rather than a fixed remaining-seat counter.
+
+- Booking approval mode is selected when publishing; do not expose post-publication mode changes or a booking-closure control.
 
 ## Configuration and itinerary contracts
 
@@ -47,4 +67,9 @@
 - Rest stops are optional itinerary milestones, not an exclusive pickup/dropoff list. Automatic approval applies to every otherwise-eligible booking; manual approval lets the driver preview and decide. Drivers remain responsible for safe/legal stopping.
 - Validate all rest stops against the fixed, owner-bound A-B baseline and server policy. Use the actual route through stops for ETA; preserve selected departures and reject invalid schedules instead of silently shifting times. Do not add itinerary content after publication.
 - Show scheduled rests affecting the passenger's segment with arrival/departure times. Saved ETA includes waits exactly once; it is an estimate, not a guaranteed real arrival. Consult the master context for limits, formulas, and the distinction between planned rests and passenger stops.
+- Booking preview segment geometry is cut from saved route legs using matched leg IDs/fractions; full published route viewing is allowed. Live vehicle tracking remains separate.
 - trip_route_legs stores travel metadata and does not replace booking_segments or reservation state. Do not claim along-route booking/matching is complete merely because rest-stop creation or display works.
+
+- Driver maps show all CONFIRMED passenger pickup/dropoff points through owner-authorized data, independently of list pagination; reuse saved route geometry.
+
+- After booking creation, clear search/review history and keep Home directly below booking detail. Reuse signed avatar/vehicle-photo URLs; push the persisted notification title/body.

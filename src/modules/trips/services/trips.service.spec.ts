@@ -16,6 +16,7 @@ import { TripRoutingService as RoutingService } from '../../maps/services/trip-r
 import { SettingsService } from '../../settings/services/settings.service';
 import { resolveSettings } from '../../settings/settings.registry';
 import { TripStop } from '../entities/trip-stop.entity';
+import { TripLeg } from '../entities/trip-leg.entity';
 import { VehiclesService } from '../../vehicles/services/vehicles.service';
 import { VerificationStatus } from '../../../common/enums/verification-status.enum';
 import { TripStatus } from '../enums/trip-status.enum';
@@ -29,10 +30,12 @@ import { StopType } from '../enums/stop-type.enum';
 describe('TripsService', () => {
   let service: TripsService;
   let vehiclesService: VehiclesService;
+  let routingService: RoutingService;
   let mockGetMany: jest.Mock;
   let mockGetOne: jest.Mock;
   let mockAndWhere: jest.Mock;
   let savedStopsRecord: any[] = [];
+  let savedTripLegsRecord: any[] = [];
 
   const mockVehicle: any = {
     id: 'vehicle-123',
@@ -55,6 +58,7 @@ describe('TripsService', () => {
 
   beforeEach(async () => {
     savedStopsRecord = [];
+    savedTripLegsRecord = [];
     const module: TestingModule = await Test.createTestingModule({
       providers: [
         {provide:TripBaselineService,useValue:{resolve:jest.fn(async()=>({})),line:jest.fn(()=>({type:"LineString",coordinates:[[106,10],[107,11]]}))}},
@@ -126,6 +130,7 @@ describe('TripsService', () => {
                     const data = maybeData ?? entityClassOrData;
                     if (Array.isArray(data)) {
                       if (entityClassOrData === TripStop) savedStopsRecord = data;
+                      if (entityClassOrData === TripLeg) savedTripLegsRecord = data;
                       return Promise.resolve(
                         data.map((item, idx) => ({
                           id: `stop-${idx}`,
@@ -151,10 +156,38 @@ describe('TripsService', () => {
 
     service = module.get<TripsService>(TripsService);
     vehiclesService = module.get<VehiclesService>(VehiclesService);
+    routingService = module.get<RoutingService>(RoutingService);
   });
 
   afterEach(() => {
     jest.restoreAllMocks();
+  });
+
+  it('persists a fixed booking leg for each published route leg', async () => {
+    mockVehicle.vehicleType = VehicleType.CAR_4_SEATS;
+    await service.createTrip('driver-123', {
+      vehicleId: 'vehicle-123', departureTime: new Date(Date.now() + 3600000),
+      totalSeatsOffered: 2, origin: { stopName: 'A', stopAddress: 'A', latitude: 10, longitude: 106 },
+      destination: { stopName: 'D', stopAddress: 'D', latitude: 11, longitude: 107 },
+      costPerKm: 1200,
+    } as any);
+    expect(savedTripLegsRecord).toHaveLength(1);
+    expect(savedTripLegsRecord[0]).toEqual(expect.objectContaining({ tripId: 'trip-123', sequenceOrder: 0, distanceMeters: 20000, costPerKm: '1200.00', segmentCost: '24000.00' }));
+  });
+
+  it('rejects a route leg whose geometry has no traveled length', async () => {
+    mockVehicle.vehicleType = VehicleType.CAR_4_SEATS;
+    jest.spyOn(routingService, 'computeTripRoute').mockResolvedValueOnce({
+      distanceKm: 20, distanceMeters: 20000, durationSeconds: 1800, durationMinutes: 30,
+      polyline: 'mock', points: [{ latitude: 10, longitude: 106 }, { latitude: 10, longitude: 106 }],
+      legs: [{ sequenceOrder: 0, distanceMeters: 20000, durationSeconds: 1800,
+        points: [{ latitude: 10, longitude: 106 }, { latitude: 10, longitude: 106 }] }],
+    } as any);
+    await expect(service.createTrip('driver-123', {
+      vehicleId: 'vehicle-123', departureTime: new Date(Date.now() + 3600000), totalSeatsOffered: 2,
+      origin: { stopName: 'A', stopAddress: 'A', latitude: 10, longitude: 106 },
+      destination: { stopName: 'D', stopAddress: 'D', latitude: 10, longitude: 106 }, costPerKm: 1200,
+    } as any)).rejects.toThrow('Dữ liệu chặng');
   });
 
   it.each([
@@ -404,6 +437,7 @@ describe('TripsService', () => {
 
     expect(trip).toBeDefined();
     expect(savedStopsRecord).toHaveLength(4);
+    expect(savedTripLegsRecord.map(leg => leg.sequenceOrder)).toEqual([0, 1, 2]);
     expect(savedStopsRecord[0].sequenceOrder).toBe(0);
     expect(savedStopsRecord[0].stopType).toBe(StopType.ORIGIN);
 
@@ -426,200 +460,6 @@ describe('TripsService', () => {
     } as any)).rejects.toThrow('7 ngày');
   });
 
-  describe('searchTrips', () => {
-    const passengerOrigin = { latitude: 10.77, longitude: 106.69 };
-    const passengerDestination = { latitude: 10.78, longitude: 106.7 };
-    const departureTime = new Date('2026-10-01T07:30:00.000Z');
-    beforeEach(() => jest.spyOn(Date, 'now').mockReturnValue(departureTime.getTime() - 3600000));
-
-    it('rejects searches outside the seven following Vietnam dates', async () => {
-      await expect(service.searchTrips({ origin: passengerOrigin, destination: passengerDestination,
-        departureTime: new Date('2026-10-08T17:00:00Z'), seatsNeeded: 1 } as any)).rejects.toThrow('7 ngày');
-    });
-
-    it('clips the pickup time window at the last allowed Vietnam midnight', async () => {
-      await service.searchTrips({ origin: passengerOrigin, destination: passengerDestination,
-        departureTime: new Date('2026-10-08T16:50:00Z'), seatsNeeded: 1, timeWindowMinutes: 60 } as any);
-      expect(mockAndWhere).toHaveBeenCalledWith('pickup_stop.plannedArrivalTime <= :windowEnd', {
-        windowEnd: new Date('2026-10-08T16:59:59.999Z'),
-      });
-    });
-
-    const publishedTrip = {
-      id: 'trip-search-1',
-      status: TripStatus.PUBLISHED,
-      availableSeats: 2,
-      departureTime,
-      totalDistanceKm: 25,
-      driver: { id: 'd1', fullName: 'Driver A' },
-      vehicle: {
-        id: 'v1',
-        make: 'Toyota',
-        model: 'Vios',
-        plateNumber: '51A-12345',
-      },
-      stops: [
-        {
-          sequenceOrder: 0,
-          stopType: StopType.ORIGIN,
-          stopName: 'FPT HCM',
-          stopAddress: 'FPT HCM',
-          latitude: 10.7701,
-          longitude: 106.6901,
-          plannedArrivalTime: departureTime,
-        },
-        {
-          sequenceOrder: 1,
-          stopType: StopType.DESTINATION,
-          stopName: 'Bến Thành',
-          stopAddress: 'Bến Thành',
-          latitude: 10.7801,
-          longitude: 106.7001,
-          plannedArrivalTime: new Date(departureTime.getTime() + 1800000),
-        },
-      ],
-    };
-
-    it('should return trips within pickup/dropoff radius and time window', async () => {
-      mockGetMany.mockResolvedValueOnce([publishedTrip]);
-
-      const results = await service.searchTrips({
-        origin: passengerOrigin,
-        destination: passengerDestination,
-        departureTime,
-        seatsNeeded: 1,
-        timeWindowMinutes: 60,
-        maxPickupRadiusKm: 5,
-        maxDropoffRadiusKm: 5,
-      });
-
-      expect(results).toHaveLength(1);
-      expect(results[0].trip.id).toBe('trip-search-1');
-      expect(results[0].nearestPickupLabel).toBe('FPT HCM');
-      expect(results[0].nearestPickupDistanceKm).toBeLessThan(1);
-      expect(results[0].isBestMatch).toBe(true);
-    });
-
-    it('should match passenger boarding at an intermediate waypoint (Stop-Based Overlap)', async () => {
-      const tripWithWaypoint = {
-        ...publishedTrip,
-        id: 'trip-overlap-waypoint',
-        stops: [
-          {
-            sequenceOrder: 0,
-            stopType: StopType.ORIGIN,
-            stopName: 'Thủ Đức',
-            stopAddress: 'Thủ Đức',
-            latitude: 10.85,
-            longitude: 106.75, // > 10km from passenger origin
-            plannedArrivalTime: new Date(departureTime.getTime() - 1800000),
-          },
-          {
-            sequenceOrder: 1,
-            stopType: StopType.INTERMEDIATE_STOP,
-            stopName: 'FPT HCM (Trạm đón)',
-            stopAddress: 'FPT HCM',
-            latitude: 10.7701,
-            longitude: 106.6901, // Near passenger origin!
-            plannedArrivalTime: departureTime,
-          },
-          {
-            sequenceOrder: 2,
-            stopType: StopType.DESTINATION,
-            stopName: 'Bến Thành (Trạm trả)',
-            stopAddress: 'Bến Thành',
-            latitude: 10.7801,
-            longitude: 106.7001, // Near passenger destination!
-            plannedArrivalTime: new Date(departureTime.getTime() + 1800000),
-          },
-        ],
-      };
-
-      mockGetMany.mockResolvedValueOnce([tripWithWaypoint]);
-
-      const results = await service.searchTrips({
-        origin: passengerOrigin,
-        destination: passengerDestination,
-        departureTime,
-        seatsNeeded: 1,
-      });
-
-      expect(results).toHaveLength(1);
-      expect(results[0].nearestPickupLabel).toBe('FPT HCM (Trạm đón)');
-      expect(results[0].nearestPickupDistanceKm).toBeLessThan(1);
-      expect(results[0].isBestMatch).toBe(true);
-    });
-
-    it('should reject trip if passenger travels backwards against trip direction', async () => {
-      const hanoiCoords = { latitude: 21.03, longitude: 105.85 };
-      const bacNinhCoords = { latitude: 21.18, longitude: 106.07 }; // ~25km away from Hanoi
-
-      const reversedTrip = {
-        ...publishedTrip,
-        id: 'trip-reversed',
-        stops: [
-          {
-            sequenceOrder: 0,
-            stopType: StopType.ORIGIN,
-            stopName: 'Bắc Ninh (Xuất phát)',
-            stopAddress: 'Bắc Ninh',
-            latitude: bacNinhCoords.latitude,
-            longitude: bacNinhCoords.longitude,
-            plannedArrivalTime: departureTime,
-          },
-          {
-            sequenceOrder: 1,
-            stopType: StopType.DESTINATION,
-            stopName: 'Hà Nội (Đích đến)',
-            stopAddress: 'Hà Nội',
-            latitude: hanoiCoords.latitude,
-            longitude: hanoiCoords.longitude,
-            plannedArrivalTime: new Date(departureTime.getTime() + 1800000),
-          },
-        ],
-      };
-
-      mockGetMany.mockResolvedValueOnce([reversedTrip]);
-
-      const results = await service.searchTrips({
-        origin: hanoiCoords,
-        destination: bacNinhCoords,
-        departureTime,
-        seatsNeeded: 1,
-      });
-
-      // Passenger wants Hanoi -> Bac Ninh, but trip goes Bac Ninh (0) -> Hanoi (1)
-      // Sequence order condition prevents reverse travel -> 0 matches!
-      expect(results).toHaveLength(0);
-    });
-
-    it('should exclude trips when pickup is too far from passenger origin', async () => {
-      mockGetMany.mockResolvedValueOnce([
-        {
-          ...publishedTrip,
-          stops: [
-            {
-              ...publishedTrip.stops[0],
-              latitude: 10.9,
-              longitude: 106.9,
-            },
-            publishedTrip.stops[1],
-          ],
-        },
-      ]);
-
-      const results = await service.searchTrips({
-        origin: passengerOrigin,
-        destination: passengerDestination,
-        departureTime,
-        seatsNeeded: 1,
-        maxPickupRadiusKm: 5,
-        maxDropoffRadiusKm: 5,
-      });
-
-      expect(results).toHaveLength(0);
-    });
-  });
 });
 
 describe('lifecycle scheduling with BullMQ option validation', () => {

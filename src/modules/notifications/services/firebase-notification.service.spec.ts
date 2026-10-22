@@ -58,6 +58,22 @@ describe('FirebaseNotificationService', () => {
     });
   });
 
+  describe('per-device results', () => {
+    it('returns each provider outcome without losing successful devices', async () => {
+      const send = messaging.getMessaging().sendEachForMulticast as jest.Mock;
+      send.mockResolvedValueOnce({responses: [{success:true}, {success:false,error:{code:'messaging/registration-token-not-registered'}}, {success:false,error:{code:'messaging/server-unavailable'}}]});
+      expect(await service.sendToTokens(['ok','invalid','retry'],{title:'test',body:'test'})).toEqual([
+        {token:'ok',status:'success'},{token:'invalid',status:'invalid'},{token:'retry',status:'transient'}]);
+    });
+    it('splits 501 devices without exceeding the provider limit', async () => {
+      const send = messaging.getMessaging().sendEachForMulticast as jest.Mock;
+      send.mockImplementation(async ({tokens})=>({responses:tokens.map(()=>({success:true}))}));
+      const results=await service.sendToTokens(Array.from({length:501},(_,i)=>`token-${i}`),{title:'test',body:'test'});
+      expect(results).toHaveLength(501);
+      expect(send.mock.calls.map(([request])=>request.tokens.length)).toEqual([500,1]);
+    });
+  });
+
   describe('unregisterToken', () => {
     it('should delete token from database', async () => {
       pushTokenRepo.delete.mockResolvedValue({ affected: 1 } as any);

@@ -13,7 +13,7 @@ export const environmentValidationSchema = Joi.object({
   DB_PASSWORD: Joi.string().required(),
   DB_DATABASE: Joi.string().required(),
   DB_SSL: Joi.boolean().default(false),
-  DB_SYNCHRONIZE: Joi.boolean().default(false),
+  DB_SYNCHRONIZE: Joi.boolean().valid(false).default(false),
 
   // JWT Security
   JWT_SECRET: Joi.string().min(16).required(),

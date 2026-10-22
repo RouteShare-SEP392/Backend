@@ -33,3 +33,4 @@ Thumbs.db
 
 # Local verification archives and workspace snapshots
 .codex/
+.test-cache/

@@ -132,7 +132,7 @@ export class Trip {
 
   @Field(() => ID, { nullable: true })
   @Column({ name: 'cancelled_by', type: 'uuid', nullable: true })
-  cancelledBy?: string;
+  cancelledBy?: string | null;
 
   @Field(() => [TripStop], { nullable: 'items' })
   @OneToMany(() => TripStop, (stop) => stop.trip, { cascade: true })

@@ -1,0 +1,69 @@
+import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
+import { DataSource } from 'typeorm';
+import { TripRouteCandidatesService } from '../../trips/services/trip-route-candidates.service';
+import { SettingsService } from '../../settings/services/settings.service';
+import { BookingPreviewInput } from '../dto/booking-preview.input';
+import { BookingPreviewDto } from '../dto/booking-preview.dto';
+import { Trip } from '../../trips/entities/trip.entity';
+import { TripStatus } from '../../trips/enums/trip-status.enum';
+import { buildLegSpans, minimumAvailableSeats } from '../engines/seat-capacity.engine';
+import { estimateBookingFare } from '../engines/estimated-fare.engine';
+import { encodePolyline } from '../../maps/utils/polyline';
+
+@Injectable()
+export class BookingPreviewService {
+  constructor(private readonly db: DataSource, private readonly candidates: TripRouteCandidatesService,
+    private readonly settings: SettingsService) {}
+
+  async preview(passengerId: string, input: BookingPreviewInput): Promise<BookingPreviewDto> {
+    if (!Number.isInteger(input.seatsBooked) || input.seatsBooked < 1 || input.seatsBooked > 4 ||
+      !input.pickupLabel?.trim() || !input.dropoffLabel?.trim())
+      throw new BadRequestException('Thông tin xem trước đặt chỗ không hợp lệ.');
+    const trip = await this.db.getRepository(Trip).findOne({where: {id: input.tripId}});
+    if (!trip || trip.status !== TripStatus.PUBLISHED) throw new NotFoundException('Không tìm thấy chuyến đi đang mở đặt chỗ.');
+    if (trip.driverId === passengerId) throw new BadRequestException('Bạn không thể đặt chỗ trên chuyến của mình.');
+    const radius = Math.min((await this.settings.getAppSettings()).maxSearchRadiusMeters, 5000);
+    const pair = await this.candidates.findForTrip(trip.id, input.pickup, input.dropoff, radius);
+    if (!pair) throw new BadRequestException('Điểm đón hoặc trả không khớp tuyến chuyến đi.');
+    const [{now}] = await this.db.query('SELECT clock_timestamp() AS now');
+    if (pair.pickup.plannedAt <= new Date(now)) throw new ConflictException('Đã qua thời gian đón dự kiến.');
+    const legRows: Array<{id: string; sequence_order: number; distance_meters: number; cost_per_km: string}> =
+      await this.db.query('SELECT id,sequence_order,distance_meters,cost_per_km FROM trip_legs WHERE trip_id=$1 ORDER BY sequence_order', [trip.id]);
+    const spans = buildLegSpans(pair.pickup, pair.dropoff,
+      legRows.map(row => ({id: row.id, sequenceOrder: Number(row.sequence_order)})));
+    const occupiedRows: Array<{trip_leg_id: string; start_fraction: string; end_fraction: string; seats_booked: number}> =
+      await this.db.query(`SELECT s.trip_leg_id,s.start_fraction,s.end_fraction,s.seats_booked
+        FROM booking_segments s JOIN bookings b ON b.id=s.booking_id
+        WHERE s.trip_id=$1 AND b.status='CONFIRMED'`, [trip.id]);
+    const confirmed = occupiedRows.map(row => ({tripLegId: row.trip_leg_id, startFraction: row.start_fraction,
+      endFraction: row.end_fraction, seatsBooked: Number(row.seats_booked)}));
+    const available = minimumAvailableSeats(trip.totalSeatsOffered, spans, confirmed);
+    if (available < input.seatsBooked) throw new ConflictException('Không còn đủ ghế trên toàn bộ chặng đã chọn.');
+    const fareSpans = spans.map(span => {
+      const row = legRows.find(leg => leg.id === span.tripLegId);
+      if (!row) throw new BadRequestException('Chặng đã chọn không hợp lệ.');
+      return {...span, distanceMeters: Number(row.distance_meters), costPerKm: row.cost_per_km};
+    });
+    const estimatedTotalAmount = await estimateBookingFare(this.db.manager, fareSpans, confirmed, input.seatsBooked);
+    const geometryRows: Array<{geometry: {coordinates: number[][]}}> = await this.db.query(`
+      SELECT ST_AsGeoJSON(ST_LineSubstring(r.geometry,s.start_fraction,s.end_fraction))::json AS geometry
+      FROM jsonb_to_recordset($2::jsonb) AS s(trip_leg_id uuid,start_fraction double precision,end_fraction double precision)
+      JOIN trip_legs l ON l.id=s.trip_leg_id AND l.trip_id=$1
+      JOIN trip_route_legs r ON r.id=l.route_leg_id AND r.trip_id=l.trip_id
+      ORDER BY l.sequence_order`, [trip.id, JSON.stringify(spans.map(span => ({
+        trip_leg_id: span.tripLegId, start_fraction: Number(span.startFraction), end_fraction: Number(span.endFraction),
+      })))]);
+    const points = geometryRows.flatMap(row => row.geometry.coordinates.map(([longitude, latitude]) => ({latitude, longitude})))
+      .filter((point, index, all) => !index || point.latitude !== all[index-1].latitude || point.longitude !== all[index-1].longitude);
+    const segmentPolyline = geometryRows.length === spans.length && points.length > 1 ? encodePolyline(points) : null;
+    return {segmentPolyline, tripId: trip.id, pickupLabel: input.pickupLabel.trim(), dropoffLabel: input.dropoffLabel.trim(),
+      requestedPickupLatitude: input.pickup.latitude, requestedPickupLongitude: input.pickup.longitude,
+      requestedDropoffLatitude: input.dropoff.latitude, requestedDropoffLongitude: input.dropoff.longitude,
+      pickupTripLegId: pair.pickup.tripLegId, pickupFraction: pair.pickup.fraction,
+      pickupLatitude: pair.pickup.latitude, pickupLongitude: pair.pickup.longitude,
+      plannedPickupTime: pair.pickup.plannedAt, dropoffTripLegId: pair.dropoff.tripLegId,
+      dropoffFraction: pair.dropoff.fraction, dropoffLatitude: pair.dropoff.latitude,
+      dropoffLongitude: pair.dropoff.longitude, plannedDropoffTime: pair.dropoff.plannedAt,
+      availableSeatsOnSegment: available, seatsBooked: input.seatsBooked, estimatedTotalAmount};
+  }
+}

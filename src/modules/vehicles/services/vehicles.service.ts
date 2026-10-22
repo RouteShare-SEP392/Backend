@@ -9,7 +9,6 @@ import {
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { ConfigService } from '@nestjs/config';
-import { EventEmitter2 } from '@nestjs/event-emitter';
 import { StorageService } from '../../../core/storage/storage.service';
 import { Vehicle } from '../entities/vehicle.entity';
 import { VehicleVerification } from '../entities/vehicle-verification.entity';
@@ -20,8 +19,6 @@ import { VehicleType } from '../enums/vehicle-type.enum';
 import { CreateVehicleInput } from '../dto/create-vehicle.input';
 import { SubmitVehicleVerificationInput } from '../dto/submit-vehicle-verification.input';
 import { AdminReviewVehicleVerificationInput } from '../dto/admin-review-vehicle-verification.input';
-import { VehicleVerificationApprovedEvent } from '../events/vehicle-verification-approved.event';
-import { VehicleVerificationRejectedEvent } from '../events/vehicle-verification-rejected.event';
 
 @Injectable()
 export class VehiclesService {
@@ -36,7 +33,6 @@ export class VehiclesService {
     private readonly driverProfileRepo: Repository<DriverProfile>,
     private readonly driversService: DriversService,
     private readonly configService: ConfigService,
-    private readonly eventEmitter: EventEmitter2,
     private readonly storageService: StorageService,
   ) {}
 
@@ -122,10 +118,6 @@ export class VehiclesService {
         vehicle.verificationStatus = VerificationStatus.APPROVED;
         vehicle.verifiedAt = new Date();
         await this.vehicleRepo.save(vehicle);
-        this.eventEmitter.emit(
-          'vehicle.verification.approved',
-          new VehicleVerificationApprovedEvent(vehicle.id, profile.id, vehicle.vehicleType, vehicle.plateNumber),
-        );
       } else {
         vehicle.verificationStatus = VerificationStatus.PENDING;
         await this.vehicleRepo.save(vehicle);
@@ -184,19 +176,11 @@ export class VehiclesService {
       vehicle.rejectReason = null;
       await this.vehicleRepo.save(vehicle);
 
-      this.eventEmitter.emit(
-        'vehicle.verification.approved',
-        new VehicleVerificationApprovedEvent(vehicle.id, vehicle.driverProfileId, vehicle.vehicleType, vehicle.plateNumber),
-      );
     } else if (input.status === VerificationStatus.REJECTED) {
       vehicle.verificationStatus = VerificationStatus.REJECTED;
       vehicle.rejectReason = input.rejectionReason;
       await this.vehicleRepo.save(vehicle);
 
-      this.eventEmitter.emit(
-        'vehicle.verification.rejected',
-        new VehicleVerificationRejectedEvent(vehicle.id, vehicle.driverProfileId, input.rejectionReason!),
-      );
     }
 
     return saved;

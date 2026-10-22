@@ -1,0 +1,37 @@
+import { Field, Float, ID, Int, ObjectType } from '@nestjs/graphql';
+
+@ObjectType()
+export class DriverMapBooking {
+  @Field(() => ID) id: string;
+  @Field() passengerName: string;
+  @Field(() => Int) seatsBooked: number;
+  @Field() pickupLabel: string;
+  @Field() dropoffLabel: string;
+  @Field(() => Date) plannedPickupTime: Date;
+  @Field(() => Date) plannedDropoffTime: Date;
+  @Field(() => Float, {nullable: true}) pickupLatitude: number | null;
+  @Field(() => Float, {nullable: true}) pickupLongitude: number | null;
+  @Field(() => Float, {nullable: true}) dropoffLatitude: number | null;
+  @Field(() => Float, {nullable: true}) dropoffLongitude: number | null;
+}
+
+@ObjectType()
+export class DriverSeatInterval {
+  @Field(() => ID) tripLegId: string;
+  @Field() startFraction: string;
+  @Field() endFraction: string;
+  @Field() fromLabel: string;
+  @Field() toLabel: string;
+  @Field(() => Int) reservedSeats: number;
+  @Field(() => Int) availableSeats: number;
+}
+@ObjectType()
+export class DriverTripSummary {
+  @Field(() => [DriverMapBooking]) mapBookings: DriverMapBooking[];
+  @Field(() => Int) totalSeats: number;
+  @Field(() => Int) pendingCount: number;
+  @Field(() => Date, {nullable: true}) nextPendingPickup: Date | null;
+  @Field(() => Int) confirmedCount: number;
+  @Field(() => Int) passengerJourneys: number;
+  @Field(() => [DriverSeatInterval]) intervals: DriverSeatInterval[];
+}

@@ -1,0 +1,129 @@
+import { DataSource } from 'typeorm';
+import { CreateBookingFoundation1792454400000 } from '../../../core/database/migrations/1792454400000-CreateBookingFoundation';
+import { TripRouteCandidatesService } from './trip-route-candidates.service';
+
+const url = process.env.BOOKING_TEST_DATABASE_URL;
+const local = url && ['127.0.0.1','localhost'].includes(new URL(url).hostname) && new URL(url).pathname === '/routes_check';
+const describeLocal = local ? describe : describe.skip;
+
+describeLocal('booking foundation on disposable local PostGIS', () => {
+  let db: DataSource;
+  const schema = `booking_check_${Date.now()}`;
+  const tripId = '11111111-1111-4111-8111-111111111111';
+  const userId = '22222222-2222-4222-8222-222222222222';
+  const vehicleId = '33333333-3333-4333-8333-333333333333';
+  const routeId = '44444444-4444-4444-8444-444444444444';
+  const fromId = '55555555-5555-4555-8555-555555555555';
+  const toId = '66666666-6666-4666-8666-666666666666';
+
+  beforeAll(async () => {
+    db = new DataSource({ type: 'postgres', url, extra: { max: 1 } });
+    await db.initialize();
+    await db.query(`CREATE SCHEMA ${schema}`);
+    await db.query(`SET search_path TO ${schema}, public`);
+    await db.query(`CREATE TABLE users(id uuid PRIMARY KEY); CREATE TABLE vehicles(id uuid PRIMARY KEY,vehicle_type text);
+      CREATE TABLE trips(id uuid PRIMARY KEY,vehicle_id uuid,status text,departure_time timestamptz,estimated_arrival_time timestamptz,total_seats_offered int);
+      CREATE TABLE trip_stops(id uuid PRIMARY KEY,trip_id uuid,sequence_order int,planned_departure_time timestamptz);
+      CREATE TABLE trip_route_legs(id uuid PRIMARY KEY,trip_id uuid,sequence_order int,distance_meters int,duration_seconds int,geometry geometry(LineString,4326));
+      CREATE TABLE trip_pricing(trip_id uuid,base_cost_per_km numeric(10,2));`);
+    await db.query(`INSERT INTO users VALUES ($1)`, [userId]);
+    await db.query(`INSERT INTO vehicles VALUES ($1,'CAR_4_SEATS')`, [vehicleId]);
+    await db.query(`INSERT INTO trips VALUES ($1,$2,'PUBLISHED',now()+interval '1 hour',now()+interval '5 hours',3)`, [tripId,vehicleId]);
+    await db.query(`INSERT INTO trip_stops VALUES ($1,$3,0,now()+interval '1 hour'),($2,$3,1,now()+interval '5 hours')`, [fromId,toId,tripId]);
+    await db.query(`INSERT INTO trip_route_legs VALUES ($1,$2,0,400000,14400,ST_GeomFromText('LINESTRING(0 0,1 1,0 1,1 0)',4326))`, [routeId,tripId]);
+    await db.query(`INSERT INTO trip_pricing VALUES ($1,1200)`, [tripId]);
+    const runner = db.createQueryRunner();
+    await runner.connect();
+    try { await new CreateBookingFoundation1792454400000().up(runner); }
+    finally { await runner.release(); }
+  });
+
+  afterAll(async () => {
+    if (db?.isInitialized) {
+      await db.query(`DROP SCHEMA ${schema} CASCADE`);
+      await db.destroy();
+    }
+  });
+
+  it('backfills one fixed leg and rejects an empty booking interval', async () => {
+    const legs = await db.query(`SELECT * FROM trip_legs WHERE trip_id=$1`, [tripId]);
+    expect(legs).toHaveLength(1);
+    expect(legs[0].route_leg_id).toBe(routeId);
+    const bookingId = 'dddddddd-dddd-4ddd-8ddd-dddddddddddd';
+    await db.query(`INSERT INTO bookings(id,booking_code,trip_id,passenger_id,pickup_trip_leg_id,pickup_fraction,pickup_location,pickup_label,planned_pickup_time,
+      dropoff_trip_leg_id,dropoff_fraction,dropoff_location,dropoff_label,planned_dropoff_time,seats_booked)
+      VALUES ($1,'CHECK-1',$2,$3,$4,0,ST_SetSRID(ST_Point(0,0),4326),'A',now()+interval '2 hours',
+      $4,1,ST_SetSRID(ST_Point(1,0),4326),'D',now()+interval '3 hours',1)`, [bookingId,tripId,userId,legs[0].id]);
+    await expect(db.query(`INSERT INTO booking_segments(booking_id,trip_id,trip_leg_id,start_fraction,end_fraction,seats_booked)
+      VALUES ($1,$2,$3,0.5,0.5,1)`, [bookingId,tripId,legs[0].id])).rejects.toMatchObject({ code: '23514' });
+    await expect(db.query(`INSERT INTO trip_route_legs VALUES (gen_random_uuid(),$1,2,1000,60,ST_GeomFromText('LINESTRING(0 0,0 0)',4326))`, [tripId]))
+      .rejects.toMatchObject({ code: '23514' });
+  });
+
+  it('retains both passages through a crossing on one route leg', async () => {
+    const service = new TripRouteCandidatesService(db);
+    const pairs = await service.findCandidates({ origin: { longitude: .5, latitude: .5 }, destination: { longitude: .9, latitude: .1 } } as any,
+      1000,1000,new Date(Date.now()),new Date(Date.now()+6*3600000));
+    expect(new Set(pairs.map(pair => pair.pickup.fraction)).size).toBeGreaterThanOrEqual(2);
+    expect(pairs.every(pair => pair.pickup.plannedAt < pair.dropoff.plannedAt)).toBe(true);
+  });
+
+  it('retains separate nearby passages even when their distances differ', async () => {
+    await db.query(`UPDATE trip_route_legs SET geometry=ST_GeomFromText('LINESTRING(0 0,1 1,0 1,1 0.01)',4326) WHERE id=$1`, [routeId]);
+    try {
+      const pairs = await new TripRouteCandidatesService(db).findCandidates({ origin: { longitude: .5, latitude: .5 }, destination: { longitude: .9, latitude: .109 } } as any,
+        1000,2000,new Date(Date.now()),new Date(Date.now()+6*3600000));
+      expect(new Set(pairs.filter(pair => pair.tripId === tripId).map(pair => pair.pickup.fraction)).size).toBe(2);
+    } finally {
+      await db.query(`UPDATE trip_route_legs SET geometry=ST_GeomFromText('LINESTRING(0 0,1 1,0 1,1 0)',4326) WHERE id=$1`, [routeId]);
+    }
+  });
+
+  it('uses the saved departure after a driver rest for points on the outgoing leg', async () => {
+    const restTrip = '77777777-7777-4777-8777-777777777777';
+    const middle = '88888888-8888-4888-8888-888888888888';
+    const firstRoute = '99999999-9999-4999-8999-999999999999';
+    const secondRoute = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+    const firstStop = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
+    const lastStop = 'cccccccc-cccc-4ccc-8ccc-cccccccccccc';
+    await db.query(`INSERT INTO trips VALUES ($1,$2,'PUBLISHED',now()+interval '1 hour',now()+interval '3.5 hours',3)`, [restTrip,vehicleId]);
+    await db.query(`INSERT INTO trip_stops VALUES ($1,$4,0,now()+interval '1 hour'),($2,$4,1,now()+interval '2.5 hours'),($3,$4,2,now()+interval '3.5 hours')`, [firstStop,middle,lastStop,restTrip]);
+    await db.query(`INSERT INTO trip_route_legs VALUES ($1,$3,0,10000,3600,ST_GeomFromText('LINESTRING(106 10,106.1 10)',4326)),($2,$3,1,10000,3600,ST_GeomFromText('LINESTRING(106.1 10,106.2 10)',4326))`, [firstRoute,secondRoute,restTrip]);
+    await db.query(`INSERT INTO trip_legs(trip_id,route_leg_id,from_stop_id,to_stop_id,sequence_order,distance_meters,cost_per_km,segment_cost)
+      VALUES ($1,$2,$4,$5,0,10000,1200,12000),($1,$3,$5,$6,1,10000,1200,12000)`, [restTrip,firstRoute,secondRoute,firstStop,middle,lastStop]);
+    const [rest] = await db.query(`SELECT planned_departure_time FROM trip_stops WHERE id=$1 AND trip_id=$2`, [middle,restTrip]);
+    const service = new TripRouteCandidatesService(db);
+    const pairs = await service.findCandidates({ origin: { longitude: 106.15, latitude: 10 }, destination: { longitude: 106.19, latitude: 10 } } as any,
+      1000,1000,new Date(Date.now()),new Date(Date.now()+6*3600000));
+    const pair = pairs.find(candidate => candidate.tripId === restTrip);
+    expect(pair).toBeDefined();
+    expect(pair!.pickup.plannedAt.getTime()).toBeGreaterThan(new Date(rest.planned_departure_time).getTime());
+    expect(pair!.pickup.sequenceOrder).toBe(1);
+    const boundary = await service.findCandidates({ origin: { longitude: 106.1, latitude: 10 }, destination: { longitude: 106.19, latitude: 10 } } as any,
+      100,1000,new Date(Date.now()),new Date(Date.now()+6*3600000));
+    const atRest = boundary.filter(candidate => candidate.tripId === restTrip);
+    expect(atRest).toHaveLength(1);
+    expect(atRest[0].pickup.sequenceOrder).toBe(1);
+    expect(atRest[0].pickup.plannedAt.getTime()).toBe(new Date(rest.planned_departure_time).getTime());
+    const beforeRest = await service.findCandidates({ origin: { longitude: 106.01, latitude: 10 }, destination: { longitude: 106.1, latitude: 10 } } as any,
+      1000,100,new Date(Date.now()),new Date(Date.now()+6*3600000));
+    const leaving = beforeRest.filter(candidate => candidate.tripId === restTrip);
+    expect(leaving).toHaveLength(1);
+    expect(leaving[0].dropoff.sequenceOrder).toBe(0);
+    expect(leaving[0].dropoff.plannedAt.getTime()).toBe(new Date(rest.planned_departure_time).getTime()-30*60000);
+  });
+
+  it('excludes reverse travel and a legacy trip without complete booking legs', async () => {
+    const service = new TripRouteCandidatesService(db);
+    const reverse = await service.findCandidates({ origin: { longitude: 106.19, latitude: 10 }, destination: { longitude: 106.01, latitude: 10 } } as any,
+      1000,1000,new Date(Date.now()),new Date(Date.now()+6*3600000));
+    expect(reverse).toHaveLength(0);
+    const legacy = 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee';
+    const route = 'ffffffff-ffff-4fff-8fff-ffffffffffff';
+    await db.query(`INSERT INTO trips VALUES ($1,$2,'PUBLISHED',now()+interval '1 hour',now()+interval '2 hours',3)`, [legacy,vehicleId]);
+    await db.query(`INSERT INTO trip_route_legs VALUES ($1,$2,0,10000,3600,ST_GeomFromText('LINESTRING(106 10,106.1 10)',4326))`, [route,legacy]);
+    const found = await service.findCandidates({ origin: { longitude: 106.01, latitude: 10 }, destination: { longitude: 106.09, latitude: 10 } } as any,
+      1000,1000,new Date(Date.now()),new Date(Date.now()+6*3600000));
+    expect(found.some(pair => pair.tripId === legacy)).toBe(false);
+  });
+});

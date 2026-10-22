@@ -2,7 +2,6 @@ import { Injectable, NotFoundException, BadRequestException, Logger } from '@nes
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { ConfigService } from '@nestjs/config';
-import { EventEmitter2 } from '@nestjs/event-emitter';
 import { StorageService } from '../../../core/storage/storage.service';
 import { DriverProfile } from '../entities/driver-profile.entity';
 import { DriverVerification } from '../entities/driver-verification.entity';
@@ -13,8 +12,6 @@ import { DriverVerificationType } from '../enums/driver-verification-type.enum';
 import { RegisterDriverProfileInput } from '../dto/register-driver-profile.input';
 import { SubmitDriverVerificationInput } from '../dto/submit-driver-verification.input';
 import { AdminReviewDriverVerificationInput } from '../dto/admin-review-driver-verification.input';
-import { DriverVerificationApprovedEvent } from '../events/driver-verification-approved.event';
-import { DriverVerificationRejectedEvent } from '../events/driver-verification-rejected.event';
 
 @Injectable()
 export class DriversService {
@@ -26,7 +23,6 @@ export class DriversService {
     @InjectRepository(DriverVerification)
     private readonly driverVerificationRepo: Repository<DriverVerification>,
     private readonly configService: ConfigService,
-    private readonly eventEmitter: EventEmitter2,
     private readonly storageService: StorageService,
   ) {}
 
@@ -104,10 +100,6 @@ export class DriversService {
     if (isAutoApprove) {
       this.logger.log(`⚡ [AUTO_APPROVE_KYC] Auto-approved driver verification ${verification.id} for user ${userId}`);
       await this.checkAndPromoteDriverProfile(profile.id);
-      this.eventEmitter.emit(
-        'driver.verification.approved',
-        new DriverVerificationApprovedEvent(profile.id, userId, verification.type, verification.licenseClass),
-      );
     } else {
       if (profile.verificationStatus === VerificationStatus.NOT_SUBMITTED) {
         // Not save(profile): its loaded `verifications` doesn't include the row just
@@ -147,25 +139,6 @@ export class DriversService {
 
     if (input.status === VerificationStatus.APPROVED) {
       await this.checkAndPromoteDriverProfile(verification.driverProfileId);
-      this.eventEmitter.emit(
-        'driver.verification.approved',
-        new DriverVerificationApprovedEvent(
-          verification.driverProfileId,
-          verification.driverProfile.userId,
-          verification.type,
-          verification.licenseClass,
-        ),
-      );
-    } else if (input.status === VerificationStatus.REJECTED) {
-      this.eventEmitter.emit(
-        'driver.verification.rejected',
-        new DriverVerificationRejectedEvent(
-          verification.driverProfileId,
-          verification.driverProfile.userId,
-          verification.type,
-          input.rejectionReason!,
-        ),
-      );
     }
 
     return saved;

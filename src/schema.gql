@@ -34,6 +34,90 @@ type AuthResponse {
   user: User
 }
 
+type BookingDto {
+  bookingCode: String!
+  driverDisplayName: String
+  driverRejectionExplanation: String
+  dropoffLabel: String!
+  dropoffLatitude: Float
+  dropoffLongitude: Float
+  estimatedTotalAmount: String
+  expiresAt: DateTime
+  id: ID!
+  passengerDisplayName: String
+  pickupLabel: String!
+  pickupLatitude: Float
+  pickupLongitude: Float
+  plannedDropoffTime: DateTime!
+  plannedPickupTime: DateTime!
+  rejectionReasonCode: BookingRejectionReason
+  requestedAt: DateTime!
+  seatsBooked: Int!
+  status: BookingStatus!
+  tripId: ID!
+  vehicleLabel: String
+  vehiclePlate: String
+}
+
+enum BookingListScope {
+  ALL
+  PASSENGER
+}
+
+type BookingPage {
+  endCursor: String
+  hasNextPage: Boolean!
+  items: [BookingDto!]!
+}
+
+type BookingPreviewDto {
+  availableSeatsOnSegment: Int!
+  dropoffFraction: String!
+  dropoffLabel: String!
+  dropoffLatitude: Float!
+  dropoffLongitude: Float!
+  dropoffTripLegId: ID!
+  estimatedTotalAmount: String!
+  pickupFraction: String!
+  pickupLabel: String!
+  pickupLatitude: Float!
+  pickupLongitude: Float!
+  pickupTripLegId: ID!
+  plannedDropoffTime: DateTime!
+  plannedPickupTime: DateTime!
+  requestedDropoffLatitude: Float!
+  requestedDropoffLongitude: Float!
+  requestedPickupLatitude: Float!
+  requestedPickupLongitude: Float!
+  seatsBooked: Int!
+  segmentPolyline: String
+  tripId: ID!
+}
+
+input BookingPreviewInput {
+  dropoff: LatLngInput!
+  dropoffLabel: String!
+  pickup: LatLngInput!
+  pickupLabel: String!
+  seatsBooked: Int!
+  tripId: ID!
+}
+
+enum BookingRejectionReason {
+  DRIVER_DECLINED
+  SEATS_UNAVAILABLE
+}
+
+"""Trạng thái đặt chỗ"""
+enum BookingStatus {
+  CANCELLED
+  COMPLETED
+  CONFIRMED
+  EXPIRED
+  PENDING
+  REJECTED
+}
+
 input CompleteGoogleOnboardingInput {
   otp: String!
   phone: String!
@@ -58,6 +142,20 @@ type ComputedRoute {
 
   """Chuỗi polyline mã hoá tọa độ lộ trình"""
   polyline: String!
+}
+
+input CreateBookingInput {
+  clientRequestId: ID!
+  dropoff: LatLngInput!
+  dropoffFraction: String!
+  dropoffLabel: String!
+  dropoffTripLegId: ID!
+  pickup: LatLngInput!
+  pickupFraction: String!
+  pickupLabel: String!
+  pickupTripLegId: ID!
+  seatsBooked: Int!
+  tripId: ID!
 }
 
 input CreateTripInput {
@@ -93,6 +191,20 @@ A date-time string at UTC, such as 2019-12-03T09:54:33Z, compliant with the date
 """
 scalar DateTime
 
+type DriverMapBooking {
+  dropoffLabel: String!
+  dropoffLatitude: Float
+  dropoffLongitude: Float
+  id: ID!
+  passengerName: String!
+  pickupLabel: String!
+  pickupLatitude: Float
+  pickupLongitude: Float
+  plannedDropoffTime: DateTime!
+  plannedPickupTime: DateTime!
+  seatsBooked: Int!
+}
+
 type DriverProfile {
   bio: String
   createdAt: DateTime!
@@ -107,6 +219,26 @@ type DriverProfile {
   verificationStatus: VerificationStatus!
   verifications: [DriverVerification!]
   verifiedAt: DateTime
+}
+
+type DriverSeatInterval {
+  availableSeats: Int!
+  endFraction: String!
+  fromLabel: String!
+  reservedSeats: Int!
+  startFraction: String!
+  toLabel: String!
+  tripLegId: ID!
+}
+
+type DriverTripSummary {
+  confirmedCount: Int!
+  intervals: [DriverSeatInterval!]!
+  mapBookings: [DriverMapBooking!]!
+  nextPendingPickup: DateTime
+  passengerJourneys: Int!
+  pendingCount: Int!
+  totalSeats: Int!
 }
 
 type DriverVerification {
@@ -144,6 +276,16 @@ type GenericResponse {
   success: Boolean!
 }
 
+type InboxNotification {
+  body: String!
+  bookingId: ID
+  createdAt: DateTime!
+  id: ID!
+  readAt: DateTime
+  title: String!
+  tripId: ID
+}
+
 input LatLngInput {
   latitude: Float!
   longitude: Float!
@@ -178,9 +320,12 @@ type Mutation {
   Dành cho Admin: Phê duyệt hoặc từ chối giấy tờ phương tiện (có kiểm tra đối soát GPLX)
   """
   adminReviewVehicleVerification(input: AdminReviewVehicleVerificationInput!): VehicleVerification!
+  cancelBooking(id: ID!): BookingDto!
 
   """Hoàn tất liên kết số điện thoại cho tài khoản Google"""
   completeGoogleOnboarding(input: CompleteGoogleOnboardingInput!): AuthResponse!
+  confirmBooking(id: ID!): BookingDto!
+  createBooking(input: CreateBookingInput!): BookingDto!
 
   """Tạo và đăng chuyến đi mới (Yêu cầu tài xế đã duyệt KYC)"""
   createTrip(input: CreateTripInput!): Trip!
@@ -191,11 +336,15 @@ type Mutation {
   """Đăng nhập với Google ID Token"""
   loginWithGoogle(idToken: String!): AuthResponse!
 
+  """Đánh dấu thông báo đã đọc"""
+  markNotificationRead(id: ID!): InboxNotification!
+
   """Đăng ký hoặc cập nhật hồ sơ tài xế ban đầu"""
   registerDriverProfile(input: RegisterDriverProfileInput!): DriverProfile!
 
   """Đăng ký hoặc cập nhật FCM Push Token cho thiết bị"""
   registerPushToken(deviceType: String, token: String!): Boolean!
+  rejectBooking(explanation: String, id: ID!): BookingDto!
 
   """Yêu cầu gửi mã OTP để đặt lại mật khẩu"""
   requestForgotPasswordOtp(email: String!): GenericResponse!
@@ -242,6 +391,12 @@ type Mutation {
 
   """Xác thực mã OTP SMS và liên kết số điện thoại chính chủ"""
   verifyPhone(otp: String!, phone: String!): User!
+}
+
+type NotificationPage {
+  endCursor: String
+  hasNextPage: Boolean!
+  items: [InboxNotification!]!
 }
 
 type PlaceResult {
@@ -296,9 +451,13 @@ type Query {
   adminPendingVehicleVerifications: [VehicleVerification!]!
   adminSystemSettings: AppSettings!
   appSettings: AppSettings!
+  booking(id: ID!): BookingDto!
+  bookingPreview(input: BookingPreviewInput!): BookingPreviewDto!
 
   """Tính tuyến đường lái xe qua Goong Maps (Direction API)"""
   computeRoute(destination: LatLngInput!, origin: LatLngInput!): ComputedRoute!
+  driverTripBookings(after: String, first: Int! = 20, status: BookingStatus, tripId: ID!): BookingPage!
+  driverTripSummary(tripId: ID!): DriverTripSummary!
 
   """
   Lấy pre-signed SAS URL để upload trực tiếp ảnh giấy tờ (CCCD, GPLX, Đăng ký xe) lên Azure Blob Storage
@@ -307,12 +466,18 @@ type Query {
 
   """Lấy thông tin tài khoản đang đăng nhập"""
   me: User!
+  myBookings(after: String, first: Int! = 20, scope: BookingListScope! = ALL): BookingPage!
 
   """Lấy thông tin hồ sơ tài xế của người dùng hiện tại"""
   myDriverProfile: DriverProfile
 
+  """Danh sách thông báo của bạn"""
+  myNotifications(after: String, first: Int! = 20): NotificationPage!
+
   """Danh sách chuyến đi của tài xế hiện tại"""
   myPublishedTrips(status: TripStatus): [Trip!]!
+  myTripPendingBookingCounts: [TripPendingBookingCount!]!
+  myUpcomingBookings: [BookingDto!]!
 
   """Lấy danh sách các phương tiện đã đăng ký của người dùng hiện tại"""
   myVehicles: [Vehicle!]!
@@ -332,9 +497,7 @@ type Query {
   """Tìm địa chỉ tại Việt Nam (Goong Autocomplete + Mapbox fallback)"""
   searchPlaces(limit: Int = 8, query: String!): [PlaceResult!]!
 
-  """
-  Tìm chuyến PUBLISHED phù hợp (v1: query trực tiếp bảng trips theo điểm đón/đến, giờ, số ghế)
-  """
+  """Tìm chuyến và số ghế còn trống theo quãng đường đón–trả trên tuyến"""
   searchTrips(input: SearchTripsInput!): [TripSearchMatch!]!
 
   """Lấy tuyến đã xác nhận và giới hạn điểm nghỉ hiện tại"""
@@ -383,12 +546,12 @@ input SearchTripsInput {
   destination: LatLngInput!
 
   """
-  Bán kính tối đa (km) từ điểm đến hành khách đến trạm trả (mặc định 5km, tối đa 5km)
+  Bán kính tối đa (km) từ điểm đến hành khách đến tuyến chuyến đi (mặc định theo cài đặt, tối đa 5km)
   """
   maxDropoffRadiusKm: Float
 
   """
-  Bán kính tối đa (km) từ điểm đón hành khách đến trạm đón (mặc định 5km, tối đa 5km)
+  Bán kính tối đa (km) từ điểm đón hành khách đến tuyến chuyến đi (mặc định theo cài đặt, tối đa 5km)
   """
   maxPickupRadiusKm: Float
 
@@ -475,6 +638,11 @@ type TripBaselineView {
   route: ComputedRoute!
 }
 
+type TripPendingBookingCount {
+  count: Int!
+  tripId: ID!
+}
+
 type TripPricing {
   baseCostPerKm: Float!
   id: ID!
@@ -505,17 +673,30 @@ type TripRoutePreview {
 }
 
 type TripSearchMatch {
+  """Số ghế còn trống nhỏ nhất trên toàn quãng đón–trả này"""
+  availableSeatsOnSegment: Int!
+  dropoffFraction: String!
+  dropoffLatitude: Float!
+  dropoffLongitude: Float!
+  dropoffTripLegId: ID!
+
   """Chuyến khớp tốt nhất (gần giờ + gần điểm đón/đến)"""
   isBestMatch: Boolean!
 
-  """Khoảng cách (km) từ điểm đến hành khách đến điểm kết thúc chuyến"""
+  """Khoảng cách (km) từ điểm đến hành khách đến vị trí trả trên tuyến"""
   nearestDropoffDistanceKm: Float!
 
-  """Khoảng cách (km) từ điểm đón hành khách đến điểm xuất phát chuyến"""
+  """Khoảng cách (km) từ điểm đón hành khách đến vị trí đón trên tuyến"""
   nearestPickupDistanceKm: Float!
 
-  """Tên/địa chỉ điểm đón gần hành khách nhất trên chuyến"""
+  """Nhãn vị trí đón trên tuyến"""
   nearestPickupLabel: String!
+  pickupFraction: String!
+  pickupLatitude: Float!
+  pickupLongitude: Float!
+  pickupTripLegId: ID!
+  plannedDropoffTime: DateTime!
+  plannedPickupTime: DateTime!
 
   """Chuyến đi PUBLISHED khớp tiêu chí tìm kiếm"""
   trip: Trip!

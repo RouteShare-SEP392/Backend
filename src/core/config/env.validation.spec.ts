@@ -37,4 +37,9 @@ describe('Environment Validation Schema', () => {
     expect(error).toBeDefined();
     expect(error?.message).toContain('"JWT_SECRET" length must be at least 16 characters long');
   });
+
+  it('rejects schema synchronization so migrations remain authoritative', () => {
+    const {error} = environmentValidationSchema.validate({...validConfig, DB_SYNCHRONIZE: true});
+    expect(error).toBeDefined();
+  });
 });

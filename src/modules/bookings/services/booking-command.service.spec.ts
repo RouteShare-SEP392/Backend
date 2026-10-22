@@ -1,0 +1,129 @@
+jest.mock('@nestjs/bullmq', () => ({InjectQueue: () => () => {}}));
+import { ConflictException } from '@nestjs/common';
+import { BookingCommandService } from './booking-command.service';
+
+describe('BookingCommandService.create', () => {
+  const input = {clientRequestId: 'key', tripId: 'trip', pickup: {latitude: 10, longitude: 106},
+    pickupLabel: 'A', pickupTripLegId: 'a', pickupFraction: '0.100000000',
+    dropoff: {latitude: 11, longitude: 107}, dropoffLabel: 'B', dropoffTripLegId: 'b',
+    dropoffFraction: '0.900000000', seatsBooked: 1};
+  it('returns the original booking for an identical retry without writing another notification', async () => {
+    const original = {id: 'existing', requestFingerprint: ''};
+    const findOne = jest.fn(async () => original);
+    const db = {getRepository: () => ({findOne}), transaction: jest.fn()};
+    const service = new BookingCommandService(db as never, {} as never, {} as never);
+    original.requestFingerprint = service.fingerprint(input as never);
+    await expect(service.create('passenger', input as never)).resolves.toBe(original);
+    expect(db.transaction).not.toHaveBeenCalled();
+  });
+  it('rejects a conflicting reuse of the same request key', async () => {
+    const db = {getRepository: () => ({findOne: async () => ({requestFingerprint: 'other'})}), transaction: jest.fn()};
+    const service = new BookingCommandService(db as never, {} as never, {} as never);
+    await expect(service.create('passenger', input as never)).rejects.toBeInstanceOf(ConflictException);
+    expect(db.transaction).not.toHaveBeenCalled();
+  });
+});
+
+describe('BookingCommandService.confirm', () => {
+  it('notifies the approved passenger and pending passengers displaced by the last seat after commit', async () => {
+    const booking = {id: 'winner', tripId: 'trip', passengerId: 'p1', status: 'PENDING', seatsBooked: 1,
+      transitionVersion: 1, expiresAt: new Date('2030-01-01'), plannedPickupTime: new Date('2030-01-01'), bookingCode: 'RS1'};
+    const trip = {id: 'trip', driverId: 'driver', status: 'PUBLISHED', totalSeatsOffered: 1};
+    const displaced = [{id: 'loser', tripId: 'trip', passengerId: 'p2', status: 'REJECTED', seatsBooked: 1,
+      transitionVersion: 2, bookingCode: 'RS2', rejectionReasonCode: 'SEATS_UNAVAILABLE'}];
+    const segment = {tripLegId: 'leg', startFraction: '0', endFraction: '1'};
+    const query = jest.fn(async (sql: string) => sql.includes('clock_timestamp') ? [{now: new Date('2029-01-01')}]
+      : sql.includes('FROM booking_segments s') ? []
+        : sql.includes('cost_per_km') ? [{id: 'leg', distance_meters: 1000, cost_per_km: '1000'}]
+          : sql.includes('ST_LineSubstring') ? [{distance_meters: 1000}] : []);
+    const manager = {query, getRepository: (entity: {name: string}) => ({
+      findOne: async () => entity.name === 'Trip' ? trip : booking,
+      find: async () => [segment], save: async () => booking})};
+    let committed = false;
+    const db = {getRepository: () => ({findOne: async () => booking}),
+      transaction: async (fn: (m: typeof manager) => Promise<unknown>) => {
+        const result = await fn(manager); committed = true; return result;
+      }};
+    const queue = {enqueue: jest.fn(async () => {expect(committed).toBe(true);})};
+    const pending = {rejectUnfillable: jest.fn(async () => displaced)};
+    const service = new BookingCommandService(db as never, {} as never, queue as never, pending as never);
+    await service.confirm('driver', 'winner');
+    expect(pending.rejectUnfillable).toHaveBeenCalledWith(manager, trip, new Date('2029-01-01'));
+    expect(queue.enqueue).toHaveBeenCalledTimes(2);
+    expect(queue.enqueue).toHaveBeenCalledWith(expect.objectContaining({bookingId: 'loser',
+      rejectionReasonCode: 'SEATS_UNAVAILABLE'}));
+  });
+  it('leaves a pending request unchanged when another confirmed booking used the last seat', async () => {
+    const booking = {id: 'booking', tripId: 'trip', passengerId: 'passenger', status: 'PENDING',
+      seatsBooked: 1, expiresAt: new Date('2030-01-01'), bookingCode: 'RS'};
+    const trip = {id: 'trip', driverId: 'driver', status: 'PUBLISHED', totalSeatsOffered: 1};
+    const query = jest.fn(async (sql: string) => sql.includes('clock_timestamp') ? [{now: new Date('2029-01-01')}] :
+      sql.includes('FROM booking_segments s') ? [{trip_leg_id: 'leg', start_fraction: '0', end_fraction: '1', seats_booked: 1}] : []);
+    const manager = {query, getRepository: (entity: {name: string}) => ({findOne: async () => entity.name === 'Trip' ? trip : booking,
+      find: async () => [{tripLegId: 'leg', startFraction: '0', endFraction: '1'}], save: jest.fn()})};
+    const db = {getRepository: () => ({findOne: async () => booking}), transaction: async (fn: (m: typeof manager) => Promise<unknown>) => fn(manager)};
+    const queue = {enqueue: jest.fn()};
+    const service = new BookingCommandService(db as never, {} as never, queue as never);
+    await expect(service.confirm('driver', 'booking')).rejects.toBeInstanceOf(ConflictException);
+    expect(queue.enqueue).not.toHaveBeenCalled();
+  });
+  it('enqueues an expiry notification after committing before returning the expired error', async () => {
+    const booking = {id: 'booking', tripId: 'trip', passengerId: 'passenger', status: 'PENDING',
+      transitionVersion: 1, expiresAt: new Date('2029-01-01'), bookingCode: 'RS'};
+    const trip = {id: 'trip', driverId: 'driver'};
+    const save = jest.fn(async () => booking);
+    const manager = {query: async () => [{now: new Date('2029-01-01')}],
+      getRepository: (entity: {name: string}) => ({findOne: async () => entity.name === 'Trip' ? trip : booking, save})};
+    let committed = false;
+    const queue = {enqueue: jest.fn(async () => {expect(committed).toBe(true);})};
+    const db = {getRepository: () => ({findOne: async () => booking}),
+      transaction: async (fn: (m: typeof manager) => Promise<unknown>) => {
+        const result = await fn(manager);
+        committed = true;
+        return result;
+      }};
+    const service = new BookingCommandService(db as never, {} as never, queue as never);
+    await expect(service.confirm('driver', 'booking')).rejects.toBeInstanceOf(ConflictException);
+    expect(booking.status).toBe('EXPIRED');
+    expect(booking.transitionVersion).toBe(2);
+    expect(save).toHaveBeenCalledTimes(1);
+    expect(queue.enqueue).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('BookingCommandService.reject', () => {
+  function fixture() {
+    const booking = {id: 'booking', tripId: 'trip', passengerId: 'passenger', status: 'PENDING',
+      transitionVersion: 1, plannedPickupTime: new Date('2030-01-01'), bookingCode: 'RS'};
+    const trip = {id: 'trip', driverId: 'driver'};
+    const save = jest.fn(async () => booking);
+    const manager = {query: async () => [{now: new Date('2029-01-01')}],
+      getRepository: (entity: {name: string}) => ({findOne: async () => entity.name === 'Trip' ? trip : booking, save})};
+    const db = {getRepository: () => ({findOne: async () => booking}),
+      transaction: async (fn: (m: typeof manager) => Promise<unknown>) => fn(manager)};
+    const queue = {enqueue: jest.fn()};
+    return {booking, save, queue, service: new BookingCommandService(db as never, {} as never, queue as never)};
+  }
+
+  it('stores the edited driver reason and includes it in the notification work', async () => {
+    const {booking, queue, service} = fixture();
+    await service.reject('driver', 'booking', '  Không thuận tiện đón tại điểm này  ');
+    expect(booking).toMatchObject({status: 'REJECTED', rejectionReasonCode: 'DRIVER_DECLINED',
+      driverRejectionExplanation: 'Không thuận tiện đón tại điểm này'});
+    expect(queue.enqueue).toHaveBeenCalledWith(expect.objectContaining({
+      rejectionReasonCode: 'DRIVER_DECLINED', driverRejectionExplanation: 'Không thuận tiện đón tại điểm này'}));
+  });
+
+  it('uses the short default reason when the driver leaves it out', async () => {
+    const {booking, service} = fixture();
+    await service.reject('driver', 'booking');
+    expect(booking).toMatchObject({driverRejectionExplanation: 'Không thể nhận yêu cầu này'});
+  });
+
+  it.each(['  ', 'x'.repeat(201)])('rejects invalid explanations before changing status', async explanation => {
+    const {booking, queue, service} = fixture();
+    await expect(service.reject('driver', 'booking', explanation)).rejects.toThrow();
+    expect(booking.status).toBe('PENDING');
+    expect(queue.enqueue).not.toHaveBeenCalled();
+  });
+});

@@ -48,7 +48,7 @@ export class SearchTripsInput {
   @Field(() => Float, {
     nullable: true,
     description:
-      'Bán kính tối đa (km) từ điểm đón hành khách đến trạm đón (mặc định 5km, tối đa 5km)',
+      'Bán kính tối đa (km) từ điểm đón hành khách đến tuyến chuyến đi (mặc định theo cài đặt, tối đa 5km)',
   })
   @IsOptional()
   @Min(0.5)
@@ -59,7 +59,7 @@ export class SearchTripsInput {
   @Field(() => Float, {
     nullable: true,
     description:
-      'Bán kính tối đa (km) từ điểm đến hành khách đến trạm trả (mặc định 5km, tối đa 5km)',
+      'Bán kính tối đa (km) từ điểm đến hành khách đến tuyến chuyến đi (mặc định theo cài đặt, tối đa 5km)',
   })
   @IsOptional()
   @Min(0.5)

@@ -14,8 +14,6 @@ import { InjectQueue } from '@nestjs/bullmq';
 import { Queue } from 'bullmq';
 import { DataSource, EntityManager } from 'typeorm';
 import { CreateTripInput } from '../dto/create-trip.input';
-import { SearchTripsInput } from '../dto/search-trips.input';
-import { TripSearchMatch } from '../dto/trip-search-match.dto';
 import { Trip } from '../entities/trip.entity';
 import { TripStop } from '../entities/trip-stop.entity';
 import { TripPricing } from '../entities/trip-pricing.entity';
@@ -28,23 +26,17 @@ import { TripRoutingService } from '../../maps/services/trip-routing.service';
 import { SettingsService } from '../../settings/services/settings.service';
 import { buildTripSchedule } from '../engines/trip-schedule.engine';
 import { TripRouteLeg } from '../entities/trip-route-leg.entity';
+import { TripLeg } from '../entities/trip-leg.entity';
 import { DriverProfile } from '../../drivers/entities/driver-profile.entity';
 import { Vehicle } from '../../vehicles/entities/vehicle.entity';
 import { VerificationStatus } from '../../../common/enums/verification-status.enum';
-import { haversineKm } from '../utils/geo-distance';
-import { assertTripHorizon, tripHorizon } from '../utils/trip-horizon';
+import { assertTripHorizon } from '../utils/trip-horizon';
 import {
   TRIP_LIFECYCLE_QUEUE,
   JOB_TRIP_DEPARTURE_REMINDER,
   JOB_TRIP_NO_SHOW_CHECK,
+  TRIP_NO_SHOW_GRACE_MS,
 } from '../queues/trip-lifecycle.constants';
-
-/** Bán kính tối đa (km) cho phép tìm kiếm chuyến đi. */
-export const DEFAULT_SEARCH_RADIUS_KM = 5;
-export const MAX_SEARCH_RADIUS_KM = 5;
-
-/** Điểm đón/trả trong bán kính này được đánh dấu "Gợi ý tốt nhất" (Best match). */
-export const BEST_MATCH_RADIUS_KM = 2;
 
 /** Khoảng đệm an toàn giữa 2 chuyến của cùng tài xế / xe để tránh trùng lịch và đảm bảo nghỉ ngơi. */
 export const SCHEDULE_CONFLICT_BUFFER_MINUTES = 30;
@@ -149,6 +141,9 @@ export class TripsService {
             input.destination,
             input.waypoints ?? [],
           );
+    if (route.legs.some(leg => leg.points.length < 2 || !leg.points.some((point, index) => index > 0 &&
+      (Number(point.latitude) !== Number(leg.points[0].latitude) || Number(point.longitude) !== Number(leg.points[0].longitude)))))
+      throw new BadRequestException('Dữ liệu chặng của tuyến không hợp lệ');
     const schedule = buildTripSchedule(
       departureDate,
       route.legs.map((leg) => leg.durationSeconds),
@@ -301,8 +296,10 @@ export class TripsService {
         });
         stopsToCreate.push(destinationStop);
 
-        await manager.save(TripStop, stopsToCreate);
-        await manager.save(
+        if (route.legs.length !== stopsToCreate.length - 1 || route.legs.some((leg, index) => leg.sequenceOrder !== index || leg.distanceMeters <= 0))
+          throw new BadRequestException('Dữ liệu chặng của tuyến không hợp lệ');
+        const savedStops = await manager.save(TripStop, stopsToCreate);
+        const savedRouteLegs = await manager.save(
           TripRouteLeg,
           route.legs.map((leg) =>
             manager.create(TripRouteLeg, {
@@ -326,6 +323,17 @@ export class TripsService {
         });
 
         await manager.save(TripPricing, pricing);
+
+        await manager.save(TripLeg, savedRouteLegs.map((leg, index) => manager.create(TripLeg, {
+          tripId: savedTrip.id,
+          routeLegId: leg.id,
+          fromStopId: savedStops[index].id,
+          toStopId: savedStops[index + 1].id,
+          sequenceOrder: leg.sequenceOrder,
+          distanceMeters: leg.distanceMeters,
+          costPerKm: input.costPerKm.toFixed(2),
+          segmentCost: (Math.round(leg.distanceMeters * Math.round(input.costPerKm * 100) / 1000) / 100).toFixed(2),
+        })));
 
         savedTrip.stops = stopsToCreate;
         savedTrip.pricing = pricing;
@@ -352,7 +360,7 @@ export class TripsService {
       const nowMs = Date.now();
       const depMs = new Date(trip.departureTime).getTime();
       const reminderDelay = Math.max(0, depMs - 15 * 60000 - nowMs);
-      const noShowDelay = Math.max(0, depMs + 15 * 60000 - nowMs);
+      const noShowDelay = Math.max(0, depMs + TRIP_NO_SHOW_GRACE_MS - nowMs);
 
       await this.tripLifecycleQueue.add(
         JOB_TRIP_DEPARTURE_REMINDER,
@@ -448,152 +456,4 @@ export class TripsService {
     return trip;
   }
 
-  /**
-   * Stop-based overlap passenger search using PostGIS spatial queries.
-   * Matches any pickup/dropoff stop pair where pickup.sequenceOrder < dropoff.sequenceOrder,
-   * pickup is within radius, dropoff is within radius, and pickup time is within timeWindow.
-   */
-  async searchTrips(input: SearchTripsInput): Promise<TripSearchMatch[]> {
-    const now = Date.now();
-    assertTripHorizon(new Date(input.departureTime), now);
-    const settings = await this.settingsService.getAppSettings();
-    const timeWindowMinutes = input.timeWindowMinutes ?? 60;
-    const maxPickupRadiusKm = Math.min(
-      input.maxPickupRadiusKm ?? settings.defaultSearchRadiusMeters / 1000,
-      MAX_SEARCH_RADIUS_KM,
-    );
-    const maxDropoffRadiusKm = Math.min(
-      input.maxDropoffRadiusKm ?? settings.defaultSearchRadiusMeters / 1000,
-      MAX_SEARCH_RADIUS_KM,
-    );
-    const pickupRadiusMeters = maxPickupRadiusKm * 1000;
-    const dropoffRadiusMeters = maxDropoffRadiusKm * 1000;
-
-    const requestedAt = new Date(input.departureTime);
-    const windowStart = new Date(Math.max(now, requestedAt.getTime() - timeWindowMinutes * 60 * 1000));
-    const windowEnd = new Date(Math.min(tripHorizon(now).end - 1, requestedAt.getTime() + timeWindowMinutes * 60 * 1000));
-
-    const qb = this.dataSource
-      .getRepository(Trip)
-      .createQueryBuilder('trip')
-      .innerJoinAndSelect('trip.stops', 'stops')
-      .leftJoinAndSelect('trip.pricing', 'pricing')
-      .leftJoinAndSelect('trip.vehicle', 'vehicle')
-      .leftJoinAndSelect('vehicle.driverProfile', 'vehicleDriverProfile')
-      .leftJoinAndSelect('trip.driver', 'driver')
-      .innerJoin('trip.stops', 'pickup_stop')
-      .innerJoin('trip.stops', 'dropoff_stop')
-      .where('trip.status = :status', { status: TripStatus.PUBLISHED })
-      .andWhere('trip.availableSeats >= :seatsNeeded', {
-        seatsNeeded: input.seatsNeeded,
-      })
-      .andWhere('pickup_stop.sequenceOrder < dropoff_stop.sequenceOrder')
-      .andWhere(
-        `ST_DWithin(
-          pickup_stop.location::geography,
-          ST_SetSRID(ST_Point(:originLng, :originLat), 4326)::geography,
-          :pickupRadiusMeters
-        )`,
-        {
-          originLng: input.origin.longitude,
-          originLat: input.origin.latitude,
-          pickupRadiusMeters,
-        },
-      )
-      .andWhere(
-        `ST_DWithin(
-          dropoff_stop.location::geography,
-          ST_SetSRID(ST_Point(:destLng, :destLat), 4326)::geography,
-          :dropoffRadiusMeters
-        )`,
-        {
-          destLng: input.destination.longitude,
-          destLat: input.destination.latitude,
-          dropoffRadiusMeters,
-        },
-      )
-      .andWhere('pickup_stop.plannedArrivalTime >= :windowStart', {
-        windowStart,
-      })
-      .andWhere('pickup_stop.plannedArrivalTime <= :windowEnd', { windowEnd })
-      .orderBy('trip.departureTime', 'ASC');
-
-    if (input.vehicleType) {
-      qb.andWhere('vehicle.vehicleType = :vehicleType', {
-        vehicleType: input.vehicleType,
-      });
-    }
-
-    const trips = await qb.getMany();
-    const matches: TripSearchMatch[] = [];
-
-    for (const trip of trips) {
-      if (!trip.stops || trip.stops.length < 2) continue;
-
-      const sortedStops = [...trip.stops].sort((a, b) => a.sequenceOrder - b.sequenceOrder);
-      let bestPair: {
-        pickup: TripStop;
-        dropoff: TripStop;
-        pickupDist: number;
-        dropoffDist: number;
-      } | null = null;
-
-      for (let i = 0; i < sortedStops.length; i++) {
-        const p = sortedStops[i];
-        const pTime = new Date(p.plannedArrivalTime).getTime();
-        if (pTime < windowStart.getTime() || pTime > windowEnd.getTime()) continue;
-
-        const pDist = haversineKm(
-          input.origin.latitude,
-          input.origin.longitude,
-          Number(p.latitude),
-          Number(p.longitude),
-        );
-        if (pDist > maxPickupRadiusKm) continue;
-
-        for (let j = i + 1; j < sortedStops.length; j++) {
-          const d = sortedStops[j];
-          const dDist = haversineKm(
-            input.destination.latitude,
-            input.destination.longitude,
-            Number(d.latitude),
-            Number(d.longitude),
-          );
-          if (dDist > maxDropoffRadiusKm) continue;
-
-          if (!bestPair || pDist + dDist < bestPair.pickupDist + bestPair.dropoffDist) {
-            bestPair = {
-              pickup: p,
-              dropoff: d,
-              pickupDist: pDist,
-              dropoffDist: dDist,
-            };
-          }
-        }
-      }
-
-      if (!bestPair) continue;
-
-      const isBestMatch =
-        bestPair.pickupDist <= BEST_MATCH_RADIUS_KM && bestPair.dropoffDist <= BEST_MATCH_RADIUS_KM;
-
-      matches.push({
-        trip,
-        nearestPickupDistanceKm: Math.round(bestPair.pickupDist * 100) / 100,
-        nearestDropoffDistanceKm: Math.round(bestPair.dropoffDist * 100) / 100,
-        nearestPickupLabel: bestPair.pickup.stopName || bestPair.pickup.stopAddress,
-        isBestMatch,
-      });
-    }
-
-    matches.sort((a, b) => {
-      if (a.isBestMatch !== b.isBestMatch) return a.isBestMatch ? -1 : 1;
-      if (a.nearestPickupDistanceKm !== b.nearestPickupDistanceKm) {
-        return a.nearestPickupDistanceKm - b.nearestPickupDistanceKm;
-      }
-      return new Date(a.trip.departureTime).getTime() - new Date(b.trip.departureTime).getTime();
-    });
-
-    return matches;
-  }
 }
