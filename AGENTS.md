@@ -73,3 +73,5 @@
 - Driver maps show all CONFIRMED passenger pickup/dropoff points through owner-authorized data, independently of list pagination; reuse saved route geometry.
 
 - After booking creation, clear search/review history and keep Home directly below booking detail. Reuse signed avatar/vehicle-photo URLs; push the persisted notification title/body.
+
+- Booking push/inbox content identifies the passenger segment, Vietnam pickup date/time and seats; use role-specific event titles and actual cancellation/rejection/expiry causes. Driver penalty notices state the persisted restriction/deadline.

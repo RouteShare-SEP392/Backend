@@ -1,3 +1,4 @@
+import { compactLabel, vietnamNotificationTime } from '../../notifications/services/notification-content';
 import { Processor, WorkerHost } from '@nestjs/bullmq';
 import { Job } from 'bullmq';
 import { Injectable, Logger } from '@nestjs/common';
@@ -53,6 +54,7 @@ export class TripLifecycleProcessor extends WorkerHost {
     const { tripId } = data;
     const trip = await this.dataSource.getRepository(Trip).findOne({
       where: { id: tripId },
+      relations: ['stops'],
     });
 
     if (
@@ -66,6 +68,8 @@ export class TripLifecycleProcessor extends WorkerHost {
     this.logger.log(
       `Gửi nhắc nhở xuất phát trước 15 phút cho chuyến xe ${tripId}`,
     );
+    const stops = [...(trip.stops ?? [])].sort((a, b) => a.sequenceOrder - b.sequenceOrder);
+    const route = `${compactLabel(stops[0]?.stopName, 'Điểm xuất phát')} → ${compactLabel(stops.at(-1)?.stopName, 'Điểm đến')}`;
     const created = await this.dataSource.transaction((manager) =>
       this.delivery.persist(manager, {
         eventId: lifecycleNotificationId('trip.departure.reminder', trip.id),
@@ -75,8 +79,8 @@ export class TripLifecycleProcessor extends WorkerHost {
         messages: [
           {
             recipientId: trip.driverId,
-            title: 'Chuyến đi sắp khởi hành! ⏰',
-            body: 'Chuyến đi của bạn sẽ xuất phát trong 15 phút nữa. Vui lòng chuẩn bị và đón khách đúng giờ.',
+            title: 'Chuyến đi sắp khởi hành',
+            body: `${route} · Khởi hành ${vietnamNotificationTime(trip.departureTime)}. Vui lòng chuẩn bị đón khách đúng giờ.`,
           },
         ],
       }),

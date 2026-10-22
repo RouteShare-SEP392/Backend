@@ -1247,3 +1247,6 @@ Ref: system_settings.updated_by > users.id
 
 - Successful passenger booking creation clears the search/review stack and opens booking detail above Home; booking detail also exposes a direct Home action. Booking review/detail display driver avatar and vehicle photo from existing signed trip media URLs, with compact fallbacks for missing/failed media. Refresh trip data when entering these screens to renew signed URLs; never expose private KYC documents. Phone push uses the same recipient-specific title/body persisted in the inbox, retaining the booking/trip routing IDs; system lock-screen privacy settings still apply.
 
+### Concise notification content (confirmed 22/10/2026)
+- Phone push and inbox share persisted Vietnamese titles/bodies. Titles describe the event and actor where useful; booking bodies identify the passenger pickup/dropoff segment, planned pickup date/time in Asia/Ho_Chi_Minh, and booked seat count. Never substitute driver departure time for passenger pickup time.
+- Shorten place labels and omit administrative address tails, booking codes and estimated prices from routine alerts. Rejection, cancellation and expiry explain their cause; driver penalty notices state the actual restriction and expiry (or admin reapproval requirement). Tapping opens authorized detail. Existing delivered notifications are not rewritten.
