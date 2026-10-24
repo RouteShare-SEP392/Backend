@@ -28,6 +28,7 @@ import { buildTripSchedule } from '../engines/trip-schedule.engine';
 import { TripRouteLeg } from '../entities/trip-route-leg.entity';
 import { TripLeg } from '../entities/trip-leg.entity';
 import { DriverProfile } from '../../drivers/entities/driver-profile.entity';
+import { driverSuspensionMessage } from '../../drivers/driver-suspension';
 import { Vehicle } from '../../vehicles/entities/vehicle.entity';
 import { VerificationStatus } from '../../../common/enums/verification-status.enum';
 import { assertTripHorizon } from '../utils/trip-horizon';
@@ -165,10 +166,11 @@ export class TripsService {
         });
         if (
           !profile ||
-          profile.verificationStatus !== VerificationStatus.APPROVED ||
-          (profile.suspendedUntil && profile.suspendedUntil.getTime() > Date.now())
+          profile.verificationStatus !== VerificationStatus.APPROVED
         )
           throw new ForbiddenException('Hồ sơ tài xế chưa được phê duyệt.');
+        if (profile.suspendedUntil && profile.suspendedUntil.getTime() > Date.now())
+          throw new ForbiddenException(driverSuspensionMessage(profile.suspendedUntil));
         const lockedVehicle = await manager.findOne(Vehicle, {
           where: { id: input.vehicleId },
           lock: { mode: 'pessimistic_write' },

@@ -5,6 +5,7 @@ import { Repository } from 'typeorm';
 import { DriverProfile } from '../../modules/drivers/entities/driver-profile.entity';
 import { Vehicle } from '../../modules/vehicles/entities/vehicle.entity';
 import { VerificationStatus } from '../enums/verification-status.enum';
+import { driverSuspensionMessage } from '../../modules/drivers/driver-suspension';
 
 @Injectable()
 export class RequireApprovedDriverGuard implements CanActivate {
@@ -34,10 +35,7 @@ export class RequireApprovedDriverGuard implements CanActivate {
     }
 
     if (driverProfile.suspendedUntil && new Date(driverProfile.suspendedUntil) > new Date()) {
-      const suspendedUntilStr = new Date(driverProfile.suspendedUntil).toLocaleString('vi-VN');
-      throw new ForbiddenException(
-        `Tài khoản tài xế của bạn đang bị tạm khóa quyền tạo chuyến đến ${suspendedUntilStr} do vi phạm quy chế hoạt động.`,
-      );
+      throw new ForbiddenException(driverSuspensionMessage(new Date(driverProfile.suspendedUntil)));
     }
 
     const approvedVehicle = await this.vehicleRepo.findOne({
