@@ -1,0 +1,71 @@
+import { TripOperationService } from "./trip-operation.service";
+import { TripStatus } from "../enums/trip-status.enum";
+function setup(now = "2026-10-23T02:45:00Z") {
+  const trip = {
+    id: "trip",
+    driverId: "driver",
+    status: TripStatus.PUBLISHED,
+    departureTime: new Date("2026-10-23T03:00:00Z"),
+  };
+  const manager = {
+    getRepository: () => ({
+      findOne: async () => trip,
+      save: async (v: unknown) => v,
+    }),
+    query: jest.fn(async (sql: string) =>
+      sql.includes("clock_timestamp")
+        ? [{ now }]
+        : [{ passengerId: "passenger" }],
+    ),
+  };
+  let committed = false;
+  const db = {
+    transaction: async (fn: (m: unknown) => Promise<unknown>) => {
+      const r = await fn(manager);
+      committed = true;
+      return r;
+    },
+  };
+  const delivery = {
+    persist: jest.fn(async () => [{ id: "n" }]),
+    pushCreated: jest.fn(async () => {
+      expect(committed).toBe(true);
+    }),
+  };
+  return {
+    trip,
+    manager,
+    delivery,
+    service: new TripOperationService(db as never, delivery as never),
+  };
+}
+it("starts at the lower boundary and persists notices before push", async () => {
+  const c = setup();
+  await c.service.start("driver", "trip");
+  expect(c.trip.status).toBe("IN_PROGRESS");
+  expect(c.delivery.persist).toHaveBeenCalledWith(
+    c.manager,
+    expect.objectContaining({
+      messages: expect.arrayContaining([
+        expect.objectContaining({ recipientId: "driver" }),
+        expect.objectContaining({ recipientId: "passenger" }),
+      ]),
+    }),
+  );
+  await c.service.start("driver", "trip");
+  expect(c.delivery.persist).toHaveBeenCalledTimes(1);
+});
+it.each(["2026-10-23T02:44:59Z", "2026-10-23T03:15:00Z"])(
+  "rejects outside start window %s",
+  async (now) => {
+    const c = setup(now);
+    await expect(c.service.start("driver", "trip")).rejects.toThrow();
+    expect(c.delivery.persist).not.toHaveBeenCalled();
+  },
+);
+it("does not start for another user or a closed trip", async () => {
+  const c = setup();
+  await expect(c.service.start("stranger", "trip")).rejects.toThrow();
+  c.trip.status = TripStatus.CANCELLED;
+  await expect(c.service.start("driver", "trip")).rejects.toThrow();
+});

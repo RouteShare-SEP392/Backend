@@ -1,0 +1,105 @@
+import { Injectable } from "@nestjs/common";
+import { DataSource, EntityManager } from "typeorm";
+import { RouteLegData } from "./route-progress.engine";
+import { ActiveMilestone } from "../dto/active-trip.dto";
+@Injectable()
+export class ActiveItineraryService {
+  constructor(private readonly db: DataSource) {}
+  async legs(
+    tripId: string,
+    manager: EntityManager | DataSource = this.db,
+  ): Promise<RouteLegData[]> {
+    const rows = await manager.query(
+      `SELECT l.id,l.sequence_order AS sequence,r.distance_meters AS "distanceMeters",r.duration_seconds AS "durationSeconds",ST_AsGeoJSON(r.geometry)::json AS geometry
+    FROM trip_legs l JOIN trip_route_legs r ON r.id=l.route_leg_id AND r.trip_id=l.trip_id WHERE l.trip_id=$1 ORDER BY l.sequence_order`,
+      [tripId],
+    );
+    return rows.map(
+      (
+        r: RouteLegData & { geometry: { coordinates: [number, number][] } },
+      ) => ({ ...r, coordinates: r.geometry.coordinates }),
+    );
+  }
+  async milestones(
+    tripId: string,
+    legs: RouteLegData[],
+    manager: EntityManager | DataSource = this.db,
+  ): Promise<ActiveMilestone[]> {
+    const bookings = await manager.query(
+      `SELECT b.id,b.pickup_trip_leg_id,b.pickup_fraction,b.dropoff_trip_leg_id,b.dropoff_fraction,
+   b.pickup_label,b.dropoff_label,b.planned_pickup_time,b.planned_dropoff_time,b.seats_booked,u.full_name,
+   ST_Y(b.pickup_location) AS plat,ST_X(b.pickup_location) AS plon,ST_Y(b.dropoff_location) AS dlat,ST_X(b.dropoff_location) AS dlon
+   FROM bookings b JOIN users u ON u.id=b.passenger_id WHERE b.trip_id=$1 AND b.status='CONFIRMED'`,
+      [tripId],
+    );
+    const stops = await manager.query(
+      `SELECT id,sequence_order,stop_name,latitude,longitude,planned_arrival_time,planned_departure_time,stop_type FROM trip_stops WHERE trip_id=$1 ORDER BY sequence_order`,
+      [tripId],
+    );
+    const prefix = new Map<string, number>();
+    let total = 0;
+    for (const l of legs) {
+      prefix.set(l.id, total);
+      total += l.distanceMeters;
+    }
+    const result: ActiveMilestone[] = [];
+    for (const b of bookings)
+      for (const dropoff of [false, true]) {
+        const legId = dropoff ? b.dropoff_trip_leg_id : b.pickup_trip_leg_id,
+          leg = legs.find((l) => l.id === legId);
+        if (!leg) continue;
+        result.push({
+          id: `${b.id}:${dropoff ? "drop" : "pick"}`,
+          bookingId: b.id,
+          type: dropoff ? "DROPOFF" : "PICKUP",
+          label: dropoff ? b.dropoff_label : b.pickup_label,
+          routeMeters:
+            (prefix.get(legId) ?? 0) +
+            Number(dropoff ? b.dropoff_fraction : b.pickup_fraction) *
+              leg.distanceMeters,
+          latitude: Number(dropoff ? b.dlat : b.plat),
+          longitude: Number(dropoff ? b.dlon : b.plon),
+          appointment: new Date(
+            dropoff ? b.planned_dropoff_time : b.planned_pickup_time,
+          ),
+          seats: b.seats_booked,
+          passengerName: b.full_name,
+        });
+      }
+    for (let i = 1; i < stops.length; i++) {
+      const s = stops[i];
+      const preceding = legs
+        .filter((l) => l.sequence < Number(s.sequence_order))
+        .reduce((v, l) => v + l.distanceMeters, 0);
+      const last = i === stops.length - 1;
+      result.push({
+        id: s.id,
+        type: last ? "DESTINATION" : "REST",
+        label: s.stop_name,
+        routeMeters: last ? total : preceding,
+        latitude: Number(s.latitude),
+        longitude: Number(s.longitude),
+        waitSeconds: last
+          ? 0
+          : Math.max(
+              0,
+              (new Date(s.planned_departure_time).getTime() -
+                new Date(s.planned_arrival_time).getTime()) /
+                1000,
+            ),
+      });
+    }
+    const priority: Record<string, number> = {
+      DROPOFF: 0,
+      PICKUP: 1,
+      REST: 2,
+      DESTINATION: 3,
+    };
+    return result.sort(
+      (a, b) =>
+        a.routeMeters - b.routeMeters ||
+        priority[a.type] - priority[b.type] ||
+        a.id.localeCompare(b.id),
+    );
+  }
+}

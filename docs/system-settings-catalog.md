@@ -25,25 +25,29 @@ Clients use GraphQL fields only. Database keys are internal and administrators c
 
 `maxSearchRadiusMeters = 5000` is a fixed response field and safety ceiling. It is not stored and cannot be updated by an administrator.
 
-## Planned settings not yet in the API
+## Active-trip settings implemented in slice 1 (development acceptance)
 
-The active-trip design requires the following server-owned policies, but their GraphQL field names, DB keys, registry entries, migration rows, and consumers are not implemented yet. Treat this list as required input when that feature is built; do not claim these settings are available from `appSettings` today.
+The fields below are in the typed API/registry and consumed by ingestion, progress checks and mobile scheduling. Missing rows use validated defaults; migration 1792972800000 seeds rows without overwriting admin values. The active-trip feature remains development-only pending boarding/completion.
 
-| Planned policy | Proposed default / constraint | Intended consumer |
-|---|---|---|
-| Moving location upload interval | 5 seconds | active driver tracking ingestion/mobile scheduling |
-| Stationary location heartbeat | 15 seconds | active driver tracking ingestion/mobile scheduling |
-| Focused viewer refresh interval | 5 seconds | active-trip passenger/driver viewer |
-| Maximum GPS sample age | 30 seconds | active-trip location authorization and actions |
-| Maximum future timestamp skew | 5 seconds | tracking ingestion validation |
-| Maximum usable GPS accuracy | 50 m | progress, proximity, BOARD/ALIGHT/finish validation |
-| Operation proximity radius | 150 m | arrival, BOARD, ALIGHT, and finish policy |
-| Off-route threshold | 100 m | route-progress policy |
-| Passed-pickup sample count | 2 consecutive usable samples | absence/reporting eligibility |
-| Passed-pickup route distance | 100 route metres | absence/reporting eligibility |
-| Operation evidence retention | 30 days unless dispute-held | cleanup/retention job |
+| GraphQL field | DB key | Default | Bounds |
+|---|---|---|---|
+| activeUploadSeconds | active.upload_seconds | 5 s | 5–60 |
+| activeStationarySeconds | active.stationary_seconds | 15 s | 5–60 |
+| activeViewerPollSeconds | active.viewer_poll_seconds | 5 s | 5–60 |
+| activeGpsMaxAgeSeconds | active.gps_max_age_seconds | 30 s | 10–120 |
+| activeGpsFutureSkewSeconds | active.gps_future_skew_seconds | 5 s | 1–10 |
+| activeGpsAccuracyMeters | active.gps_accuracy_meters | 50 m | 5–100 |
+| activeProximityMeters | active.proximity_meters | 150 m | 50–500; reserved for slice 2 proximity consumers |
+| activeOffRouteMeters | active.off_route_meters | 100 m | 50–500 |
+| activePassedPickupMeters | active.passed_pickup_meters | 100 m | 50–500 |
 
-Boarding code length (four digits) and failed-guess limit (five per five minutes) are confirmed security behavior. Before making either administrator-configurable, review whether exposing it creates avoidable security or compatibility risk.
+All are integers. Stationary interval must be >= moving interval and < GPS max age; off-route/proximity radii must be >= usable accuracy. Max-age/current quality gates govern location reads and active approval. Confirmation requires two usable samples before automatically rejecting a passed request. Moving upload max speed and projection uncertainty tolerances are conservative engine safety bounds, not ETA guarantees.
+
+## Planned policies not yet consumed
+
+- Operation evidence retention: 30 days unless dispute-held (slice 2 cleanup).
+- Proximity actions: arrival/BOARD/ALIGHT/finish (slice 2/3; field already available).
+- Boarding security: four digits and five failures per five minutes, distinct Redis namespace (slice 2). These remain fixed security behavior rather than arbitrary admin-adjustable values.
 
 ## Feature implementation checklist
 

@@ -1,0 +1,69 @@
+import { Field, Float, ID, InputType, Int, ObjectType } from "@nestjs/graphql";
+import {
+  IsDateString,
+  IsInt,
+  IsNumber,
+  Max,
+  Min,
+  IsOptional,
+} from "class-validator";
+@InputType()
+export class DriverPositionInput {
+  @Field(() => Float) @IsNumber() @Min(-90) @Max(90) latitude: number;
+  @Field(() => Float) @IsNumber() @Min(-180) @Max(180) longitude: number;
+  @Field(() => Float) @IsNumber() @Min(0) @Max(10000) accuracyMeters: number;
+  @Field() @IsDateString() sampledAt: string;
+  @Field(() => Float)
+  @IsInt()
+  @Min(1)
+  @Max(Number.MAX_SAFE_INTEGER)
+  sampleSequence: number;
+  @Field(() => Float, { nullable: true })
+  @IsOptional()
+  @IsNumber()
+  @Min(0)
+  @Max(360)
+  bearing?: number;
+}
+@ObjectType()
+export class ActivePosition {
+  @Field(() => Float) latitude: number;
+  @Field(() => Float) longitude: number;
+  @Field(() => Float) accuracyMeters: number;
+  @Field(() => Date) sampledAt: Date;
+  @Field(() => Float, { nullable: true }) bearing?: number;
+}
+@ObjectType()
+export class ActiveMilestone {
+  @Field() id: string;
+  @Field() type: string;
+  @Field() label: string;
+  @Field(() => Float) latitude: number;
+  @Field(() => Float) longitude: number;
+  @Field(() => Float) routeMeters: number;
+  @Field(() => Date, { nullable: true }) appointment?: Date;
+  @Field(() => Date, { nullable: true }) eta?: Date;
+  @Field(() => Int, { nullable: true }) seats?: number;
+  @Field({ nullable: true }) passengerName?: string;
+  @Field(() => ID, { nullable: true }) bookingId?: string;
+  waitSeconds?: number;
+}
+@ObjectType()
+export class ActiveTripView {
+  @Field(() => ID) tripId: string;
+  @Field(() => ID) viewerId: string;
+  @Field() role: string;
+  @Field(() => ID, { nullable: true }) bookingId?: string;
+  @Field() status: string;
+  @Field(() => Date, { nullable: true }) actualStartedAt?: Date;
+  @Field({ nullable: true }) routePolyline?: string;
+  @Field(() => ActivePosition, { nullable: true }) position?: ActivePosition;
+  @Field() positionQuality: string;
+  @Field(() => [ActiveMilestone]) milestones: ActiveMilestone[];
+  @Field(() => Int) pendingCount: number;
+  @Field(() => Int) viewerPollSeconds: number;
+  @Field(() => Int) uploadSeconds: number;
+  @Field(() => Int) stationarySeconds: number;
+  @Field(() => Int) gpsMaxAgeSeconds: number;
+  @Field(() => Float, { nullable: true }) distanceToNextMeters?: number;
+}

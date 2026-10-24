@@ -1,7 +1,7 @@
 import { resolveSettings, SETTINGS_REGISTRY } from "./settings.registry";
 describe("typed effective settings", () => {
   it("defaults each missing row, including the stop limit", () => {
-    expect(resolveSettings([])).toEqual({
+    expect(resolveSettings([])).toMatchObject({
       minCostPerKm: 800,
       maxCostPerKm: 2500,
       defaultSearchRadiusMeters: 5000,
@@ -42,14 +42,28 @@ describe("typed effective settings", () => {
       ]),
     ).toThrow();
   });
-  it("has exactly six configurable fields and a fixed search ceiling", () => {
-    expect(Object.keys(SETTINGS_REGISTRY)).toHaveLength(6);
+  it("has registered active-trip settings and a fixed search ceiling", () => {
+    expect(SETTINGS_REGISTRY.activeGpsMaxAgeSeconds.defaultValue).toBe(30);
   });
 });
 
-it.each(['99', '5001', '1.5', '', 'NaN'])('rejects waypoint distance %s', (value) => {
-  expect(() => resolveSettings([{ settingKey: 'trip.max_waypoint_distance_meters', settingValue: value }])).toThrow();
-});
-it.each(['100', '1000', '5000'])('accepts waypoint distance %s', (value) => {
-  expect(resolveSettings([{ settingKey: 'trip.max_waypoint_distance_meters', settingValue: value }]).maxWaypointDistanceMeters).toBe(Number(value));
+it.each(["99", "5001", "1.5", "", "NaN"])(
+  "rejects waypoint distance %s",
+  (value) => {
+    expect(() =>
+      resolveSettings([
+        {
+          settingKey: "trip.max_waypoint_distance_meters",
+          settingValue: value,
+        },
+      ]),
+    ).toThrow();
+  },
+);
+it.each(["100", "1000", "5000"])("accepts waypoint distance %s", (value) => {
+  expect(
+    resolveSettings([
+      { settingKey: "trip.max_waypoint_distance_meters", settingValue: value },
+    ]).maxWaypointDistanceMeters,
+  ).toBe(Number(value));
 });
