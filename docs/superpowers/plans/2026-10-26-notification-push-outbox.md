@@ -23,7 +23,7 @@
 ## Review Focus
 
 - Crash between commit and enqueue: recovery must find the intent (Task 2).
-- Redis loss or retained failed job ID: no lost intent or reset attempt budget (Task 2).Chỉ 
+- Redis loss or retained failed job ID: no lost intent or reset attempt budget (Task 2).
 - Token reassignment and partial success: no cross-account send or resend of known successes (Task 3).
 - State changes while queued: skip superseded actionable notices (Task 3).
 - Duplicate legacy/new processing: one inbox and one delivery intent (Task 4).
