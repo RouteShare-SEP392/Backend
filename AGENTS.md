@@ -77,8 +77,17 @@
 
 - Booking push/inbox content identifies the passenger segment, Vietnam pickup date/time and seats; use role-specific event titles and actual cancellation/rejection/expiry causes. Driver penalty notices state the persisted restriction/deadline.
 
-- For the upcoming active-trip release, follow the confirmed active-trip section in master context: fixed booked-seat charging after code-verified boarding, separate appointment/live ETA, foreground tracking, pre-boarding cancellation, and reported absence without automatic fault. These design decisions supersede earlier conflicting summaries; implementation is pending.
+- For the upcoming active-trip release, follow the confirmed active-trip section in master context: fixed booked-seat charging after code-verified boarding, separate appointment/live ETA, foreground tracking, pre-boarding cancellation, and reported absence without automatic fault. These design decisions supersede earlier conflicting summaries; implementation is development-gated pending native acceptance.
 - Vehicle GPS access is limited to the owner driver and their CONFIRMED, not-yet-alighted passengers while the trip is active. Revoke on cancellation, reported absence, alighting or trip termination, including direct API/cache reads. PENDING passengers have no access.
 - Boarding uses a booking-bound four-digit Redis code (leading zeroes allowed), separate from login OTP, with five failed guesses per five minutes. PostgreSQL BOARD is authoritative; invalidate access on terminal state, clean Redis after commit, and reissue to the passenger after Redis data loss without a driver bypass.
 
 - Publishing suspension uses a blocking modal over the page; acknowledgment returns Home without requests. Coalesce eligibility checks with a 30-second cooldown; keep network retries separate and backend checks authoritative. See master context.
+
+- Journey reviews target the booking holder per booking: passengers may review after verified ALIGHT; drivers review eligible boarded bookings individually after trip completion via one batch UI. Reviews are optional, require explicit stars, exclude canceled/absent bookings and must be authorized/deduplicated server-side. See master context; implementation is development-gated pending native acceptance.
+
+- Platform fee defaults to 10% per booking through system settings; snapshot the rate when publishing and deduct it from driver settlement. See master context.
+- Driver active panels use a compact expandable sheet with visible pending-request count; passenger phone/avatar projection is owner-driver-only. Preserve shared map defaults; see master context.
+
+- Booking appointments come from the accepted, server-validated pickup preview; search time and live ETA must never overwrite them. See master context.
+
+- Active maps use validated saved-route progress: blue remaining relevant route, grey context/traveled route, vehicle arrow, and server-BOARD-driven passenger presentation. See master context.

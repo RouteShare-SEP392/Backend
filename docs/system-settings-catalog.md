@@ -27,7 +27,7 @@ Clients use GraphQL fields only. Database keys are internal and administrators c
 
 ## Active-trip settings implemented in slice 1 (development acceptance)
 
-The fields below are in the typed API/registry and consumed by ingestion, progress checks and mobile scheduling. Missing rows use validated defaults; migration 1792972800000 seeds rows without overwriting admin values. The active-trip feature remains development-only pending boarding/completion.
+The fields below are in the typed API/registry and consumed by ingestion, progress checks and mobile scheduling. Missing rows use validated defaults; migration 1792972800000 seeds rows without overwriting admin values. The active-trip feature remains development-only pending native acceptance of the operational flow.
 
 | GraphQL field | DB key | Default | Bounds |
 |---|---|---|---|
@@ -37,17 +37,17 @@ The fields below are in the typed API/registry and consumed by ingestion, progre
 | activeGpsMaxAgeSeconds | active.gps_max_age_seconds | 30 s | 10–120 |
 | activeGpsFutureSkewSeconds | active.gps_future_skew_seconds | 5 s | 1–10 |
 | activeGpsAccuracyMeters | active.gps_accuracy_meters | 50 m | 5–100 |
-| activeProximityMeters | active.proximity_meters | 150 m | 50–500; reserved for slice 2 proximity consumers |
+| activeProximityMeters | active.proximity_meters | 150 m | 50–500; arrival/BOARD/ALIGHT/rest/completion |
 | activeOffRouteMeters | active.off_route_meters | 100 m | 50–500 |
 | activePassedPickupMeters | active.passed_pickup_meters | 100 m | 50–500 |
 
 All are integers. Stationary interval must be >= moving interval and < GPS max age; off-route/proximity radii must be >= usable accuracy. Max-age/current quality gates govern location reads and active approval. Confirmation requires two usable samples before automatically rejecting a passed request. Moving upload max speed and projection uncertainty tolerances are conservative engine safety bounds, not ETA guarantees.
 
-## Planned policies not yet consumed
+## Operational policies
 
-- Operation evidence retention: 30 days unless dispute-held (slice 2 cleanup).
-- Proximity actions: arrival/BOARD/ALIGHT/finish (slice 2/3; field already available).
-- Boarding security: four digits and five failures per five minutes, distinct Redis namespace (slice 2). These remain fixed security behavior rather than arbitrary admin-adjustable values.
+- New operation GPS evidence: 30 days unless dispute-held; bounded shared lifecycle cleanup preserves BOARD/ALIGHT milestones. Legacy evidence without a recorded retention deadline is preserved for explicit review, not silently erased.
+- Proximity actions consume `activeProximityMeters` with fresh accurate GPS and the correct ordered route occurrence.
+- Boarding security: four digits and five failures per five minutes, distinct Redis namespace (strict Redis); authenticated code reads are limited to 60 per minute per passenger. These remain fixed security behavior rather than arbitrary admin-adjustable values.
 
 ## Feature implementation checklist
 
@@ -59,3 +59,7 @@ When a new flow needs server-owned configuration:
 4. Update this table from planned to implemented only after the runtime consumer and API are both present and verified.
 
 The seed migration is recovery/bootstrap behavior only: `ON CONFLICT DO NOTHING` fills missing rows without overwriting administrator values. Deleting rows is therefore safe for runtime reads because defaults apply, but running migrations does not rerun an already-applied migration; use the admin mutation or an explicit idempotent recovery migration to persist rows again.
+
+### Booking settlement fee
+
+`platformFeePercent` → `platform_fee_percent`: default 10, range 0–100, up to two decimals. Read on publishing and snapshot `trips.platform_fee_percent_snapshot`; completion applies that snapshot per booking to finalized base fare. Admin changes do not rewrite published trips. Migration seeds the missing row without overriding admin values and initializes previously unsnapshotted trips to the initial 10% policy. Proximity and four-digit boarding security now have runtime consumers; active-trip release remains gated on native acceptance.
