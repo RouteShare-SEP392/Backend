@@ -94,7 +94,7 @@ export function projectProgress(
         new Date(previous.sampledAt).getTime())
   )
     return base;
-  const anchor = previous?.quality === 'USABLE' ? previous : null;
+  const anchor = previous?.quality === "USABLE" ? previous : null;
   const candidates: Array<{
     distance: number;
     routeMeters: number;
@@ -105,16 +105,19 @@ export function projectProgress(
   for (const leg of legs) {
     const lengths = leg.coordinates
       .slice(1)
-      .map((p, i) => distanceMeters(leg.coordinates[i], p));
+      // Fractions must match ST_Length/ST_LineLocatePoint on geometry(4326).
+      // Physical distance is used only for tolerances and published leg metres.
+      .map((p, i) =>
+        Math.hypot(p[0] - leg.coordinates[i][0], p[1] - leg.coordinates[i][1]),
+      );
     const total = lengths.reduce((a, v) => a + v, 0);
     let prefix = 0;
     for (let i = 0; i < lengths.length; i++) {
       const a = leg.coordinates[i],
-        z = leg.coordinates[i + 1],
-        scale = Math.cos((sample.latitude * Math.PI) / 180);
-      const dx = (z[0] - a[0]) * scale,
+        z = leg.coordinates[i + 1];
+      const dx = z[0] - a[0],
         dy = z[1] - a[1],
-        qx = (sample.longitude - a[0]) * scale,
+        qx = sample.longitude - a[0],
         qy = sample.latitude - a[1];
       const t = Math.max(
         0,

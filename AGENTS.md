@@ -91,3 +91,5 @@
 - Booking appointments come from the accepted, server-validated pickup preview; search time and live ETA must never overwrite them. See master context.
 
 - Active maps use validated saved-route progress: blue remaining relevant route, grey context/traveled route, vehicle arrow, and server-BOARD-driven passenger presentation. See master context.
+
+- Live progress fractions must match saved PostGIS geometry fractions; resolve itinerary milestones by events, never GPS overshoot.

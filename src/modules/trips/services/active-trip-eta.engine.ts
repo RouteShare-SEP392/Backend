@@ -28,7 +28,9 @@ export function estimateMilestones<T extends EtaMilestone>(
   let metres = position,
     clock = now.getTime();
   const result: Array<T & { eta: Date }> = [];
-  const remaining = milestones.filter((m) => m.routeMeters >= position - 20);
+  // The itinerary already excludes completed milestones. GPS overshoot must
+  // never mark an unfinished pickup/rest complete or erase its required wait.
+  const remaining = milestones;
   for (let index = 0; index < remaining.length;) {
     const group: T[] = [remaining[index++]];
     while (

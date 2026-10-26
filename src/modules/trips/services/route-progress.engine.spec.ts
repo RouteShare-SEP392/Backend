@@ -75,3 +75,44 @@ it("does not guess which occurrence of an overlapping loop the driver is on", ()
     "AMBIGUOUS",
   );
 });
+
+it("uses the saved PostGIS geometry fraction at a bent route corner", () => {
+  const route = {
+    ...legs[0],
+    distanceMeters: 66000,
+    coordinates: [
+      [106.7, 10.8],
+      [106.7, 11.1],
+      [107, 11.1],
+    ] as [number, number][],
+  };
+  const p = projectProgress(
+    [route],
+    null,
+    { ...sample, longitude: 106.7, latitude: 11.1 },
+    policy,
+    now,
+  );
+  expect(p.quality).toBe("USABLE");
+  expect(p.fraction).toBeCloseTo(0.5, 8);
+  expect(p.routeMeters).toBeCloseTo(33000, 3);
+});
+it("projects an offset GPS point with the same unscaled geometry dot product as SQL", () => {
+  const route = {
+    ...legs[0],
+    distanceMeters: 15600,
+    coordinates: [
+      [106, 10],
+      [106.1, 10.1],
+    ] as [number, number][],
+  };
+  const p = projectProgress(
+    [route],
+    null,
+    { ...sample, longitude: 106.0501, latitude: 10.0499 },
+    policy,
+    now,
+  );
+  expect(p.quality).toBe("USABLE");
+  expect(p.fraction).toBeCloseTo(0.5, 8);
+});

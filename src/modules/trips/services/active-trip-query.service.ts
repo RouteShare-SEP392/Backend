@@ -97,8 +97,7 @@ export class ActiveTripQueryService {
               m.bookingId === trip.booking_id ||
               (m.type === "REST" &&
                 m.routeMeters >= pickupMeters &&
-                m.routeMeters <= dropoffMeters &&
-                (!usable || m.routeMeters >= progress.routeMeters - 20)),
+                m.routeMeters <= dropoffMeters),
           )
           .map(
             ({ passengerName, passengerPhone, passengerAvatarUrl, ...m }) => ({
@@ -131,7 +130,12 @@ export class ActiveTripQueryService {
               WHERE l.trip_id=$1 AND l.sequence_order >= $2
                 AND (l.id<>$3::uuid OR $4::double precision<1)
             ) clipped`,
-            [tripId, legs.find(l => l.id===progress.routeLegId)?.sequence, progress.routeLegId, progress.fraction],
+            [
+              tripId,
+              legs.find((l) => l.id === progress.routeLegId)?.sequence,
+              progress.routeLegId,
+              progress.fraction,
+            ],
           )
         : [{ polyline: trip.route_polyline }]
       : await this.db.query(
