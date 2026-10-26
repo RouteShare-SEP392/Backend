@@ -15,7 +15,56 @@ describe("BookingCommandService.create", () => {
     dropoffTripLegId: "b",
     dropoffFraction: "0.900000000",
     seatsBooked: 1,
+    acceptedPickupTime: new Date("2030-01-01T01:20:00Z"),
   };
+  function creationFixture(plannedAt = new Date("2030-01-01T01:20:00Z")) {
+    const save = jest.fn(async (value) => value);
+    const query = jest.fn(async (sql: string) => {
+      if (sql.includes("clock_timestamp")) return [{ now: new Date("2030-01-01T00:00:00Z") }];
+      if (sql.includes("cost_per_km")) return [{ id: "a", distance_meters: 1000, cost_per_km: "2000" }];
+      if (sql.includes("ST_LineSubstring")) return [{ distance_meters: 1000 }];
+      return [];
+    });
+    const manager = {
+      query,
+      getRepository: (entity: { name: string }) => ({
+        findOne: async () => entity.name === "Trip"
+          ? { id: "trip", driverId: "driver", status: "PUBLISHED", totalSeatsOffered: 3, isInstantBooking: false }
+          : null,
+        create: (value) => value,
+        save,
+      }),
+    };
+    const db = {
+      getRepository: () => ({ findOne: async () => null }),
+      transaction: async (fn) => fn(manager),
+    };
+    const routes = { resolve: jest.fn(async () => ({
+      pickup: { ...input.pickup, tripLegId: "a", fraction: "0.1", plannedAt },
+      dropoff: { ...input.dropoff, tripLegId: "b", fraction: "0.9", plannedAt: new Date("2030-01-01T02:00:00Z") },
+      spans: [{ tripLegId: "a", startFraction: "0.1", endFraction: "0.9" }],
+    })) };
+    const queue = { enqueue: jest.fn() };
+    return { service: new BookingCommandService(db as never, routes as never, queue as never), save, queue };
+  }
+  it("saves the accepted vehicle pickup appointment as the pending deadline", async () => {
+    const { service } = creationFixture(new Date(input.acceptedPickupTime.getTime() + 1));
+    const booking = await service.create("passenger", input as never);
+    expect(booking.plannedPickupTime).toEqual(input.acceptedPickupTime);
+    expect(booking.expiresAt).toEqual(input.acceptedPickupTime);
+  });
+  it("rejects a pickup schedule different from the accepted preview without writing or notifying", async () => {
+    const { service, save, queue } = creationFixture(new Date("2030-01-01T01:35:00Z"));
+    await expect(service.create("passenger", input as never)).rejects.toBeInstanceOf(ConflictException);
+    expect(save).not.toHaveBeenCalled();
+    expect(queue.enqueue).not.toHaveBeenCalled();
+  });
+  it("treats another accepted pickup appointment as a different idempotent request", () => {
+    const { service } = creationFixture();
+    expect(service.fingerprint(input as never)).not.toBe(service.fingerprint({
+      ...input, acceptedPickupTime: new Date("2030-01-01T01:35:00Z"),
+    } as never));
+  });
   it("returns the original booking for an identical retry without writing another notification", async () => {
     const original = { id: "existing", requestFingerprint: "" };
     const findOne = jest.fn(async () => original);

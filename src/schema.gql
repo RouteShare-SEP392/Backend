@@ -213,6 +213,7 @@ type ComputedRoute {
 }
 
 input CreateBookingInput {
+  acceptedPickupTime: DateTime!
   clientRequestId: ID!
   dropoff: LatLngInput!
   dropoffFraction: String!

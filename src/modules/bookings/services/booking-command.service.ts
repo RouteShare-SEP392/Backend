@@ -43,6 +43,7 @@ export class BookingCommandService {
   fingerprint(input: CreateBookingInput): string {
     const canonical = {
       tripId: input.tripId,
+      acceptedPickupTime: input.acceptedPickupTime.toISOString(),
       pickup: [
         Number(input.pickup.longitude).toFixed(6),
         Number(input.pickup.latitude).toFixed(6),
@@ -67,6 +68,8 @@ export class BookingCommandService {
     input: CreateBookingInput,
   ): Promise<Booking> {
     if (
+      !(input.acceptedPickupTime instanceof Date) ||
+      !Number.isFinite(input.acceptedPickupTime.getTime()) ||
       !Number.isInteger(input.seatsBooked) ||
       input.seatsBooked < 1 ||
       input.seatsBooked > 4 ||
@@ -109,6 +112,14 @@ export class BookingCommandService {
           { ...input, tripId: trip.id },
           manager,
         );
+        // Both times originate from the saved schedule; tolerate only millisecond
+        // projection/serialization rounding, never search time or live GPS ETA.
+        if (
+          Math.abs(route.pickup.plannedAt.getTime() - input.acceptedPickupTime.getTime()) > 1
+        )
+          throw new ConflictException(
+            "Giờ đón đã thay đổi. Vui lòng xem lại chặng đi và xác nhận giờ đón mới.",
+          );
         if (route.pickup.plannedAt <= new Date(now))
           throw new ConflictException("Đã qua thời gian đón dự kiến.");
         const confirmed = await this.confirmedSegments(manager, trip.id);
@@ -146,7 +157,7 @@ export class BookingCommandService {
             coordinates: [route.pickup.longitude, route.pickup.latitude],
           },
           pickupLabel: input.pickupLabel.trim(),
-          plannedPickupTime: route.pickup.plannedAt,
+          plannedPickupTime: input.acceptedPickupTime,
           dropoffTripLegId: route.dropoff.tripLegId,
           dropoffFraction: route.dropoff.fraction,
           dropoffLocation: {
@@ -159,7 +170,7 @@ export class BookingCommandService {
           status,
           estimatedTotalAmount: estimate,
           expiresAt:
-            status === BookingStatus.PENDING ? route.pickup.plannedAt : null,
+            status === BookingStatus.PENDING ? input.acceptedPickupTime : null,
           confirmedAt:
             status === BookingStatus.CONFIRMED ? new Date(now) : null,
         });
