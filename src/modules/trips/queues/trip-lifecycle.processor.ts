@@ -1,8 +1,12 @@
-import { compactLabel, vietnamNotificationTime } from '../../notifications/services/notification-content';
-import { Processor, WorkerHost } from '@nestjs/bullmq';
-import { Job } from 'bullmq';
-import { Injectable, Logger } from '@nestjs/common';
-import { DataSource } from 'typeorm';
+import { OperationEvidenceCleanupService } from "../services/operation-evidence-cleanup.service";
+import {
+  compactLabel,
+  vietnamNotificationTime,
+} from "../../notifications/services/notification-content";
+import { Processor, WorkerHost } from "@nestjs/bullmq";
+import { Job } from "bullmq";
+import { Injectable, Logger, Optional } from "@nestjs/common";
+import { DataSource } from "typeorm";
 import {
   TRIP_LIFECYCLE_QUEUE,
   JOB_TRIP_DEPARTURE_REMINDER,
@@ -10,14 +14,14 @@ import {
   JOB_TRIP_LIFECYCLE_RECOVERY,
   TripDepartureReminderPayload,
   TripNoShowCheckPayload,
-} from './trip-lifecycle.constants';
-import { Trip } from '../entities/trip.entity';
-import { TripStatus } from '../enums/trip-status.enum';
+} from "./trip-lifecycle.constants";
+import { Trip } from "../entities/trip.entity";
+import { TripStatus } from "../enums/trip-status.enum";
 import {
   TripNoShowService,
   lifecycleNotificationId,
-} from '../services/trip-no-show.service';
-import { NotificationDeliveryService } from '../../notifications/services/notification-delivery.service';
+} from "../services/trip-no-show.service";
+import { NotificationDeliveryService } from "../../notifications/services/notification-delivery.service";
 
 @Processor(TRIP_LIFECYCLE_QUEUE)
 @Injectable()
@@ -28,6 +32,7 @@ export class TripLifecycleProcessor extends WorkerHost {
     private readonly dataSource: DataSource,
     private readonly delivery: NotificationDeliveryService,
     private readonly noShow: TripNoShowService,
+    @Optional() private readonly evidence?: OperationEvidenceCleanupService,
   ) {
     super();
   }
@@ -41,7 +46,8 @@ export class TripLifecycleProcessor extends WorkerHost {
       case JOB_TRIP_NO_SHOW_CHECK:
         return this.handleNoShowCheck(job.data as TripNoShowCheckPayload);
       case JOB_TRIP_LIFECYCLE_RECOVERY:
-        return this.noShow.recover();
+        await this.noShow.recover();
+        return this.evidence?.clean();
       default:
         this.logger.warn(`Không nhận diện được job type: ${job.name}`);
         return null;
@@ -54,7 +60,7 @@ export class TripLifecycleProcessor extends WorkerHost {
     const { tripId } = data;
     const trip = await this.dataSource.getRepository(Trip).findOne({
       where: { id: tripId },
-      relations: ['stops'],
+      relations: ["stops"],
     });
 
     if (
@@ -68,18 +74,20 @@ export class TripLifecycleProcessor extends WorkerHost {
     this.logger.log(
       `Gửi nhắc nhở xuất phát trước 15 phút cho chuyến xe ${tripId}`,
     );
-    const stops = [...(trip.stops ?? [])].sort((a, b) => a.sequenceOrder - b.sequenceOrder);
-    const route = `${compactLabel(stops[0]?.stopName, 'Điểm xuất phát')} → ${compactLabel(stops.at(-1)?.stopName, 'Điểm đến')}`;
+    const stops = [...(trip.stops ?? [])].sort(
+      (a, b) => a.sequenceOrder - b.sequenceOrder,
+    );
+    const route = `${compactLabel(stops[0]?.stopName, "Điểm xuất phát")} → ${compactLabel(stops.at(-1)?.stopName, "Điểm đến")}`;
     const created = await this.dataSource.transaction((manager) =>
       this.delivery.persist(manager, {
-        eventId: lifecycleNotificationId('trip.departure.reminder', trip.id),
-        type: 'trip.departure.reminder',
+        eventId: lifecycleNotificationId("trip.departure.reminder", trip.id),
+        type: "trip.departure.reminder",
         tripId: trip.id,
         aggregateVersion: 1,
         messages: [
           {
             recipientId: trip.driverId,
-            title: 'Chuyến đi sắp khởi hành',
+            title: "Chuyến đi sắp khởi hành",
             body: `${route} · Khởi hành ${vietnamNotificationTime(trip.departureTime)}. Vui lòng chuẩn bị đón khách đúng giờ.`,
           },
         ],

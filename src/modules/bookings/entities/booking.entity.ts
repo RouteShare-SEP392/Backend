@@ -120,6 +120,20 @@ export class Booking {
   @Column({ name: "cancellation_reason", type: "text", nullable: true })
   cancellationReason: string | null;
   @Column({
+    name: "cancellation_explanation",
+    type: "varchar",
+    length: 200,
+    nullable: true,
+  })
+  cancellationExplanation?: string;
+  @Column({
+    name: "cancellation_reason_code",
+    type: "varchar",
+    length: 40,
+    nullable: true,
+  })
+  cancellationReasonCode?: string;
+  @Column({
     name: "rejection_reason_code",
     type: "varchar",
     length: 32,

@@ -4,13 +4,18 @@
 
 type ActiveMilestone {
   appointment: DateTime
+  arrivedAt: DateTime
   bookingId: ID
   eta: DateTime
   id: String!
   label: String!
   latitude: Float!
   longitude: Float!
+  passengerAvatarUrl: String
   passengerName: String
+  passengerPhone: String
+  restArrivedAt: DateTime
+  restDepartureAt: DateTime
   routeMeters: Float!
   seats: Int
   type: String!
@@ -25,14 +30,20 @@ type ActivePosition {
 }
 
 type ActiveTripView {
+  actionBlockedReason: String
   actualStartedAt: DateTime
+  allowedActions: [String!]
+  boardedAt: DateTime
   bookingId: ID
   distanceToNextMeters: Float
+  fullRoutePolyline: String
   gpsMaxAgeSeconds: Int!
   milestones: [ActiveMilestone!]!
+  nextMilestoneId: ID
   pendingCount: Int!
   position: ActivePosition
   positionQuality: String!
+  proximityMeters: Int
   role: String!
   routePolyline: String
   stationarySeconds: Int!
@@ -72,6 +83,7 @@ type AppSettings {
   maxWaypointDistanceMeters: Int!
   minCostPerKm: Float!
   minDepartureLeadMinutes: Int!
+  platformFeePercent: Float!
 }
 
 type AuthResponse {
@@ -85,7 +97,10 @@ type AuthResponse {
 }
 
 type BookingDto {
+  alightedAt: DateTime
+  boardedAt: DateTime
   bookingCode: String!
+  cancellationReasonCode: String
   driverDisplayName: String
   driverRejectionExplanation: String
   dropoffLabel: String!
@@ -93,6 +108,7 @@ type BookingDto {
   dropoffLongitude: Float
   estimatedTotalAmount: String
   expiresAt: DateTime
+  fareStatus: String
   id: ID!
   passengerDisplayName: String
   pickupLabel: String!
@@ -104,6 +120,7 @@ type BookingDto {
   requestedAt: DateTime!
   seatsBooked: Int!
   status: BookingStatus!
+  totalAmount: String
   tripId: ID!
   vehicleLabel: String
   vehiclePlate: String
@@ -281,6 +298,11 @@ type DriverProfile {
   verifiedAt: DateTime
 }
 
+input DriverReviewsInput {
+  entries: [ReviewEntryInput!]!
+  tripId: ID!
+}
+
 type DriverSeatInterval {
   availableSeats: Int!
   endFraction: String!
@@ -293,11 +315,14 @@ type DriverSeatInterval {
 
 type DriverTripSummary {
   confirmedCount: Int!
+  driverEarnings: String
+  finalizedTotalAmount: String
   intervals: [DriverSeatInterval!]!
   mapBookings: [DriverMapBooking!]!
   nextPendingPickup: DateTime
   passengerJourneys: Int!
   pendingCount: Int!
+  platformFee: String
   totalSeats: Int!
 }
 
@@ -373,6 +398,8 @@ enum LuggageCapacity {
 }
 
 type Mutation {
+  acknowledgeReviewInvitation(invitationId: ID!): Boolean!
+
   """Dành cho Admin: Phê duyệt hoặc từ chối giấy tờ xác thực tài xế"""
   adminReviewDriverVerification(input: AdminReviewDriverVerificationInput!): DriverVerification!
 
@@ -380,10 +407,15 @@ type Mutation {
   Dành cho Admin: Phê duyệt hoặc từ chối giấy tờ phương tiện (có kiểm tra đối soát GPLX)
   """
   adminReviewVehicleVerification(input: AdminReviewVehicleVerificationInput!): VehicleVerification!
-  cancelBooking(id: ID!): BookingDto!
+  alightBooking(bookingId: ID!): Boolean!
+  arriveAtPickup(bookingId: ID!): Boolean!
+  arriveAtRest(stopId: ID!, tripId: ID!): Boolean!
+  boardBooking(bookingId: ID!, code: String!): Boolean!
+  cancelBooking(explanation: String, id: ID!): BookingDto!
 
   """Hoàn tất liên kết số điện thoại cho tài khoản Google"""
   completeGoogleOnboarding(input: CompleteGoogleOnboardingInput!): AuthResponse!
+  completeTrip(tripId: ID!): Boolean!
   confirmBooking(id: ID!): BookingDto!
   createBooking(input: CreateBookingInput!): BookingDto!
 
@@ -392,6 +424,7 @@ type Mutation {
 
   """Đăng ký phương tiện di chuyển mới"""
   createVehicle(input: CreateVehicleInput!): Vehicle!
+  departRest(stopId: ID!, tripId: ID!): Boolean!
 
   """Đăng nhập với Google ID Token"""
   loginWithGoogle(idToken: String!): AuthResponse!
@@ -405,6 +438,7 @@ type Mutation {
   """Đăng ký hoặc cập nhật FCM Push Token cho thiết bị"""
   registerPushToken(deviceType: String, token: String!): Boolean!
   rejectBooking(explanation: String, id: ID!): BookingDto!
+  reportPassengerAbsence(bookingId: ID!, explanation: String): Boolean!
 
   """Yêu cầu gửi mã OTP để đặt lại mật khẩu"""
   requestForgotPasswordOtp(email: String!): GenericResponse!
@@ -430,9 +464,11 @@ type Mutation {
   """Hoàn tất đăng ký tài khoản với mã xác thực OTP"""
   signUp(input: SignUpInput!): AuthResponse!
   startTrip(tripId: ID!): Trip!
+  submitDriverReviews(input: DriverReviewsInput!): Boolean!
 
   """Nộp giấy tờ xác thực tài xế (CCCD hoặc Bằng lái xe)"""
   submitDriverVerification(input: SubmitDriverVerificationInput!): DriverVerification!
+  submitPassengerReview(input: ReviewEntryInput!): Boolean!
 
   """Nộp giấy đăng ký xe (Cà-vẹt) để xác thực phương tiện"""
   submitVehicleVerification(input: SubmitVehicleVerificationInput!): VehicleVerification!
@@ -515,8 +551,10 @@ type Query {
   adminPendingVehicleVerifications: [VehicleVerification!]!
   adminSystemSettings: AppSettings!
   appSettings: AppSettings!
+  boardingCode(bookingId: ID!): String!
   booking(id: ID!): BookingDto!
   bookingPreview(input: BookingPreviewInput!): BookingPreviewDto!
+  bookingReviewState(bookingId: ID!): ReviewOpportunity!
 
   """Tính tuyến đường lái xe qua Goong Maps (Direction API)"""
   computeRoute(destination: LatLngInput!, origin: LatLngInput!): ComputedRoute!
@@ -541,6 +579,7 @@ type Query {
 
   """Danh sách chuyến đi của tài xế hiện tại"""
   myPublishedTrips(status: TripStatus): [Trip!]!
+  myReviewInvitations: [ReviewOpportunity!]!
   myTripPendingBookingCounts: [TripPendingBookingCount!]!
   myUpcomingBookings: [BookingDto!]!
 
@@ -570,6 +609,7 @@ type Query {
 
   """Chi tiết chuyến đi"""
   tripDetail(id: ID!): Trip!
+  tripReviewCandidates(tripId: ID!): [ReviewOpportunity!]!
 }
 
 input RegisterDriverProfileInput {
@@ -582,6 +622,26 @@ input ResetPasswordInput {
   newPassword: String!
   otp: String
   resetToken: String
+}
+
+input ReviewEntryInput {
+  bookingId: ID!
+  comment: String
+  feedbackCodes: [String!]
+  rating: Int!
+}
+
+type ReviewOpportunity {
+  alreadyReviewed: Boolean!
+  bookingId: ID!
+  canReview: Boolean!
+  dropoffLabel: String!
+  invitationId: ID
+  pickupLabel: String!
+  revieweeName: String!
+  role: String!
+  seats: Int!
+  tripId: ID!
 }
 
 type RouteLegData {
@@ -671,6 +731,7 @@ input SubmitVehicleVerificationInput {
 }
 
 type Trip {
+  actualCompletedAt: DateTime
   actualStartedAt: DateTime
   availableSeats: Int!
   cancellationReason: String
@@ -839,6 +900,7 @@ input UpdateSystemSettingsInput {
   maxWaypointDistanceMeters: Int
   minCostPerKm: Float
   minDepartureLeadMinutes: Int
+  platformFeePercent: Float
 }
 
 type User {

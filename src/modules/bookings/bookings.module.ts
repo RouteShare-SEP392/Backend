@@ -1,3 +1,9 @@
+import { BoardingCodeService } from "./services/boarding-code.service";
+import { BookingOperationContextService } from "./services/booking-operation-context.service";
+import { BookingOperationService } from "./services/booking-operation.service";
+import { FinalizedFareService } from "./services/finalized-fare.service";
+import { TripJourneyOperationService } from "../trips/services/trip-journey-operation.service";
+import { BookingOperationsResolver } from "./booking-operations.resolver";
 import { TripsModule } from "../trips/trips.module";
 import { Module } from "@nestjs/common";
 import { TypeOrmModule } from "@nestjs/typeorm";
@@ -24,6 +30,12 @@ import { DriverTripSummaryService } from "./services/driver-trip-summary.service
     NotificationsModule,
   ],
   providers: [
+    BoardingCodeService,
+    BookingOperationContextService,
+    BookingOperationService,
+    FinalizedFareService,
+    TripJourneyOperationService,
+    BookingOperationsResolver,
     BookingsResolver,
     BookingCommandService,
     BookingQueryService,

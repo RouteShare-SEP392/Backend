@@ -5,6 +5,10 @@ const numeric = { message: "Giá trị cấu hình phải là số hợp lệ." 
 export class UpdateSystemSettingsInput {
   @Field(() => Float, { nullable: true })
   @ValidateIf((_, v) => v !== undefined)
+  @IsNumber({ maxDecimalPlaces: 2 }, numeric)
+  platformFeePercent?: number;
+  @Field(() => Float, { nullable: true })
+  @ValidateIf((_, v) => v !== undefined)
   @IsNumber({}, numeric)
   minCostPerKm?: number;
   @Field(() => Float, { nullable: true })

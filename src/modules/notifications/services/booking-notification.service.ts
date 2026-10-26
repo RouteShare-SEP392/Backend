@@ -37,6 +37,7 @@ export class BookingNotificationService {
     // This also supports jobs enqueued before richer notification content was introduced.
     const [context] = await manager.query(
       `SELECT b.pickup_label AS "pickupLabel",
+      b.cancellation_reason_code AS "cancellationReasonCode",b.cancellation_explanation AS "cancellationExplanation",
       b.dropoff_label AS "dropoffLabel", b.planned_pickup_time AS "plannedPickupTime",
       t.status AS "tripStatus", b.seats_booked AS "seatsBooked", u.full_name AS "passengerName"
       FROM bookings b JOIN trips t ON t.id=b.trip_id JOIN users u ON u.id=b.passenger_id
@@ -95,6 +96,16 @@ export class BookingNotificationService {
               : role === "driver"
                 ? `Bạn đã hủy đặt chỗ của ${name}`
                 : "Tài xế đã hủy đặt chỗ";
+          detail = [
+            context.cancellationReasonCode === "PICKUP_DELAYED"
+              ? "Đã quá giờ hẹn mà khách chưa lên xe."
+              : "",
+            context.cancellationExplanation
+              ? `Lý do: ${context.cancellationExplanation}`
+              : "",
+          ]
+            .filter(Boolean)
+            .join(" ");
           break;
         case BOOKING_EVENTS.EXPIRED:
           detail = "Đã quá giờ đón dự kiến, yêu cầu chưa được duyệt.";

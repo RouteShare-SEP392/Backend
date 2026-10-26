@@ -26,14 +26,19 @@ export class ActiveItineraryService {
     manager: EntityManager | DataSource = this.db,
   ): Promise<ActiveMilestone[]> {
     const bookings = await manager.query(
-      `SELECT b.id,b.pickup_trip_leg_id,b.pickup_fraction,b.dropoff_trip_leg_id,b.dropoff_fraction,
+      `SELECT b.id,b.arrived_at,
+   EXISTS(SELECT 1 FROM booking_stop_events e WHERE e.booking_id=b.id AND event_type='BOARD') AS boarded,
+   EXISTS(SELECT 1 FROM booking_stop_events e WHERE e.booking_id=b.id AND event_type='ALIGHT') AS alighted,b.pickup_trip_leg_id,b.pickup_fraction,b.dropoff_trip_leg_id,b.dropoff_fraction,
    b.pickup_label,b.dropoff_label,b.planned_pickup_time,b.planned_dropoff_time,b.seats_booked,u.full_name,
    ST_Y(b.pickup_location) AS plat,ST_X(b.pickup_location) AS plon,ST_Y(b.dropoff_location) AS dlat,ST_X(b.dropoff_location) AS dlon
    FROM bookings b JOIN users u ON u.id=b.passenger_id WHERE b.trip_id=$1 AND b.status='CONFIRMED'`,
       [tripId],
     );
     const stops = await manager.query(
-      `SELECT id,sequence_order,stop_name,latitude,longitude,planned_arrival_time,planned_departure_time,stop_type FROM trip_stops WHERE trip_id=$1 ORDER BY sequence_order`,
+      `SELECT s.id,sequence_order,stop_name,latitude,longitude,planned_arrival_time,planned_departure_time,stop_type,
+   EXISTS(SELECT 1 FROM trip_operation_events e WHERE e.trip_id=s.trip_id AND e.stop_id=s.id AND event_type='REST_DEPART') AS departed,
+   (SELECT occurred_at FROM trip_operation_events e WHERE e.trip_id=s.trip_id AND e.stop_id=s.id AND event_type='REST_ARRIVE') AS rest_arrived_at
+   FROM trip_stops s WHERE trip_id=$1 ORDER BY sequence_order`,
       [tripId],
     );
     const prefix = new Map<string, number>();
@@ -45,12 +50,14 @@ export class ActiveItineraryService {
     const result: ActiveMilestone[] = [];
     for (const b of bookings)
       for (const dropoff of [false, true]) {
+        if (b.alighted || (!dropoff && b.boarded)) continue;
         const legId = dropoff ? b.dropoff_trip_leg_id : b.pickup_trip_leg_id,
           leg = legs.find((l) => l.id === legId);
         if (!leg) continue;
         result.push({
           id: `${b.id}:${dropoff ? "drop" : "pick"}`,
           bookingId: b.id,
+          arrivedAt: !dropoff ? b.arrived_at : undefined,
           type: dropoff ? "DROPOFF" : "PICKUP",
           label: dropoff ? b.dropoff_label : b.pickup_label,
           routeMeters:
@@ -68,12 +75,26 @@ export class ActiveItineraryService {
       }
     for (let i = 1; i < stops.length; i++) {
       const s = stops[i];
+      if (s.departed) continue;
       const preceding = legs
         .filter((l) => l.sequence < Number(s.sequence_order))
         .reduce((v, l) => v + l.distanceMeters, 0);
       const last = i === stops.length - 1;
       result.push({
         id: s.id,
+        restArrivedAt: s.rest_arrived_at
+          ? new Date(s.rest_arrived_at)
+          : undefined,
+        restDepartureAt: s.rest_arrived_at
+          ? new Date(
+              new Date(s.rest_arrived_at).getTime() +
+                Math.max(
+                  0,
+                  new Date(s.planned_departure_time).getTime() -
+                    new Date(s.planned_arrival_time).getTime(),
+                ),
+            )
+          : undefined,
         type: last ? "DESTINATION" : "REST",
         label: s.stop_name,
         routeMeters: last ? total : preceding,

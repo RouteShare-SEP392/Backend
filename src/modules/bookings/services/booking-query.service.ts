@@ -1,9 +1,19 @@
-import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
-import { DataSource } from 'typeorm';
-import { BookingDto, BookingPage, TripPendingBookingCount } from '../dto/booking.dto';
-import { BookingListScope } from '../enums/booking-list-scope.enum';
+import {
+  BadRequestException,
+  Injectable,
+  NotFoundException,
+} from "@nestjs/common";
+import { DataSource } from "typeorm";
+import {
+  BookingDto,
+  BookingPage,
+  TripPendingBookingCount,
+} from "../dto/booking.dto";
+import { BookingListScope } from "../enums/booking-list-scope.enum";
 
-const FIELDS = `b.id,b.booking_code AS "bookingCode",b.trip_id AS "tripId",b.status,
+const FIELDS = `b.fare_status AS "fareStatus",b.total_amount AS "totalAmount",b.cancellation_reason_code AS "cancellationReasonCode",
+ (SELECT occurred_at FROM booking_stop_events e WHERE e.booking_id=b.id AND event_type='BOARD') AS "boardedAt",
+ (SELECT occurred_at FROM booking_stop_events e WHERE e.booking_id=b.id AND event_type='ALIGHT') AS "alightedAt",b.id,b.booking_code AS "bookingCode",b.trip_id AS "tripId",b.status,
   b.seats_booked AS "seatsBooked",b.estimated_total_amount AS "estimatedTotalAmount",
   b.planned_pickup_time AS "plannedPickupTime",b.planned_dropoff_time AS "plannedDropoffTime",
   b.pickup_label AS "pickupLabel",b.dropoff_label AS "dropoffLabel",
@@ -19,18 +29,36 @@ const FIELDS = `b.id,b.booking_code AS "bookingCode",b.trip_id AS "tripId",b.sta
 function parseCursor(after?: string): [string, string] | null {
   if (!after) return null;
   try {
-    const decoded = JSON.parse(Buffer.from(after, 'base64url').toString());
-    if (!Array.isArray(decoded) || decoded.length !== 2 || !Number.isFinite(Date.parse(decoded[0])) ||
-      !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(decoded[1])) throw new Error();
+    const decoded = JSON.parse(Buffer.from(after, "base64url").toString());
+    if (
+      !Array.isArray(decoded) ||
+      decoded.length !== 2 ||
+      !Number.isFinite(Date.parse(decoded[0])) ||
+      !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(
+        decoded[1],
+      )
+    )
+      throw new Error();
     return decoded as [string, string];
-  } catch {throw new BadRequestException('Vị trí phân trang không hợp lệ.');}
+  } catch {
+    throw new BadRequestException("Vị trí phân trang không hợp lệ.");
+  }
 }
 
 function page(rows: any[], first: number): BookingPage {
-  const items = rows.slice(0, first).map(row => Object.assign(new BookingDto(), row));
-  const last = rows[Math.min(first, rows.length)-1];
-  return {items, hasNextPage: rows.length > first,
-    endCursor: last ? Buffer.from(JSON.stringify([last.cursor_time,last.id])).toString('base64url') : null};
+  const items = rows
+    .slice(0, first)
+    .map((row) => Object.assign(new BookingDto(), row));
+  const last = rows[Math.min(first, rows.length) - 1];
+  return {
+    items,
+    hasNextPage: rows.length > first,
+    endCursor: last
+      ? Buffer.from(JSON.stringify([last.cursor_time, last.id])).toString(
+          "base64url",
+        )
+      : null,
+  };
 }
 
 @Injectable()
@@ -38,61 +66,93 @@ export class BookingQueryService {
   constructor(private readonly db: DataSource) {}
 
   async findForActor(actorId: string, bookingId: string): Promise<BookingDto> {
-    const rows = await this.db.query(`SELECT ${FIELDS} FROM bookings b JOIN trips t ON t.id=b.trip_id
+    const rows = await this.db.query(
+      `SELECT ${FIELDS} FROM bookings b JOIN trips t ON t.id=b.trip_id
       JOIN users u ON u.id=b.passenger_id JOIN users d ON d.id=t.driver_id
       LEFT JOIN vehicles v ON v.id=t.vehicle_id
-      WHERE b.id=$1 AND (b.passenger_id=$2 OR t.driver_id=$2)`, [bookingId, actorId]);
-    if (!rows.length) throw new NotFoundException('Không tìm thấy đặt chỗ.');
+      WHERE b.id=$1 AND (b.passenger_id=$2 OR t.driver_id=$2)`,
+      [bookingId, actorId],
+    );
+    if (!rows.length) throw new NotFoundException("Không tìm thấy đặt chỗ.");
     return Object.assign(new BookingDto(), rows[0]);
   }
 
-  async listForActor(actorId: string, first = 20, after?: string,
-    scope: BookingListScope = BookingListScope.ALL): Promise<BookingPage> {
-    if (!Number.isInteger(first) || first < 1 || first > 100) throw new BadRequestException('Số lượng đặt chỗ không hợp lệ.');
-    if (!Object.values(BookingListScope).includes(scope)) throw new BadRequestException('Phạm vi đặt chỗ không hợp lệ.');
+  async listForActor(
+    actorId: string,
+    first = 20,
+    after?: string,
+    scope: BookingListScope = BookingListScope.ALL,
+  ): Promise<BookingPage> {
+    if (!Number.isInteger(first) || first < 1 || first > 100)
+      throw new BadRequestException("Số lượng đặt chỗ không hợp lệ.");
+    if (!Object.values(BookingListScope).includes(scope))
+      throw new BadRequestException("Phạm vi đặt chỗ không hợp lệ.");
     const cursor = parseCursor(after);
-    const rows = await this.db.query(`SELECT ${FIELDS},
+    const rows = await this.db.query(
+      `SELECT ${FIELDS},
       to_char(b.requested_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS cursor_time
       FROM bookings b JOIN trips t ON t.id=b.trip_id JOIN users u ON u.id=b.passenger_id
       JOIN users d ON d.id=t.driver_id LEFT JOIN vehicles v ON v.id=t.vehicle_id
-      WHERE ${scope === BookingListScope.PASSENGER ? 'b.passenger_id=$1' : '(b.passenger_id=$1 OR t.driver_id=$1)'}
-      ${cursor ? 'AND (b.requested_at,b.id)<($3::timestamptz,$4::uuid)' : ''}
+      WHERE ${scope === BookingListScope.PASSENGER ? "b.passenger_id=$1" : "(b.passenger_id=$1 OR t.driver_id=$1)"}
+      ${cursor ? "AND (b.requested_at,b.id)<($3::timestamptz,$4::uuid)" : ""}
       ORDER BY b.requested_at DESC,b.id DESC LIMIT $2`,
-      cursor ? [actorId, first+1, ...cursor] : [actorId, first+1]);
+      cursor ? [actorId, first + 1, ...cursor] : [actorId, first + 1],
+    );
     return page(rows, first);
   }
 
   async upcomingForPassenger(passengerId: string): Promise<BookingDto[]> {
-    return this.db.query(`SELECT ${FIELDS}
+    return this.db.query(
+      `SELECT ${FIELDS}
       FROM bookings b JOIN trips t ON t.id=b.trip_id JOIN users u ON u.id=b.passenger_id
       JOIN users d ON d.id=t.driver_id LEFT JOIN vehicles v ON v.id=t.vehicle_id
       WHERE b.passenger_id=$1 AND b.status IN ('PENDING','CONFIRMED')
         AND b.planned_pickup_time>clock_timestamp() AND t.status='PUBLISHED'
         AND (b.status<>'PENDING' OR b.expires_at>clock_timestamp())
-      ORDER BY b.planned_pickup_time,b.id LIMIT 3`, [passengerId]);
+      ORDER BY b.planned_pickup_time,b.id LIMIT 3`,
+      [passengerId],
+    );
   }
 
-  async listForDriverTrip(driverId: string, tripId: string, first = 20, after?: string,
-    status?: string): Promise<BookingPage> {
-    if (!Number.isInteger(first) || first < 1 || first > 100) throw new BadRequestException('Số lượng đặt chỗ không hợp lệ.');
+  async listForDriverTrip(
+    driverId: string,
+    tripId: string,
+    first = 20,
+    after?: string,
+    status?: string,
+  ): Promise<BookingPage> {
+    if (!Number.isInteger(first) || first < 1 || first > 100)
+      throw new BadRequestException("Số lượng đặt chỗ không hợp lệ.");
     const cursor = parseCursor(after);
-    const owned = await this.db.query('SELECT id FROM trips WHERE id=$1 AND driver_id=$2', [tripId, driverId]);
-    if (!owned.length) throw new NotFoundException('Không tìm thấy chuyến đi.');
-    const rows = await this.db.query(`SELECT ${FIELDS},
+    const owned = await this.db.query(
+      "SELECT id FROM trips WHERE id=$1 AND driver_id=$2",
+      [tripId, driverId],
+    );
+    if (!owned.length) throw new NotFoundException("Không tìm thấy chuyến đi.");
+    const rows = await this.db.query(
+      `SELECT ${FIELDS},
       to_char(b.planned_pickup_time AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS cursor_time
       FROM bookings b JOIN trips t ON t.id=b.trip_id JOIN users u ON u.id=b.passenger_id
       JOIN users d ON d.id=t.driver_id LEFT JOIN vehicles v ON v.id=t.vehicle_id
       WHERE b.trip_id=$1 AND t.driver_id=$2 AND ($4::text IS NULL OR b.status=$4)
-      ${cursor ? 'AND (b.planned_pickup_time,b.id)>($5::timestamptz,$6::uuid)' : ''}
+      ${cursor ? "AND (b.planned_pickup_time,b.id)>($5::timestamptz,$6::uuid)" : ""}
       ORDER BY b.planned_pickup_time ASC,b.id ASC LIMIT $3`,
-      cursor ? [tripId, driverId, first+1, status ?? null, ...cursor] : [tripId, driverId, first+1, status ?? null]);
+      cursor
+        ? [tripId, driverId, first + 1, status ?? null, ...cursor]
+        : [tripId, driverId, first + 1, status ?? null],
+    );
     return page(rows, first);
   }
 
-  async pendingCountsForDriver(driverId: string): Promise<TripPendingBookingCount[]> {
-    return this.db.query(`SELECT t.id AS "tripId",count(b.id)::int AS count FROM trips t
+  async pendingCountsForDriver(
+    driverId: string,
+  ): Promise<TripPendingBookingCount[]> {
+    return this.db.query(
+      `SELECT t.id AS "tripId",count(b.id)::int AS count FROM trips t
       JOIN bookings b ON b.trip_id=t.id AND b.status='PENDING'
       WHERE t.driver_id=$1 AND t.status='PUBLISHED'
-      GROUP BY t.id`, [driverId]);
+      GROUP BY t.id`,
+      [driverId],
+    );
   }
 }

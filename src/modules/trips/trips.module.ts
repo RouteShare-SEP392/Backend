@@ -1,7 +1,9 @@
+import { OperationEvidenceCleanupService } from "./services/operation-evidence-cleanup.service";
 import { ActiveTripsResolver } from "./active-trips.resolver";
 import { TripOperationService } from "./services/trip-operation.service";
 import { TripPositionService } from "./services/trip-position.service";
 import { ActiveTripQueryService } from "./services/active-trip-query.service";
+import { ActivePassengerContactService } from "./services/active-passenger-contact.service";
 import { ActiveItineraryService } from "./services/active-itinerary.service";
 import { TripLifecycleRecovery } from "./services/trip-lifecycle-recovery.service";
 import { TripNoShowService } from "./services/trip-no-show.service";
@@ -46,10 +48,12 @@ import { TripLifecycleProcessor } from "./queues/trip-lifecycle.processor";
     NotificationsModule,
   ],
   providers: [
+    OperationEvidenceCleanupService,
     ActiveTripsResolver,
     TripOperationService,
     TripPositionService,
     ActiveTripQueryService,
+    ActivePassengerContactService,
     ActiveItineraryService,
     TripPreviewService,
     TripsService,
@@ -60,6 +64,11 @@ import { TripLifecycleProcessor } from "./queues/trip-lifecycle.processor";
     TripNoShowService,
     TripLifecycleRecovery,
   ],
-  exports: [TripsService, BullModule, TripPositionService],
+  exports: [
+    TripsService,
+    BullModule,
+    TripPositionService,
+    ActiveItineraryService,
+  ],
 })
 export class TripsModule {}

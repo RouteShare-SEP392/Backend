@@ -1,0 +1,14 @@
+import { Injectable } from "@nestjs/common";
+import { DataSource } from "typeorm";
+@Injectable()
+export class OperationEvidenceCleanupService {
+  constructor(private readonly db: DataSource) {}
+  async clean(): Promise<void> {
+    await this.db.transaction(async (m) => {
+      await m.query(`WITH old AS (SELECT id FROM booking_stop_events WHERE evidence_expires_at<=clock_timestamp() AND NOT dispute_held AND location IS NOT NULL ORDER BY evidence_expires_at,id LIMIT 500 FOR UPDATE SKIP LOCKED)
+    UPDATE booking_stop_events e SET location=NULL,gps_sampled_at=NULL,gps_accuracy_meters=NULL FROM old WHERE e.id=old.id`);
+      await m.query(`WITH old AS (SELECT id FROM bookings WHERE arrival_evidence_expires_at<=clock_timestamp() AND NOT arrival_dispute_held AND arrival_location IS NOT NULL ORDER BY arrival_evidence_expires_at,id LIMIT 500 FOR UPDATE SKIP LOCKED)
+    UPDATE bookings b SET arrival_location=NULL,arrival_sampled_at=NULL,arrival_accuracy_meters=NULL FROM old WHERE b.id=old.id`);
+    });
+  }
+}

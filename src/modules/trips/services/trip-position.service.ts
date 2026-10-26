@@ -171,16 +171,11 @@ export class TripPositionService {
           manager,
         );
         const rest = milestones.find(
-          (m) =>
-            m.type === "REST" &&
-            Math.abs(m.routeMeters - progress.routeMeters) <= 20,
+          (m) => m.type === "REST" && m.restArrivedAt,
         );
         if (rest) {
           progress.restId = rest.id;
-          progress.restArrivedAt =
-            previous?.restId === rest.id
-              ? previous.restArrivedAt
-              : clock.toISOString();
+          progress.restArrivedAt = new Date(rest.restArrivedAt!).toISOString();
         }
         const timed = estimateMilestones(
           progress.routeMeters,

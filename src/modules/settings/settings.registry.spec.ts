@@ -67,3 +67,16 @@ it.each(["100", "1000", "5000"])("accepts waypoint distance %s", (value) => {
     ]).maxWaypointDistanceMeters,
   ).toBe(Number(value));
 });
+
+it("validates the per-booking platform fee default and precision", () => {
+  expect(resolveSettings([]).platformFeePercent).toBe(10);
+  expect(
+    resolveSettings([
+      { settingKey: "platform_fee_percent", settingValue: "12.25" },
+    ]).platformFeePercent,
+  ).toBe(12.25);
+  for (const settingValue of ["-1", "101", "10.001"])
+    expect(() =>
+      resolveSettings([{ settingKey: "platform_fee_percent", settingValue }]),
+    ).toThrow();
+});

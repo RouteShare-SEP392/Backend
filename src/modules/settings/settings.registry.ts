@@ -1,5 +1,12 @@
 import { BadRequestException } from "@nestjs/common";
 export const SETTINGS_REGISTRY = {
+  platformFeePercent: {
+    key: "platform_fee_percent",
+    defaultValue: 10,
+    min: 0,
+    max: 100,
+    integer: false,
+  },
   minCostPerKm: {
     key: "min_cost_per_km",
     defaultValue: 800,
@@ -130,7 +137,9 @@ export function resolveSettings(
       !Number.isFinite(value) ||
       value < rule.min ||
       value > rule.max ||
-      (rule.integer && !Number.isInteger(value))
+      (rule.integer && !Number.isInteger(value)) ||
+      (field === "platformFeePercent" &&
+        Math.abs(value * 100 - Math.round(value * 100)) > 1e-7)
     ) {
       throw new BadRequestException(
         "Cấu hình hệ thống không hợp lệ. Vui lòng liên hệ quản trị viên.",

@@ -1,38 +1,72 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
-import { DataSource } from 'typeorm';
-import { buildSeatMap, SeatMapReservation } from '../engines/seat-map.engine';
-import { DriverTripSummary } from '../dto/driver-trip-summary.dto';
+import { Injectable, NotFoundException } from "@nestjs/common";
+import { DataSource } from "typeorm";
+import { buildSeatMap, SeatMapReservation } from "../engines/seat-map.engine";
+import { DriverTripSummary } from "../dto/driver-trip-summary.dto";
 
 @Injectable()
 export class DriverTripSummaryService {
   constructor(private readonly db: DataSource) {}
   async get(driverId: string, tripId: string): Promise<DriverTripSummary> {
-    const [trip] = await this.db.query('SELECT total_seats_offered FROM trips WHERE id=$1 AND driver_id=$2', [tripId, driverId]);
-    if (!trip) throw new NotFoundException('Không tìm thấy chuyến đi.');
+    const [trip] = await this.db.query(
+      "SELECT total_seats_offered,status FROM trips WHERE id=$1 AND driver_id=$2",
+      [tripId, driverId],
+    );
+    if (!trip) throw new NotFoundException("Không tìm thấy chuyến đi.");
     const [legs, occupied, counts, mapBookings] = await Promise.all([
-      this.db.query(`SELECT l.id,coalesce(nullif(a.stop_name,''),a.stop_address) AS "fromLabel",
+      this.db.query(
+        `SELECT l.id,coalesce(nullif(a.stop_name,''),a.stop_address) AS "fromLabel",
         coalesce(nullif(z.stop_name,''),z.stop_address) AS "toLabel"
         FROM trip_legs l JOIN trip_stops a ON a.id=l.from_stop_id JOIN trip_stops z ON z.id=l.to_stop_id
-        WHERE l.trip_id=$1 ORDER BY l.sequence_order`, [tripId]),
-      this.db.query(`SELECT s.trip_leg_id AS "tripLegId",s.start_fraction AS "startFraction",
+        WHERE l.trip_id=$1 ORDER BY l.sequence_order`,
+        [tripId],
+      ),
+      this.db.query(
+        `SELECT s.trip_leg_id AS "tripLegId",s.start_fraction AS "startFraction",
         s.end_fraction AS "endFraction",s.seats_booked AS "seatsBooked",
         b.pickup_label AS "pickupLabel",b.dropoff_label AS "dropoffLabel"
         FROM booking_segments s JOIN bookings b ON b.id=s.booking_id
-        WHERE s.trip_id=$1 AND b.status='CONFIRMED' ORDER BY b.planned_pickup_time,b.id`, [tripId]),
-      this.db.query(`SELECT count(*) FILTER (WHERE status='PENDING')::int AS "pendingCount",
+        WHERE s.trip_id=$1 AND (b.status='CONFIRMED' OR ($2::boolean AND b.status='COMPLETED')) ORDER BY b.planned_pickup_time,b.id`,
+        [tripId, trip.status === "COMPLETED"],
+      ),
+      this.db.query(
+        `SELECT count(*) FILTER (WHERE status='PENDING')::int AS "pendingCount",
         min(planned_pickup_time) FILTER (WHERE status='PENDING') AS "nextPendingPickup",
-        count(*) FILTER (WHERE status='CONFIRMED')::int AS "confirmedCount",
-        coalesce(sum(seats_booked) FILTER (WHERE status='CONFIRMED'),0)::int AS "passengerJourneys"
-        FROM bookings WHERE trip_id=$1`, [tripId]),
-      this.db.query(`SELECT b.id,coalesce(nullif(u.full_name,''),'Hành khách') AS "passengerName",
+        count(*) FILTER (WHERE status IN ('CONFIRMED','COMPLETED'))::int AS "confirmedCount",
+        coalesce(sum(total_amount) FILTER (WHERE status='COMPLETED' AND fare_status='FINALIZED'),0)::text AS "finalizedTotalAmount",
+        coalesce(sum(platform_fee) FILTER (WHERE status='COMPLETED' AND fare_status='FINALIZED'),0)::text AS "platformFee",
+        coalesce(sum(driver_earnings) FILTER (WHERE status='COMPLETED' AND fare_status='FINALIZED'),0)::text AS "driverEarnings",
+        coalesce(sum(seats_booked) FILTER (WHERE status IN ('CONFIRMED','COMPLETED')),0)::int AS "passengerJourneys"
+        FROM bookings WHERE trip_id=$1`,
+        [tripId],
+      ),
+      this.db.query(
+        `SELECT b.id,coalesce(nullif(u.full_name,''),'Hành khách') AS "passengerName",
         b.seats_booked AS "seatsBooked",b.pickup_label AS "pickupLabel",b.dropoff_label AS "dropoffLabel",
         b.planned_pickup_time AS "plannedPickupTime",b.planned_dropoff_time AS "plannedDropoffTime",
         ST_Y(b.pickup_location) AS "pickupLatitude",ST_X(b.pickup_location) AS "pickupLongitude",
         ST_Y(b.dropoff_location) AS "dropoffLatitude",ST_X(b.dropoff_location) AS "dropoffLongitude"
         FROM bookings b JOIN users u ON u.id=b.passenger_id
-        WHERE b.trip_id=$1 AND b.status='CONFIRMED' ORDER BY b.planned_pickup_time,b.id`, [tripId]),
+        WHERE b.trip_id=$1 AND (b.status='CONFIRMED' OR ($2::boolean AND b.status='COMPLETED')) ORDER BY b.planned_pickup_time,b.id`,
+        [tripId, trip.status === "COMPLETED"],
+      ),
     ]);
-    return {totalSeats: trip.total_seats_offered, ...counts[0], mapBookings,
-      intervals: buildSeatMap(trip.total_seats_offered, legs, occupied as SeatMapReservation[])};
+    return {
+      totalSeats: trip.total_seats_offered,
+      ...counts[0],
+      finalizedTotalAmount:
+        trip.status === "COMPLETED"
+          ? counts[0].finalizedTotalAmount
+          : undefined,
+      platformFee:
+        trip.status === "COMPLETED" ? counts[0].platformFee : undefined,
+      driverEarnings:
+        trip.status === "COMPLETED" ? counts[0].driverEarnings : undefined,
+      mapBookings,
+      intervals: buildSeatMap(
+        trip.total_seats_offered,
+        legs,
+        occupied as SeatMapReservation[],
+      ),
+    };
   }
 }

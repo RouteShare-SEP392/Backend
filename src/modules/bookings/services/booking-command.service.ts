@@ -1,3 +1,4 @@
+import { BoardingCodeService } from "./boarding-code.service";
 import { TripPositionService } from "../../trips/services/trip-position.service";
 import {
   BadRequestException,
@@ -36,6 +37,7 @@ export class BookingCommandService {
     private readonly notifications: BookingNotificationQueue,
     private readonly pendingCapacity: PendingCapacityService = new PendingCapacityService(),
     private readonly positions?: TripPositionService,
+    private readonly boardingCodes?: BoardingCodeService,
   ) {}
 
   fingerprint(input: CreateBookingInput): string {
@@ -73,20 +75,16 @@ export class BookingCommandService {
     )
       throw new BadRequestException("Thông tin đặt chỗ không hợp lệ.");
     const fingerprint = this.fingerprint(input);
-    const existing = await this.db
-      .getRepository(Booking)
-      .findOne({
-        where: { passengerId, clientRequestId: input.clientRequestId },
-      });
+    const existing = await this.db.getRepository(Booking).findOne({
+      where: { passengerId, clientRequestId: input.clientRequestId },
+    });
     if (existing) return this.matchRequest(existing, fingerprint);
     try {
       const result = await this.db.transaction(async (manager) => {
-        const trip = await manager
-          .getRepository(Trip)
-          .findOne({
-            where: { id: input.tripId },
-            lock: { mode: "pessimistic_write" },
-          });
+        const trip = await manager.getRepository(Trip).findOne({
+          where: { id: input.tripId },
+          lock: { mode: "pessimistic_write" },
+        });
         if (!trip || trip.status !== TripStatus.PUBLISHED)
           throw new NotFoundException(
             "Không tìm thấy chuyến đi đang mở đặt chỗ.",
@@ -166,22 +164,18 @@ export class BookingCommandService {
             status === BookingStatus.CONFIRMED ? new Date(now) : null,
         });
         await manager.getRepository(Booking).save(booking);
-        await manager
-          .getRepository(BookingSegment)
-          .save(
-            route.spans.map((span) =>
-              manager
-                .getRepository(BookingSegment)
-                .create({
-                  bookingId: booking.id,
-                  tripId: trip.id,
-                  tripLegId: span.tripLegId,
-                  startFraction: span.startFraction,
-                  endFraction: span.endFraction,
-                  seatsBooked: input.seatsBooked,
-                }),
-            ),
-          );
+        await manager.getRepository(BookingSegment).save(
+          route.spans.map((span) =>
+            manager.getRepository(BookingSegment).create({
+              bookingId: booking.id,
+              tripId: trip.id,
+              tripLegId: span.tripLegId,
+              startFraction: span.startFraction,
+              endFraction: span.endFraction,
+              seatsBooked: input.seatsBooked,
+            }),
+          ),
+        );
         const work: BookingNotificationWork = {
           id: randomUUID(),
           bookingId: booking.id,
@@ -218,11 +212,9 @@ export class BookingCommandService {
       return result.booking;
     } catch (error) {
       if ((error as { code?: string }).code === "23505") {
-        const raced = await this.db
-          .getRepository(Booking)
-          .findOne({
-            where: { passengerId, clientRequestId: input.clientRequestId },
-          });
+        const raced = await this.db.getRepository(Booking).findOne({
+          where: { passengerId, clientRequestId: input.clientRequestId },
+        });
         if (raced) return this.matchRequest(raced, fingerprint);
       }
       throw error;
@@ -258,8 +250,16 @@ export class BookingCommandService {
     ).booking;
   }
 
-  async cancel(actorId: string, bookingId: string): Promise<Booking> {
-    return (await this.transition("cancel", actorId, bookingId)).booking;
+  async cancel(
+    actorId: string,
+    bookingId: string,
+    explanation?: string,
+  ): Promise<Booking> {
+    if (explanation !== undefined && explanation.trim().length > 200)
+      throw new BadRequestException("Lý do tối đa 200 ký tự.");
+    return (
+      await this.transition("cancel", actorId, bookingId, explanation?.trim())
+    ).booking;
   }
 
   async expireDue(bookingId: string): Promise<boolean> {
@@ -277,18 +277,14 @@ export class BookingCommandService {
       .findOne({ where: { id: bookingId } });
     if (!reference) throw new NotFoundException("Không tìm thấy đặt chỗ.");
     const result = await this.db.transaction(async (manager) => {
-      const trip = await manager
-        .getRepository(Trip)
-        .findOne({
-          where: { id: reference.tripId },
-          lock: { mode: "pessimistic_write" },
-        });
-      const booking = await manager
-        .getRepository(Booking)
-        .findOne({
-          where: { id: bookingId },
-          lock: { mode: "pessimistic_write" },
-        });
+      const trip = await manager.getRepository(Trip).findOne({
+        where: { id: reference.tripId },
+        lock: { mode: "pessimistic_write" },
+      });
+      const booking = await manager.getRepository(Booking).findOne({
+        where: { id: bookingId },
+        lock: { mode: "pessimistic_write" },
+      });
       if (!trip || !booking)
         throw new NotFoundException("Không tìm thấy đặt chỗ.");
       if (
@@ -350,7 +346,7 @@ export class BookingCommandService {
         );
         return { booking, expired: true, work };
       }
-      if (clock >= booking.plannedPickupTime)
+      if (action !== "cancel" && clock >= booking.plannedPickupTime)
         throw new ConflictException("Đã qua thời gian đón dự kiến.");
       if (action === "confirm" && booking.status === BookingStatus.PENDING) {
         if (
@@ -434,6 +430,32 @@ export class BookingCommandService {
           (actorId === trip.driverId &&
             booking.status === BookingStatus.CONFIRMED))
       ) {
+        const boarded = await manager.query(
+          "SELECT 1 FROM booking_stop_events WHERE booking_id=$1 AND event_type='BOARD'",
+          [bookingId],
+        );
+        if (boarded.length)
+          throw new ConflictException(
+            "Khách đã lên xe, không thể hủy đặt chỗ.",
+          );
+        if (
+          ![TripStatus.PUBLISHED, TripStatus.IN_PROGRESS].includes(trip.status)
+        )
+          throw new ConflictException("Chuyến đã kết thúc, không thể hủy.");
+        if (
+          actorId === booking.passengerId &&
+          clock.getTime() >=
+            new Date(booking.plannedPickupTime).getTime() + 15 * 60000
+        )
+          booking.lateCancellationEligibleAt ??= clock;
+        booking.cancellationExplanation = explanation || undefined;
+        booking.cancellationReasonCode =
+          actorId === booking.passengerId
+            ? booking.lateCancellationEligibleAt
+              ? "PICKUP_DELAYED"
+              : "PASSENGER_CANCELLED"
+            : "DRIVER_CANCELLED";
+        booking.cancellationReason = explanation || null;
         const work = await this.applyTransition(
           manager,
           booking,
@@ -448,6 +470,11 @@ export class BookingCommandService {
         "Không thể thay đổi trạng thái đặt chỗ hiện tại.",
       );
     });
+    if (
+      action === "cancel" &&
+      result.booking.status === BookingStatus.CANCELLED
+    )
+      await this.boardingCodes?.invalidate(bookingId);
     if (result.work) await this.notifications.enqueue(result.work);
     for (const work of "extraWork" in result ? result.extraWork : [])
       await this.notifications.enqueue(work);

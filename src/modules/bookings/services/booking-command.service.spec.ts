@@ -330,3 +330,65 @@ describe("BookingCommandService.reject", () => {
     },
   );
 });
+
+describe("active cancellation", () => {
+  it.each([false, true])(
+    "allows late pre-boarding cancellation and rejects it after BOARD=%s",
+    async (boarded) => {
+      const booking = {
+        id: "b",
+        tripId: "t",
+        passengerId: "p",
+        status: "CONFIRMED",
+        transitionVersion: 1,
+        plannedPickupTime: new Date("2026-10-25T10:00:00Z"),
+        bookingCode: "RS",
+      };
+      const trip = { id: "t", driverId: "d", status: "IN_PROGRESS" };
+      const save = jest.fn(async () => booking),
+        enqueue = jest.fn(),
+        invalidate = jest.fn();
+      const manager = {
+        query: async (sql: string) =>
+          sql.includes("clock_timestamp")
+            ? [{ now: new Date("2026-10-25T10:20:00Z") }]
+            : boarded
+              ? [{ id: "board" }]
+              : [],
+        getRepository: (entity: { name: string }) => ({
+          findOne: async () => (entity.name === "Trip" ? trip : booking),
+          save,
+        }),
+      };
+      const db = {
+        getRepository: () => ({ findOne: async () => booking }),
+        transaction: async (fn: (m: unknown) => unknown) => fn(manager),
+      };
+      const service = new BookingCommandService(
+        db as never,
+        {} as never,
+        { enqueue } as never,
+        undefined,
+        undefined,
+        { invalidate } as never,
+      );
+      if (boarded) {
+        await expect(
+          service.cancel("p", "b", "Changed plans"),
+        ).rejects.toThrow();
+        expect(save).not.toHaveBeenCalled();
+        expect(enqueue).not.toHaveBeenCalled();
+      } else {
+        await expect(
+          service.cancel("p", "b", "Changed plans"),
+        ).resolves.toMatchObject({
+          status: "CANCELLED",
+          cancellationReasonCode: "PICKUP_DELAYED",
+          cancellationExplanation: "Changed plans",
+        });
+        expect(invalidate).toHaveBeenCalledWith("b");
+        expect(enqueue).toHaveBeenCalledTimes(1);
+      }
+    },
+  );
+});

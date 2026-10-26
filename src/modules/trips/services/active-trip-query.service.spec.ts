@@ -46,6 +46,8 @@ it("filters passenger view to their segment and never includes other passenger i
     latitude: 10,
     longitude: 106,
     passengerName: "Private name",
+    passengerPhone: "0901234567",
+    passengerAvatarUrl: "private-avatar",
   });
   const itinerary = {
     legs: async () => [],
@@ -70,5 +72,73 @@ it("filters passenger view to their segment and never includes other passenger i
     "mine-d",
   ]);
   expect(view.milestones.every((m) => !m.passengerName)).toBe(true);
+  expect(
+    view.milestones.every((m) => !m.passengerPhone && !m.passengerAvatarUrl),
+  ).toBe(true);
   expect(view.pendingCount).toBe(0);
 });
+it("enriches only the authorized driver view with batched passenger contacts", async () => {
+  const contacts = {
+    load: jest.fn(
+      async () =>
+        new Map([
+          [
+            "booking",
+            {
+              passengerPhone: "0901234567",
+              passengerAvatarUrl: "signed-avatar",
+            },
+          ],
+        ]),
+    ),
+  };
+  const milestone = {
+    id: "pickup",
+    bookingId: "booking",
+    type: "PICKUP",
+    label: "FPT",
+    latitude: 10,
+    longitude: 106,
+    routeMeters: 100,
+  };
+  const service = new ActiveTripQueryService(
+    {
+      query: async (sql: string) =>
+        sql.includes("clock_timestamp()")
+          ? [{ id: "trip", driver_id: "driver", status: "IN_PROGRESS" }]
+          : [{ n: 0 }],
+    } as never,
+    { getJsonStrict: async () => null } as never,
+    { getAppSettings: async () => ({ activeGpsMaxAgeSeconds: 30 }) } as never,
+    { legs: async () => [], milestones: async () => [milestone] } as never,
+    contacts as never,
+  );
+  const result = await service.getView("driver", "trip");
+  expect(contacts.load).toHaveBeenCalledWith("driver", "trip", ["booking"]);
+  expect(result.milestones[0]).toMatchObject({
+    passengerPhone: "0901234567",
+    passengerAvatarUrl: "signed-avatar",
+  });
+});
+
+for (const driver of [true, false]) {
+  it(`clips remaining ${driver ? 'driver' : 'passenger'} route using validated progress`, async () => {
+    const progress = { quality: 'USABLE', routeLegId: 'leg', fraction: 0.4, routeMeters: 40,
+      latitude: 10, longitude: 106, accuracyMeters: 5, sampledAt: new Date(), receivedAt: new Date(), sampleSequence: 1 };
+    const query = jest.fn(async (sql: string, _params?: unknown[]) => {
+      if (sql.includes('clock_timestamp()')) return [{ id: 'trip', driver_id: 'driver', booking_id: 'mine', status: 'IN_PROGRESS', route_polyline: 'full' }];
+      if (sql.includes('ST_AsEncodedPolyline')) return [{ polyline: 'remaining' }];
+      return [{ n: 0 }];
+    });
+    const service = new ActiveTripQueryService({ query } as never,
+      { getJsonStrict: async () => progress } as never,
+      { getAppSettings: async () => ({ activeGpsMaxAgeSeconds: 30, activeGpsFutureSkewSeconds: 5 }) } as never,
+      { legs: async () => [{ id: 'leg', sequence: 2, distanceMeters: 100, durationSeconds: 10, coordinates: [] }], milestones: async () => [] } as never);
+    const result = await service.getView(driver ? 'driver' : 'passenger', 'trip');
+    expect(result).toMatchObject({ fullRoutePolyline: 'full', routePolyline: 'remaining' });
+    const clip = query.mock.calls.find(([sql]) => sql.includes('ST_AsEncodedPolyline'))!;
+    expect(clip[1]).toContain(2);
+    expect(clip[1]).toContain(0.4);
+    expect(clip[0]).toContain('ST_LineSubstring');
+  });
+}

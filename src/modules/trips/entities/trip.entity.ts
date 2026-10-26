@@ -24,6 +24,17 @@ export class Trip {
   @Field(() => Date, { nullable: true })
   @Column({ name: "actual_started_at", type: "timestamptz", nullable: true })
   actualStartedAt?: Date;
+  @Field(() => Date, { nullable: true })
+  @Column({ name: "actual_completed_at", type: "timestamptz", nullable: true })
+  actualCompletedAt?: Date;
+  @Column({
+    name: "platform_fee_percent_snapshot",
+    type: "numeric",
+    precision: 5,
+    scale: 2,
+    nullable: true,
+  })
+  platformFeePercentSnapshot?: string;
 
   @Field(() => ID)
   @PrimaryGeneratedColumn("uuid")

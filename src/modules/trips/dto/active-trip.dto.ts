@@ -45,18 +45,28 @@ export class ActiveMilestone {
   @Field(() => Date, { nullable: true }) eta?: Date;
   @Field(() => Int, { nullable: true }) seats?: number;
   @Field({ nullable: true }) passengerName?: string;
+  @Field(() => String, { nullable: true }) passengerPhone?: string | null;
+  @Field(() => String, { nullable: true }) passengerAvatarUrl?: string | null;
   @Field(() => ID, { nullable: true }) bookingId?: string;
+  @Field(() => Date, { nullable: true }) arrivedAt?: Date;
+  @Field(() => Date, { nullable: true }) restArrivedAt?: Date;
+  @Field(() => Date, { nullable: true }) restDepartureAt?: Date;
   waitSeconds?: number;
 }
 @ObjectType()
 export class ActiveTripView {
+  @Field(() => ID, { nullable: true }) nextMilestoneId?: string;
+  @Field(() => [String], { nullable: true }) allowedActions?: string[];
+  @Field({ nullable: true }) actionBlockedReason?: string;
   @Field(() => ID) tripId: string;
   @Field(() => ID) viewerId: string;
   @Field() role: string;
   @Field(() => ID, { nullable: true }) bookingId?: string;
+  @Field(() => Date, { nullable: true }) boardedAt?: Date;
   @Field() status: string;
   @Field(() => Date, { nullable: true }) actualStartedAt?: Date;
   @Field({ nullable: true }) routePolyline?: string;
+  @Field({ nullable: true }) fullRoutePolyline?: string;
   @Field(() => ActivePosition, { nullable: true }) position?: ActivePosition;
   @Field() positionQuality: string;
   @Field(() => [ActiveMilestone]) milestones: ActiveMilestone[];
@@ -65,5 +75,6 @@ export class ActiveTripView {
   @Field(() => Int) uploadSeconds: number;
   @Field(() => Int) stationarySeconds: number;
   @Field(() => Int) gpsMaxAgeSeconds: number;
+  @Field(() => Int, { nullable: true }) proximityMeters?: number;
   @Field(() => Float, { nullable: true }) distanceToNextMeters?: number;
 }

@@ -1,5 +1,5 @@
-import { TripBaselineService } from '../../maps/services/trip-baseline.service';
-import { RouteProximityService } from '../../maps/services/route-proximity.service';
+import { TripBaselineService } from "../../maps/services/trip-baseline.service";
+import { RouteProximityService } from "../../maps/services/route-proximity.service";
 import {
   Injectable,
   BadRequestException,
@@ -9,35 +9,35 @@ import {
   Optional,
   HttpException,
   ServiceUnavailableException,
-} from '@nestjs/common';
-import { InjectQueue } from '@nestjs/bullmq';
-import { Queue } from 'bullmq';
-import { DataSource, EntityManager } from 'typeorm';
-import { CreateTripInput } from '../dto/create-trip.input';
-import { Trip } from '../entities/trip.entity';
-import { TripStop } from '../entities/trip-stop.entity';
-import { TripPricing } from '../entities/trip-pricing.entity';
-import { StopType } from '../enums/stop-type.enum';
-import { TripStatus } from '../enums/trip-status.enum';
-import { LuggageCapacity } from '../enums/luggage-capacity.enum';
-import { VehicleType } from '../../vehicles/enums/vehicle-type.enum';
-import { VehiclesService } from '../../vehicles/services/vehicles.service';
-import { TripRoutingService } from '../../maps/services/trip-routing.service';
-import { SettingsService } from '../../settings/services/settings.service';
-import { buildTripSchedule } from '../engines/trip-schedule.engine';
-import { TripRouteLeg } from '../entities/trip-route-leg.entity';
-import { TripLeg } from '../entities/trip-leg.entity';
-import { DriverProfile } from '../../drivers/entities/driver-profile.entity';
-import { driverSuspensionMessage } from '../../drivers/driver-suspension';
-import { Vehicle } from '../../vehicles/entities/vehicle.entity';
-import { VerificationStatus } from '../../../common/enums/verification-status.enum';
-import { assertTripHorizon } from '../utils/trip-horizon';
+} from "@nestjs/common";
+import { InjectQueue } from "@nestjs/bullmq";
+import { Queue } from "bullmq";
+import { DataSource, EntityManager } from "typeorm";
+import { CreateTripInput } from "../dto/create-trip.input";
+import { Trip } from "../entities/trip.entity";
+import { TripStop } from "../entities/trip-stop.entity";
+import { TripPricing } from "../entities/trip-pricing.entity";
+import { StopType } from "../enums/stop-type.enum";
+import { TripStatus } from "../enums/trip-status.enum";
+import { LuggageCapacity } from "../enums/luggage-capacity.enum";
+import { VehicleType } from "../../vehicles/enums/vehicle-type.enum";
+import { VehiclesService } from "../../vehicles/services/vehicles.service";
+import { TripRoutingService } from "../../maps/services/trip-routing.service";
+import { SettingsService } from "../../settings/services/settings.service";
+import { buildTripSchedule } from "../engines/trip-schedule.engine";
+import { TripRouteLeg } from "../entities/trip-route-leg.entity";
+import { TripLeg } from "../entities/trip-leg.entity";
+import { DriverProfile } from "../../drivers/entities/driver-profile.entity";
+import { driverSuspensionMessage } from "../../drivers/driver-suspension";
+import { Vehicle } from "../../vehicles/entities/vehicle.entity";
+import { VerificationStatus } from "../../../common/enums/verification-status.enum";
+import { assertTripHorizon } from "../utils/trip-horizon";
 import {
   TRIP_LIFECYCLE_QUEUE,
   JOB_TRIP_DEPARTURE_REMINDER,
   JOB_TRIP_NO_SHOW_CHECK,
   TRIP_NO_SHOW_GRACE_MS,
-} from '../queues/trip-lifecycle.constants';
+} from "../queues/trip-lifecycle.constants";
 
 /** Khoảng đệm an toàn giữa 2 chuyến của cùng tài xế / xe để tránh trùng lịch và đảm bảo nghỉ ngơi. */
 export const SCHEDULE_CONFLICT_BUFFER_MINUTES = 30;
@@ -62,19 +62,23 @@ export class TripsService {
     // 1. Kiểm tra phương tiện và quyền sở hữu
     const vehicle = await this.vehiclesService.findVehicleById(input.vehicleId);
     if (!vehicle) {
-      throw new NotFoundException('Không tìm thấy thông tin phương tiện');
+      throw new NotFoundException("Không tìm thấy thông tin phương tiện");
     }
 
     if (vehicle.driverProfile?.userId !== driverId) {
-      throw new ForbiddenException('Bạn không sở hữu phương tiện này');
+      throw new ForbiddenException("Bạn không sở hữu phương tiện này");
     }
 
     if (vehicle.verificationStatus !== VerificationStatus.APPROVED) {
-      throw new ForbiddenException('Phương tiện chưa được phê duyệt giấy tờ kiểm định');
+      throw new ForbiddenException(
+        "Phương tiện chưa được phê duyệt giấy tờ kiểm định",
+      );
     }
 
     if (!vehicle.isActive) {
-      throw new ForbiddenException('Phương tiện này hiện đang ở trạng thái ngừng hoạt động');
+      throw new ForbiddenException(
+        "Phương tiện này hiện đang ở trạng thái ngừng hoạt động",
+      );
     }
 
     // 2. Kiểm tra số ghế đăng ký (trừ 1 ghế tài xế)
@@ -92,7 +96,9 @@ export class TripsService {
       input.luggageAllowed !== LuggageCapacity.SMALL &&
       input.luggageAllowed !== LuggageCapacity.NO_LUGGAGE
     ) {
-      throw new BadRequestException('Phương tiện xe máy chỉ cho phép mang theo tối đa balo nhỏ.');
+      throw new BadRequestException(
+        "Phương tiện xe máy chỉ cho phép mang theo tối đa balo nhỏ.",
+      );
     }
 
     // Một snapshot chính sách cho toàn request: kiểm tra giá/giờ và lịch nghỉ
@@ -103,7 +109,8 @@ export class TripsService {
     assertTripHorizon(departureDate);
     if (
       !Number.isFinite(departureDate.getTime()) ||
-      departureDate.getTime() < Date.now() + settings.minDepartureLeadMinutes * 60000
+      departureDate.getTime() <
+        Date.now() + settings.minDepartureLeadMinutes * 60000
     )
       throw new BadRequestException(
         `Thời gian khởi hành phải sau thời điểm hiện tại ít nhất ${settings.minDepartureLeadMinutes} phút.`,
@@ -119,7 +126,9 @@ export class TripsService {
     // Gọi provider trước khi giữ khóa DB để không chặn tài xế/xe lâu.
     // Sau khi lấy khóa vẫn phải kiểm tra lại quyền, giờ và xung đột lịch.
     if ((input.waypoints?.length ?? 0) > 0 && !input.baselineRouteId)
-      throw new BadRequestException('Vui lòng xác nhận tuyến trước khi thêm điểm nghỉ.');
+      throw new BadRequestException(
+        "Vui lòng xác nhận tuyến trước khi thêm điểm nghỉ.",
+      );
     const reference = input.baselineRouteId
       ? await this.baseline.resolve(
           driverId,
@@ -142,9 +151,19 @@ export class TripsService {
             input.destination,
             input.waypoints ?? [],
           );
-    if (route.legs.some(leg => leg.points.length < 2 || !leg.points.some((point, index) => index > 0 &&
-      (Number(point.latitude) !== Number(leg.points[0].latitude) || Number(point.longitude) !== Number(leg.points[0].longitude)))))
-      throw new BadRequestException('Dữ liệu chặng của tuyến không hợp lệ');
+    if (
+      route.legs.some(
+        (leg) =>
+          leg.points.length < 2 ||
+          !leg.points.some(
+            (point, index) =>
+              index > 0 &&
+              (Number(point.latitude) !== Number(leg.points[0].latitude) ||
+                Number(point.longitude) !== Number(leg.points[0].longitude)),
+          ),
+      )
+    )
+      throw new BadRequestException("Dữ liệu chặng của tuyến không hợp lệ");
     const schedule = buildTripSchedule(
       departureDate,
       route.legs.map((leg) => leg.durationSeconds),
@@ -162,18 +181,23 @@ export class TripsService {
       resultTrip = await this.dataSource.transaction(async (manager) => {
         const profile = await manager.findOne(DriverProfile, {
           where: { userId: driverId },
-          lock: { mode: 'pessimistic_write' },
+          lock: { mode: "pessimistic_write" },
         });
         if (
           !profile ||
           profile.verificationStatus !== VerificationStatus.APPROVED
         )
-          throw new ForbiddenException('Hồ sơ tài xế chưa được phê duyệt.');
-        if (profile.suspendedUntil && profile.suspendedUntil.getTime() > Date.now())
-          throw new ForbiddenException(driverSuspensionMessage(profile.suspendedUntil));
+          throw new ForbiddenException("Hồ sơ tài xế chưa được phê duyệt.");
+        if (
+          profile.suspendedUntil &&
+          profile.suspendedUntil.getTime() > Date.now()
+        )
+          throw new ForbiddenException(
+            driverSuspensionMessage(profile.suspendedUntil),
+          );
         const lockedVehicle = await manager.findOne(Vehicle, {
           where: { id: input.vehicleId },
-          lock: { mode: 'pessimistic_write' },
+          lock: { mode: "pessimistic_write" },
         });
         if (
           !lockedVehicle ||
@@ -181,15 +205,21 @@ export class TripsService {
           !lockedVehicle.isActive ||
           lockedVehicle.verificationStatus !== VerificationStatus.APPROVED
         )
-          throw new ForbiddenException('Phương tiện không còn đủ điều kiện đăng chuyến.');
+          throw new ForbiddenException(
+            "Phương tiện không còn đủ điều kiện đăng chuyến.",
+          );
         if (
-          input.totalSeatsOffered > Math.max(1, lockedVehicle.seatCapacity - 1) ||
+          input.totalSeatsOffered >
+            Math.max(1, lockedVehicle.seatCapacity - 1) ||
           lockedVehicle.vehicleType !== vehicle.vehicleType
         )
           throw new BadRequestException(
-            'Thông tin phương tiện đã thay đổi. Vui lòng kiểm tra lại.',
+            "Thông tin phương tiện đã thay đổi. Vui lòng kiểm tra lại.",
           );
-        if (departureDate.getTime() < Date.now() + settings.minDepartureLeadMinutes * 60000)
+        if (
+          departureDate.getTime() <
+          Date.now() + settings.minDepartureLeadMinutes * 60000
+        )
           throw new BadRequestException(
             `Thời gian khởi hành phải sau thời điểm hiện tại ít nhất ${settings.minDepartureLeadMinutes} phút. Vui lòng chọn lại giờ khởi hành.`,
           );
@@ -201,9 +231,13 @@ export class TripsService {
           arrivalDate,
           manager,
         );
-        const routeCoordinates = route.points.map((p) => [p.longitude, p.latitude]);
+        const routeCoordinates = route.points.map((p) => [
+          p.longitude,
+          p.latitude,
+        ]);
 
         const trip = manager.create(Trip, {
+          platformFeePercentSnapshot: settings.platformFeePercent.toFixed(2),
           driverId,
           vehicleId: input.vehicleId,
           departureTime: departureDate,
@@ -220,7 +254,7 @@ export class TripsService {
           driverNotes: input.driverNotes,
           routePolyline: route.polyline,
           routeGeometry: {
-            type: 'LineString',
+            type: "LineString",
             coordinates: routeCoordinates,
           },
           totalDistanceKm: route.distanceKm,
@@ -244,8 +278,11 @@ export class TripsService {
           latitude: input.origin.latitude,
           longitude: input.origin.longitude,
           location: {
-            type: 'Point',
-            coordinates: [Number(input.origin.longitude), Number(input.origin.latitude)],
+            type: "Point",
+            coordinates: [
+              Number(input.origin.longitude),
+              Number(input.origin.latitude),
+            ],
           },
           plannedArrivalTime: departureDate,
           plannedDepartureTime: departureDate,
@@ -270,7 +307,7 @@ export class TripsService {
               latitude: wp.latitude,
               longitude: wp.longitude,
               location: {
-                type: 'Point',
+                type: "Point",
                 coordinates: [Number(wp.longitude), Number(wp.latitude)],
               },
               plannedArrivalTime: planned.plannedArrivalTime,
@@ -290,16 +327,25 @@ export class TripsService {
           latitude: input.destination.latitude,
           longitude: input.destination.longitude,
           location: {
-            type: 'Point',
-            coordinates: [Number(input.destination.longitude), Number(input.destination.latitude)],
+            type: "Point",
+            coordinates: [
+              Number(input.destination.longitude),
+              Number(input.destination.latitude),
+            ],
           },
           plannedArrivalTime: arrivalDate,
           plannedDepartureTime: arrivalDate,
         });
         stopsToCreate.push(destinationStop);
 
-        if (route.legs.length !== stopsToCreate.length - 1 || route.legs.some((leg, index) => leg.sequenceOrder !== index || leg.distanceMeters <= 0))
-          throw new BadRequestException('Dữ liệu chặng của tuyến không hợp lệ');
+        if (
+          route.legs.length !== stopsToCreate.length - 1 ||
+          route.legs.some(
+            (leg, index) =>
+              leg.sequenceOrder !== index || leg.distanceMeters <= 0,
+          )
+        )
+          throw new BadRequestException("Dữ liệu chặng của tuyến không hợp lệ");
         const savedStops = await manager.save(TripStop, stopsToCreate);
         const savedRouteLegs = await manager.save(
           TripRouteLeg,
@@ -310,7 +356,7 @@ export class TripsService {
               distanceMeters: leg.distanceMeters,
               durationSeconds: leg.durationSeconds,
               geometry: {
-                type: 'LineString',
+                type: "LineString",
                 coordinates: leg.points.map((p) => [p.longitude, p.latitude]),
               },
             }),
@@ -326,16 +372,26 @@ export class TripsService {
 
         await manager.save(TripPricing, pricing);
 
-        await manager.save(TripLeg, savedRouteLegs.map((leg, index) => manager.create(TripLeg, {
-          tripId: savedTrip.id,
-          routeLegId: leg.id,
-          fromStopId: savedStops[index].id,
-          toStopId: savedStops[index + 1].id,
-          sequenceOrder: leg.sequenceOrder,
-          distanceMeters: leg.distanceMeters,
-          costPerKm: input.costPerKm.toFixed(2),
-          segmentCost: (Math.round(leg.distanceMeters * Math.round(input.costPerKm * 100) / 1000) / 100).toFixed(2),
-        })));
+        await manager.save(
+          TripLeg,
+          savedRouteLegs.map((leg, index) =>
+            manager.create(TripLeg, {
+              tripId: savedTrip.id,
+              routeLegId: leg.id,
+              fromStopId: savedStops[index].id,
+              toStopId: savedStops[index + 1].id,
+              sequenceOrder: leg.sequenceOrder,
+              distanceMeters: leg.distanceMeters,
+              costPerKm: input.costPerKm.toFixed(2),
+              segmentCost: (
+                Math.round(
+                  (leg.distanceMeters * Math.round(input.costPerKm * 100)) /
+                    1000,
+                ) / 100
+              ).toFixed(2),
+            }),
+          ),
+        );
 
         savedTrip.stops = stopsToCreate;
         savedTrip.pricing = pricing;
@@ -344,7 +400,9 @@ export class TripsService {
       });
     } catch (error) {
       if (error instanceof HttpException) throw error;
-      throw new ServiceUnavailableException('Không thể lưu chuyến đi. Vui lòng thử lại sau.');
+      throw new ServiceUnavailableException(
+        "Không thể lưu chuyến đi. Vui lòng thử lại sau.",
+      );
     }
 
     // 8. Lên lịch BullMQ Delayed Jobs cho vòng đời chuyến đi
@@ -353,7 +411,10 @@ export class TripsService {
     return resultTrip;
   }
 
-  private async scheduleTripLifecycleJobs(trip: Trip, driverId: string): Promise<void> {
+  private async scheduleTripLifecycleJobs(
+    trip: Trip,
+    driverId: string,
+  ): Promise<void> {
     if (!this.tripLifecycleQueue) {
       return;
     }
@@ -372,7 +433,7 @@ export class TripsService {
           jobId: `reminder-${trip.id}`,
           removeOnComplete: true,
           attempts: 3,
-          backoff: { type: 'exponential', delay: 1000 },
+          backoff: { type: "exponential", delay: 1000 },
         },
       );
 
@@ -384,7 +445,7 @@ export class TripsService {
           jobId: `no-show-${trip.id}`,
           removeOnComplete: true,
           attempts: 3,
-          backoff: { type: 'exponential', delay: 1000 },
+          backoff: { type: "exponential", delay: 1000 },
         },
       );
 
@@ -392,7 +453,9 @@ export class TripsService {
         `Đã lên lịch 2 lifecycle jobs cho chuyến xe ${trip.id} (Nhắc nhở: ${reminderDelay}ms, No-Show: ${noShowDelay}ms)`,
       );
     } catch (err: any) {
-      this.logger.warn(`Không thể lên lịch BullMQ job cho chuyến xe ${trip.id}: ${err.message}`);
+      this.logger.warn(
+        `Không thể lên lịch BullMQ job cho chuyến xe ${trip.id}: ${err.message}`,
+      );
     }
   }
 
@@ -413,21 +476,21 @@ export class TripsService {
 
     const conflictingTrip = await manager
       .getRepository(Trip)
-      .createQueryBuilder('trip')
-      .where('(trip.driverId = :driverId OR trip.vehicleId = :vehicleId)', {
+      .createQueryBuilder("trip")
+      .where("(trip.driverId = :driverId OR trip.vehicleId = :vehicleId)", {
         driverId,
         vehicleId,
       })
-      .andWhere('trip.status IN (:...activeStatuses)', {
+      .andWhere("trip.status IN (:...activeStatuses)", {
         activeStatuses: [TripStatus.PUBLISHED, TripStatus.IN_PROGRESS],
       })
-      .andWhere('trip.departureTime <= :windowEnd', { windowEnd })
-      .andWhere('trip.estimatedArrivalTime >= :windowStart', { windowStart })
+      .andWhere("trip.departureTime <= :windowEnd", { windowEnd })
+      .andWhere("trip.estimatedArrivalTime >= :windowStart", { windowStart })
       .getOne();
 
     if (conflictingTrip) {
       throw new BadRequestException(
-        'Tài xế hoặc phương tiện đã có chuyến đi khác trong khung giờ này (cần cách tối thiểu 30 phút giữa các chuyến để đảm bảo an toàn nghỉ ngơi)',
+        "Tài xế hoặc phương tiện đã có chuyến đi khác trong khung giờ này (cần cách tối thiểu 30 phút giữa các chuyến để đảm bảo an toàn nghỉ ngơi)",
       );
     }
   }
@@ -440,22 +503,27 @@ export class TripsService {
 
     return this.dataSource.getRepository(Trip).find({
       where,
-      relations: ['stops', 'pricing', 'vehicle', 'vehicle.driverProfile'],
-      order: { departureTime: 'DESC' },
+      relations: ["stops", "pricing", "vehicle", "vehicle.driverProfile"],
+      order: { departureTime: "DESC" },
     });
   }
 
   async findTripById(id: string): Promise<Trip> {
     const trip = await this.dataSource.getRepository(Trip).findOne({
       where: { id },
-      relations: ['stops', 'pricing', 'vehicle', 'vehicle.driverProfile', 'driver'],
+      relations: [
+        "stops",
+        "pricing",
+        "vehicle",
+        "vehicle.driverProfile",
+        "driver",
+      ],
     });
 
     if (!trip) {
-      throw new NotFoundException('Không tìm thấy chuyến đi');
+      throw new NotFoundException("Không tìm thấy chuyến đi");
     }
 
     return trip;
   }
-
 }
