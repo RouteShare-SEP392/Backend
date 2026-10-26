@@ -25,7 +25,7 @@
 - Keep module services and their unit tests in `src/modules/<module>/services/`; keep queue processors in `queues/`.
 - Use a NestJS/GraphQL code-first modular monolith with TypeORM/PostgreSQL/PostGIS. Keep resolvers thin; business logic belongs in services/domain engines.
 - Keep core/events for meaningful business milestones; notification delivery may be called directly from its owning BullMQ job. Never emit events for pure CRUD. Do not introduce microservices or Kafka; retain Redis for OTP and BullMQ for recurring trips.
-- RabbitMQ is not a mandatory project objective. Booking enqueues BullMQ notification jobs after committing state; the API hosts the processor. The commit-to-enqueue gap is best effort. Persist both in-app notifications idempotently before best-effort Firebase push.
+- RabbitMQ is not a mandatory project objective. The approved target for booking and trip notifications is transactional PostgreSQL inbox plus push outbox, dispatched by API-hosted BullMQ workers. Business writers persist inbox/outbox in their owning transaction; apply the additive migration before upgraded writers run and reconcile retained legacy queue failures before cutover.
 - Trip lifecycle BullMQ jobs use the shared notification delivery service directly; retain core/events. Persist trip inbox rows before best-effort push.
 - Every booking state change notifies both passenger and driver in-app, including the actor; phone push is best effort.
 - Before planned pickup, passengers may cancel PENDING/CONFIRMED bookings; drivers may reject PENDING or cancel CONFIRMED bookings. Post-boarding cancellation is a separate workflow.
@@ -93,3 +93,5 @@
 - Active maps use validated saved-route progress: blue remaining relevant route, grey context/traveled route, vehicle arrow, and server-BOARD-driven passenger presentation. See master context.
 
 - Live progress fractions must match saved PostGIS geometry fractions; resolve itinerary milestones by events, never GPS overshoot.
+
+- PostgreSQL outbox plus BullMQ covers booking and trip lifecycle notices; use the approved design defaults in master context. Provider acceptance is not device delivery; notification-push is the sole runtime delivery queue; reconcile retained legacy jobs before cutover.

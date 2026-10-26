@@ -63,3 +63,7 @@ The seed migration is recovery/bootstrap behavior only: `ON CONFLICT DO NOTHING`
 ### Booking settlement fee
 
 `platformFeePercent` → `platform_fee_percent`: default 10, range 0–100, up to two decimals. Read on publishing and snapshot `trips.platform_fee_percent_snapshot`; completion applies that snapshot per booking to finalized base fare. Admin changes do not rewrite published trips. Migration seeds the missing row without overriding admin values and initializes previously unsnapshotted trips to the initial 10% policy. Proximity and four-digit boarding security now have runtime consumers; active-trip release remains gated on native acceptance.
+
+### Notification push delivery (technical constants)
+
+Implemented in the shared PostgreSQL/BullMQ path: immediate enqueue, recovery every 30 seconds, batches of 100, worker concurrency 5, 120-second renewable leases, five sends per device/generation, exponential retry from 2 seconds plus jitter, and a 24-hour push deadline. Failed Redis job retention is 7 days/10,000 jobs; persisted device outcomes remain in PostgreSQL. These are technical delivery constants, not new editable system settings; no policy snapshot or GraphQL configuration fields are introduced. Firebase SDK transport retries may perform multiple HTTP requests inside one counted worker send.

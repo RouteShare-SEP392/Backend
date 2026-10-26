@@ -29,8 +29,9 @@
 - **Database**: TypeORM with Azure Database for PostgreSQL Flexible Server + PostGIS (Geometry & Spatial indexing).
 - **File & Media Storage**: Azure Blob Storage with SAS URL upload for KYC documents, vehicle photos, and user avatars.
 - **Caching & Queues**: Redis for Phone OTP storage (5-minute TTL), BullMQ / Cron job queue for recurring trips, and search caching.
-- **Booking notifications (confirmed 21/10/2026)**: Commit booking state and seat capacity first, then enqueue an immediate BullMQ job. The API hosts its processor, which idempotently persists one in-app notification for each stakeholder and sends best-effort Firebase push after commit. Retry transient job failures; a crash or Redis failure between booking commit and enqueue can lose the notification and is an accepted best-effort tradeoff. No booking notification outbox or separate worker process is required.
-- **Booking notification recipients (confirmed 20/10/2026; delivery revised 21/10/2026)**: Every successfully enqueued booking state change creates an in-app notification for both the passenger and the driver, including the actor. This applies to PENDING, CONFIRMED, REJECTED, CANCELLED, and EXPIRED. BullMQ retries failed jobs and retains exhausted jobs for inspection; processing must not create duplicates. Phone push remains best effort.
+- Durable push direction and unified scope (confirmed 26/10/2026; implemented in source, database upgrade/native acceptance pending): booking state transitions and trip/active lifecycle notices persist both stakeholder inbox rows and push-outbox intents in the owning PostgreSQL transaction, then dispatch through BullMQ. This supersedes accepting the booking state-commit-to-enqueue loss gap. Provider/device delivery remains best effort; no device receipt is implied by FCM acceptance. Immediately attempt enqueue after commit; a 30-second DB scan recovers missed enqueue work (confirmed 26/10/2026). Normal delivery does not wait for the scan. Approved operational defaults: five send attempts per device with exponential backoff from 2 seconds plus jitter, a 24-hour send deadline with current-state relevance checks, and failed Redis-job retention of 7 days/10,000 jobs. Full approved design: `Backend/docs/superpowers/specs/2026-10-26-notification-push-outbox-design.md` (workspace-relative). Migration `1793155200000-AddNotificationPushOutbox` installs the new tables; apply pending migrations before restarting upgraded business writers. Notification runtime uses only the notification-push queue; the legacy booking queue producer/processor and their obsolete specs are removed (confirmed 26/10/2026). Cutover inspection found no waiting/active/delayed/paused/prioritized jobs, but one failed legacy job was preserved in Redis; inspect/reconcile it with the previous version before deployment if required, never silently discard it. Provider acceptance is recorded per device; attempts survive Redis loss. Administrative replay is an authorization-checked service boundary without a new UI or public endpoint.
+- **Booking notifications (legacy implementation from 21/10/2026; target superseded 26/10/2026)**: Commit booking state and seat capacity first, then enqueue an immediate BullMQ job. The API hosts its processor, which idempotently persists one in-app notification for each stakeholder and sends best-effort Firebase push after commit. Retry transient job failures; a crash or Redis failure between booking commit and enqueue can lose the notification and is a legacy best-effort gap to be removed by the approved unified outbox design. No separate worker process is required.
+- **Booking notification recipients (confirmed 20/10/2026; delivery revised 21/10/2026)**: Every committed booking state change creates an in-app notification for both the passenger and the driver, including the actor. This applies to PENDING, CONFIRMED, REJECTED, CANCELLED, and EXPIRED. BullMQ retries failed jobs and retains exhausted jobs for inspection; processing must not create duplicates. Phone push remains best effort.
 - **Booking cancellation and rejection (confirmed 20/10/2026)**: Before the planned passenger pickup, a passenger may cancel a PENDING or CONFIRMED booking. A driver may reject a PENDING request or cancel a CONFIRMED booking. Cancellation/rejection after boarding belongs to a later workflow. Each successful transition emits its booking event and notifies both stakeholders.
 - **Driver rejection UX and active-trip boundary (confirmed 21/10/2026)**: Driver rejection uses reason code DRIVER_DECLINED plus an optional short explanation. FE presents exactly three editable text suggestions, selecting the generic one by default; the driver may keep or edit it without having to type. Automatic capacity rejection uses SEATS_UNAVAILABLE and no driver explanation. EXPIRED derives from the planned pickup deadline and needs no driver input. In this release, booking requests and approval belong to a PUBLISHED trip's detail screen, with a pending count on the driver's trip list. Booking/approval while IN_PROGRESS and live navigation are a later design; do not imply they work now.
 - **Booking estimate refresh (confirmed 20/10/2026)**: Compute `estimated_total_amount` at request creation from the requested party plus currently CONFIRMED occupants across the traveled partial intervals; other PENDING requests do not enter the expected occupancy. Recompute and persist the estimate when a manual request is confirmed, and show the changed estimate to the passenger. Neither estimate is a fixed payable fare; final settlement uses actual boarded occupancy after the trip.
@@ -91,9 +92,9 @@ This diagram includes implemented structures and future product design (for exam
 
 For an existing/restored database, back up first, inspect the recorded TypeORM migrations, and apply only pending migrations from the Backend repository. Do not copy this diagram over existing tables, enable synchronization, or mark migrations as applied to bypass a mismatch. A database created manually from DBML must be reconciled before running upgrades; the current migration chain assumes its original base schema (including users), not a completely empty database.
 
-See `Backend/docs/database-schema-and-upgrade.md` in the workspace (`docs/database-schema-and-upgrade.md` inside Backend) for commands and read-only verification. The latest migration covered here is `1792886400000-AddBookingRejectionDetails`.
+See `Backend/docs/database-schema-and-upgrade.md` in the workspace (`docs/database-schema-and-upgrade.md` inside Backend) for commands and read-only verification. The latest migration covered here is `1793155200000-AddNotificationPushOutbox`; it follows active-trip/journey migrations.
 
-Active notifications use `notifications` plus BullMQ/Redis. `notification_outbox` is retired; older RabbitMQ audit tables may remain only when preserved by the retirement migration. They are not active queues and must not be recreated from an old diagram.
+Active notifications use transactional `notifications`, `notification_push_outbox`, `notification_push_devices` and audit-only `notification_push_replays`, with BullMQ/Redis dispatch. `notification_outbox` is retired; older RabbitMQ audit tables may remain only when preserved by the retirement migration. They are not active queues and must not be recreated from an old diagram.
 
 ```dbml
 // =====================================================
@@ -951,6 +952,41 @@ Table notifications {
   }
 }
 
+// Push intents and provider outcomes are separate from notification read state.
+Table notification_push_outbox {
+  notification_id uuid [pk, ref: > notifications.id]
+  state text [not null, default: 'PENDING']
+  available_at timestamptz [not null]
+  expires_at timestamptz [not null]
+  dispatch_until timestamptz
+  lease_until timestamptz
+  fence uuid
+  generation int [not null, default: 0]
+  devices_snapshotted boolean [not null, default: false]
+  last_error_code text
+  created_at timestamptz [not null]
+  updated_at timestamptz [not null]
+}
+Table notification_push_devices {
+  notification_id uuid [not null, ref: > notification_push_outbox.notification_id]
+  token_id uuid [not null, note: 'Historical identity; deliberately no token FK']
+  token_fingerprint text [not null]
+  state text [not null, default: 'PENDING']
+  attempts int [not null, default: 0]
+  last_error_code text
+  updated_at timestamptz [not null]
+  indexes { (notification_id, token_id) [pk] }
+}
+Table notification_push_replays {
+  id uuid [pk]
+  notification_id uuid [not null, ref: > notification_push_outbox.notification_id]
+  actor_id uuid [not null, ref: > users.id]
+  reason text [not null]
+  generation int [not null]
+  device_outcomes jsonb [not null]
+  created_at timestamptz [not null]
+}
+
 Table user_push_tokens {
   id uuid [pk]
   user_id uuid [not null]
@@ -1139,7 +1175,7 @@ Ref: system_settings.updated_by > users.id
 
 
 ## Implementation boundary: lifecycle/notification hardening (08/10/2026)
-- Trip expiry and its unpenalized violation record are committed atomically. Notification events run after commit; delivery retries are at-least-once, not exactly-once or a durable outbox.
+- Trip expiry and its unpenalized violation record are committed atomically. Inbox notifications and push intents share the state transaction; immediate enqueue follows commit, with durable outbox recovery and at-least-once provider submission.
 - Driver no-show recording locks the driver profile and deduplicates by trip/type; strike three changes approval to REJECTED until admin review.
 - Token registration is an atomic upsert. Unregistration requires authenticated ownership, protecting a shared device from stale logout requests.
 - At departure + 15 minutes, lock/recheck the PUBLISHED trip and active bookings. Without CONFIRMED bookings, expire the trip and remaining PENDING requests without a penalty. With CONFIRMED bookings, cancel the trip with DRIVER_NO_SHOW, cancel active bookings with the Vietnamese reason "Tài xế không khởi hành đúng giờ", and record the existing driver penalty in the same transaction. Persist a notification for both parties for each changed booking plus a driver trip notice before commit; push is best effort after commit. Terminal-state retries are no-ops. A persistent one-minute BullMQ recovery job reconciles bounded batches of overdue PUBLISHED trips. Payment/refund processing remains separate.
