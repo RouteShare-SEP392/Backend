@@ -62,7 +62,7 @@ export class BookingOperationService {
         "Đã ghi nhận đến điểm đón",
       );
     });
-    await this.delivery.pushCreated(notices);
+    await this.delivery.enqueueCreated(notices);
     return true;
   }
   async board(actor: string, id: string, code: string): Promise<boolean> {
@@ -108,7 +108,7 @@ export class BookingOperationService {
       );
     });
     if (generation) await this.codes.invalidate(id, generation);
-    await this.delivery.pushCreated(notices);
+    await this.delivery.enqueueCreated(notices);
     return true;
   }
   async alight(actor: string, id: string): Promise<boolean> {
@@ -156,7 +156,7 @@ export class BookingOperationService {
       );
     });
     await this.codes.invalidate(id);
-    await this.delivery.pushCreated(notices);
+    await this.delivery.enqueueCreated(notices);
     return true;
   }
   async reportAbsence(
@@ -209,7 +209,7 @@ export class BookingOperationService {
       );
     });
     await this.codes.invalidate(id);
-    await this.delivery.pushCreated(notices);
+    await this.delivery.enqueueCreated(notices);
     return true;
   }
   private async notify(

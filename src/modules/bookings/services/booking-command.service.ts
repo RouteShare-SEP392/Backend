@@ -17,7 +17,11 @@ import { BookingRejectionReason } from "../enums/booking-rejection-reason.enum";
 import { BOOKING_EVENTS } from "../events/booking-event.constants";
 import { CreateBookingInput } from "../dto/create-booking.input";
 import { BookingRouteService } from "./booking-route.service";
-import { BookingNotificationQueue } from "../../notifications/queues/booking-notification.queue";
+import { BookingNotificationService } from "../../notifications/services/booking-notification.service";
+import {
+  NotificationDeliveryService,
+  CreatedNotification,
+} from "../../notifications/services/notification-delivery.service";
 import { BookingNotificationWork } from "../events/booking-notification-work";
 import {
   FareSpan,
@@ -34,7 +38,8 @@ export class BookingCommandService {
   constructor(
     private readonly db: DataSource,
     private readonly routes: BookingRouteService,
-    private readonly notifications: BookingNotificationQueue,
+    private readonly notifications: BookingNotificationService,
+    private readonly delivery: NotificationDeliveryService,
     private readonly pendingCapacity: PendingCapacityService = new PendingCapacityService(),
     private readonly positions?: TripPositionService,
     private readonly boardingCodes?: BoardingCodeService,
@@ -83,7 +88,7 @@ export class BookingCommandService {
     });
     if (existing) return this.matchRequest(existing, fingerprint);
     try {
-      const result = await this.db.transaction(async (manager) => {
+      const result = await this.notificationTransaction(async (manager) => {
         const trip = await manager.getRepository(Trip).findOne({
           where: { id: input.tripId },
           lock: { mode: "pessimistic_write" },
@@ -115,7 +120,10 @@ export class BookingCommandService {
         // Both times originate from the saved schedule; tolerate only millisecond
         // projection/serialization rounding, never search time or live GPS ETA.
         if (
-          Math.abs(route.pickup.plannedAt.getTime() - input.acceptedPickupTime.getTime()) > 1
+          Math.abs(
+            route.pickup.plannedAt.getTime() -
+              input.acceptedPickupTime.getTime(),
+          ) > 1
         )
           throw new ConflictException(
             "Giờ đón đã thay đổi. Vui lòng xem lại chặng đi và xác nhận giờ đón mới.",
@@ -217,9 +225,7 @@ export class BookingCommandService {
           extraWork: displaced.map((b) => this.capacityRejectionWork(b, trip)),
         };
       });
-      if (result.work) await this.notifications.enqueue(result.work);
-      for (const work of result.extraWork ?? [])
-        await this.notifications.enqueue(work);
+      await this.delivery.enqueueCreated(result.created);
       return result.booking;
     } catch (error) {
       if ((error as { code?: string }).code === "23505") {
@@ -287,7 +293,7 @@ export class BookingCommandService {
       .getRepository(Booking)
       .findOne({ where: { id: bookingId } });
     if (!reference) throw new NotFoundException("Không tìm thấy đặt chỗ.");
-    const result = await this.db.transaction(async (manager) => {
+    const result = await this.notificationTransaction(async (manager) => {
       const trip = await manager.getRepository(Trip).findOne({
         where: { id: reference.tripId },
         lock: { mode: "pessimistic_write" },
@@ -486,10 +492,29 @@ export class BookingCommandService {
       result.booking.status === BookingStatus.CANCELLED
     )
       await this.boardingCodes?.invalidate(bookingId);
-    if (result.work) await this.notifications.enqueue(result.work);
-    for (const work of "extraWork" in result ? result.extraWork : [])
-      await this.notifications.enqueue(work);
+    await this.delivery.enqueueCreated(result.created);
     return result;
+  }
+
+  private notificationTransaction<
+    T extends {
+      work?: BookingNotificationWork | null;
+      extraWork?: BookingNotificationWork[];
+    },
+  >(
+    callback: (manager: EntityManager) => Promise<T>,
+  ): Promise<T & { created: CreatedNotification[] }> {
+    return this.db.transaction(async (manager) => {
+      const result = await callback(manager);
+      const created: CreatedNotification[] = [];
+      for (const work of [result.work, ...(result.extraWork ?? [])]) {
+        if (work)
+          created.push(
+            ...(await this.notifications.persistForBoth(manager, work)),
+          );
+      }
+      return { ...result, created };
+    });
   }
 
   private capacityRejectionWork(

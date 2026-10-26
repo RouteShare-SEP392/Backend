@@ -70,7 +70,7 @@ export class TripOperationService {
       });
       return { trip, created };
     });
-    if (created.length) await this.delivery.pushCreated(created);
+    if (created.length) await this.delivery.enqueueCreated(created);
     return trip;
   }
 }

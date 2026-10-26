@@ -3,6 +3,7 @@ import { Injectable } from "@nestjs/common";
 import { EntityManager } from "typeorm";
 import { BOOKING_EVENTS } from "../../bookings/events/booking-event.constants";
 import { BookingNotificationWork } from "../../bookings/events/booking-notification-work";
+import { TripStatus } from "../../trips/enums/trip-status.enum";
 import { BookingRejectionReason } from "../../bookings/enums/booking-rejection-reason.enum";
 import {
   NotificationDeliveryService,
@@ -18,23 +19,13 @@ export class BookingNotificationService {
     manager: EntityManager,
     work: BookingNotificationWork,
   ): Promise<CreatedNotification[]> {
-    const titles: Record<string, string> = {
-      [BOOKING_EVENTS.REQUESTED]: "Yêu cầu đặt chỗ mới",
-      [BOOKING_EVENTS.CONFIRMED]: "Đặt chỗ đã được xác nhận",
-      [BOOKING_EVENTS.REJECTED]: "Yêu cầu đặt chỗ bị từ chối",
-      [BOOKING_EVENTS.CANCELLED]: "Đặt chỗ đã bị hủy",
-      [BOOKING_EVENTS.EXPIRED]: "Yêu cầu đặt chỗ đã hết hạn",
-    };
-    const title = titles[work.type];
     if (
-      !title ||
       work.passengerId === work.driverId ||
       !work.bookingId ||
       !work.id
     )
       throw new Error("Dữ liệu thông báo đặt chỗ không hợp lệ.");
-    // Load only notification fields, scoped to the immutable job stakeholders.
-    // This also supports jobs enqueued before richer notification content was introduced.
+    // Read saved booking context within the owning transaction, scoped to both stakeholders.
     const [context] = await manager.query(
       `SELECT b.pickup_label AS "pickupLabel",
       b.cancellation_reason_code AS "cancellationReasonCode",b.cancellation_explanation AS "cancellationExplanation",
@@ -57,7 +48,7 @@ export class BookingNotificationService {
       [work.passengerId, "passenger"],
       [work.driverId, "driver"],
     ] as const) {
-      let heading = title;
+      let heading: string;
       let detail = "";
       switch (work.type) {
         case BOOKING_EVENTS.REQUESTED:
@@ -72,7 +63,7 @@ export class BookingNotificationService {
             role === "driver"
               ? `Đã xác nhận ${context.seatsBooked} chỗ cho ${name}`
               : "Tài xế đã xác nhận đặt chỗ";
-          if (context.tripStatus === "IN_PROGRESS") {
+          if (context.tripStatus === TripStatus.IN_PROGRESS) {
             heading =
               role === "passenger"
                 ? "Đặt chỗ đã xác nhận — xe đang di chuyển"
@@ -81,6 +72,7 @@ export class BookingNotificationService {
           }
           break;
         case BOOKING_EVENTS.REJECTED:
+          heading = "Yêu cầu đặt chỗ bị từ chối";
           detail =
             work.rejectionReasonCode ===
             BookingRejectionReason.SEATS_UNAVAILABLE
@@ -108,8 +100,11 @@ export class BookingNotificationService {
             .join(" ");
           break;
         case BOOKING_EVENTS.EXPIRED:
+          heading = "Yêu cầu đặt chỗ đã hết hạn";
           detail = "Đã quá giờ đón dự kiến, yêu cầu chưa được duyệt.";
           break;
+        default:
+          throw new Error("Loại thông báo đặt chỗ không được hỗ trợ.");
       }
       messages.push({
         recipientId,
@@ -124,9 +119,5 @@ export class BookingNotificationService {
       aggregateVersion: work.transitionVersion,
       messages,
     });
-  }
-
-  async pushCreated(created: CreatedNotification[]): Promise<void> {
-    await this.delivery.pushCreated(created);
   }
 }

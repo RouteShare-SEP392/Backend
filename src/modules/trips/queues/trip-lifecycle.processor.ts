@@ -93,7 +93,7 @@ export class TripLifecycleProcessor extends WorkerHost {
         ],
       }),
     );
-    await this.delivery.pushCreated(created);
+    await this.delivery.enqueueCreated(created);
   }
 
   async handleNoShowCheck(data: TripNoShowCheckPayload): Promise<void> {

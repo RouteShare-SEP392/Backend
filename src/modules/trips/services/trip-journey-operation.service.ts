@@ -207,7 +207,7 @@ export class TripJourneyOperationService {
       );
     });
     for (const id of ids) await this.codes.invalidate(id);
-    await this.delivery.pushCreated(notices);
+    await this.delivery.enqueueCreated(notices);
     return true;
   }
 }

@@ -90,7 +90,7 @@ function fixture() {
   };
   const delivery = {
     persist: jest.fn(async () => [{ id: "n" }]),
-    pushCreated: jest.fn(async () => expect(committed).toBe(true)),
+    enqueueCreated: jest.fn(async () => expect(committed).toBe(true)),
   };
   const service = new TripPositionService(
     db as never,
@@ -123,7 +123,7 @@ it("closes a pending passed pickup and persists both-party notices before push",
       ]),
     }),
   );
-  expect(c.delivery.pushCreated).toHaveBeenCalledTimes(1);
+  expect(c.delivery.enqueueCreated).toHaveBeenCalledTimes(1);
 });
 it("does not terminate a pending request from an inaccurate GPS fix", async () => {
   const c = fixture();
@@ -148,5 +148,5 @@ it("fails closed on Redis loss and never pushes a rollback", async () => {
       sampleSequence: 2,
     }),
   ).rejects.toThrow();
-  expect(c.delivery.pushCreated).not.toHaveBeenCalled();
+  expect(c.delivery.enqueueCreated).not.toHaveBeenCalled();
 });

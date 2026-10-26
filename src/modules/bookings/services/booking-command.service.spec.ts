@@ -20,17 +20,26 @@ describe("BookingCommandService.create", () => {
   function creationFixture(plannedAt = new Date("2030-01-01T01:20:00Z")) {
     const save = jest.fn(async (value) => value);
     const query = jest.fn(async (sql: string) => {
-      if (sql.includes("clock_timestamp")) return [{ now: new Date("2030-01-01T00:00:00Z") }];
-      if (sql.includes("cost_per_km")) return [{ id: "a", distance_meters: 1000, cost_per_km: "2000" }];
+      if (sql.includes("clock_timestamp"))
+        return [{ now: new Date("2030-01-01T00:00:00Z") }];
+      if (sql.includes("cost_per_km"))
+        return [{ id: "a", distance_meters: 1000, cost_per_km: "2000" }];
       if (sql.includes("ST_LineSubstring")) return [{ distance_meters: 1000 }];
       return [];
     });
     const manager = {
       query,
       getRepository: (entity: { name: string }) => ({
-        findOne: async () => entity.name === "Trip"
-          ? { id: "trip", driverId: "driver", status: "PUBLISHED", totalSeatsOffered: 3, isInstantBooking: false }
-          : null,
+        findOne: async () =>
+          entity.name === "Trip"
+            ? {
+                id: "trip",
+                driverId: "driver",
+                status: "PUBLISHED",
+                totalSeatsOffered: 3,
+                isInstantBooking: false,
+              }
+            : null,
         create: (value) => value,
         save,
       }),
@@ -39,31 +48,70 @@ describe("BookingCommandService.create", () => {
       getRepository: () => ({ findOne: async () => null }),
       transaction: async (fn) => fn(manager),
     };
-    const routes = { resolve: jest.fn(async () => ({
-      pickup: { ...input.pickup, tripLegId: "a", fraction: "0.1", plannedAt },
-      dropoff: { ...input.dropoff, tripLegId: "b", fraction: "0.9", plannedAt: new Date("2030-01-01T02:00:00Z") },
-      spans: [{ tripLegId: "a", startFraction: "0.1", endFraction: "0.9" }],
-    })) };
-    const queue = { enqueue: jest.fn() };
-    return { service: new BookingCommandService(db as never, routes as never, queue as never), save, queue };
+    const routes = {
+      resolve: jest.fn(async () => ({
+        pickup: { ...input.pickup, tripLegId: "a", fraction: "0.1", plannedAt },
+        dropoff: {
+          ...input.dropoff,
+          tripLegId: "b",
+          fraction: "0.9",
+          plannedAt: new Date("2030-01-01T02:00:00Z"),
+        },
+        spans: [{ tripLegId: "a", startFraction: "0.1", endFraction: "0.9" }],
+      })),
+    };
+    const queue = {
+      persistForBoth: jest.fn(async (_manager, work) => [work]),
+      enqueueCreated: jest.fn(),
+    };
+    return {
+      service: new BookingCommandService(
+        db as never,
+        routes as never,
+        queue as never,
+        queue as never,
+      ),
+      save,
+      queue,
+    };
   }
+  it("persists notification intent inside the creation transaction and rolls back on failure", async () => {
+    const { service, queue } = creationFixture();
+    const persist = jest
+      .fn()
+      .mockRejectedValue(new Error("outbox unavailable"));
+    (queue as any).persistForBoth = persist;
+    await expect(service.create("passenger", input as never)).rejects.toThrow(
+      "outbox unavailable",
+    );
+    expect(queue.enqueueCreated).not.toHaveBeenCalled();
+  });
   it("saves the accepted vehicle pickup appointment as the pending deadline", async () => {
-    const { service } = creationFixture(new Date(input.acceptedPickupTime.getTime() + 1));
+    const { service } = creationFixture(
+      new Date(input.acceptedPickupTime.getTime() + 1),
+    );
     const booking = await service.create("passenger", input as never);
     expect(booking.plannedPickupTime).toEqual(input.acceptedPickupTime);
     expect(booking.expiresAt).toEqual(input.acceptedPickupTime);
   });
   it("rejects a pickup schedule different from the accepted preview without writing or notifying", async () => {
-    const { service, save, queue } = creationFixture(new Date("2030-01-01T01:35:00Z"));
-    await expect(service.create("passenger", input as never)).rejects.toBeInstanceOf(ConflictException);
+    const { service, save, queue } = creationFixture(
+      new Date("2030-01-01T01:35:00Z"),
+    );
+    await expect(
+      service.create("passenger", input as never),
+    ).rejects.toBeInstanceOf(ConflictException);
     expect(save).not.toHaveBeenCalled();
-    expect(queue.enqueue).not.toHaveBeenCalled();
+    expect(queue.enqueueCreated).not.toHaveBeenCalled();
   });
   it("treats another accepted pickup appointment as a different idempotent request", () => {
     const { service } = creationFixture();
-    expect(service.fingerprint(input as never)).not.toBe(service.fingerprint({
-      ...input, acceptedPickupTime: new Date("2030-01-01T01:35:00Z"),
-    } as never));
+    expect(service.fingerprint(input as never)).not.toBe(
+      service.fingerprint({
+        ...input,
+        acceptedPickupTime: new Date("2030-01-01T01:35:00Z"),
+      } as never),
+    );
   });
   it("returns the original booking for an identical retry without writing another notification", async () => {
     const original = { id: "existing", requestFingerprint: "" };
@@ -71,6 +119,7 @@ describe("BookingCommandService.create", () => {
     const db = { getRepository: () => ({ findOne }), transaction: jest.fn() };
     const service = new BookingCommandService(
       db as never,
+      {} as never,
       {} as never,
       {} as never,
     );
@@ -89,6 +138,7 @@ describe("BookingCommandService.create", () => {
     };
     const service = new BookingCommandService(
       db as never,
+      {} as never,
       {} as never,
       {} as never,
     );
@@ -166,7 +216,8 @@ describe("BookingCommandService.confirm", () => {
         },
       };
       const queue = {
-        enqueue: jest.fn(async () => {
+        persistForBoth: jest.fn(async (_manager, work) => [work]),
+        enqueueCreated: jest.fn(async () => {
           expect(committed).toBe(true);
         }),
       };
@@ -175,6 +226,7 @@ describe("BookingCommandService.confirm", () => {
       const service = new BookingCommandService(
         db as never,
         {} as never,
+        queue as never,
         queue as never,
         pending as never,
         positions as never,
@@ -188,8 +240,9 @@ describe("BookingCommandService.confirm", () => {
         trip,
         new Date("2029-01-01"),
       );
-      expect(queue.enqueue).toHaveBeenCalledTimes(2);
-      expect(queue.enqueue).toHaveBeenCalledWith(
+      expect(queue.persistForBoth).toHaveBeenCalledTimes(2);
+      expect(queue.persistForBoth).toHaveBeenCalledWith(
+        expect.anything(),
         expect.objectContaining({
           bookingId: "loser",
           rejectionReasonCode: "SEATS_UNAVAILABLE",
@@ -242,16 +295,20 @@ describe("BookingCommandService.confirm", () => {
       transaction: async (fn: (m: typeof manager) => Promise<unknown>) =>
         fn(manager),
     };
-    const queue = { enqueue: jest.fn() };
+    const queue = {
+      persistForBoth: jest.fn(async (_manager, work) => [work]),
+      enqueueCreated: jest.fn(),
+    };
     const service = new BookingCommandService(
       db as never,
       {} as never,
+      queue as never,
       queue as never,
     );
     await expect(service.confirm("driver", "booking")).rejects.toBeInstanceOf(
       ConflictException,
     );
-    expect(queue.enqueue).not.toHaveBeenCalled();
+    expect(queue.enqueueCreated).not.toHaveBeenCalled();
   });
   it("enqueues an expiry notification after committing before returning the expired error", async () => {
     const booking = {
@@ -274,7 +331,8 @@ describe("BookingCommandService.confirm", () => {
     };
     let committed = false;
     const queue = {
-      enqueue: jest.fn(async () => {
+      persistForBoth: jest.fn(async (_manager, work) => [work]),
+      enqueueCreated: jest.fn(async () => {
         expect(committed).toBe(true);
       }),
     };
@@ -290,6 +348,7 @@ describe("BookingCommandService.confirm", () => {
       db as never,
       {} as never,
       queue as never,
+      queue as never,
     );
     await expect(service.confirm("driver", "booking")).rejects.toBeInstanceOf(
       ConflictException,
@@ -297,7 +356,7 @@ describe("BookingCommandService.confirm", () => {
     expect(booking.status).toBe("EXPIRED");
     expect(booking.transitionVersion).toBe(2);
     expect(save).toHaveBeenCalledTimes(1);
-    expect(queue.enqueue).toHaveBeenCalledTimes(1);
+    expect(queue.enqueueCreated).toHaveBeenCalledTimes(1);
   });
 });
 
@@ -326,7 +385,10 @@ describe("BookingCommandService.reject", () => {
       transaction: async (fn: (m: typeof manager) => Promise<unknown>) =>
         fn(manager),
     };
-    const queue = { enqueue: jest.fn() };
+    const queue = {
+      persistForBoth: jest.fn(async (_manager, work) => [work]),
+      enqueueCreated: jest.fn(),
+    };
     return {
       booking,
       save,
@@ -334,6 +396,7 @@ describe("BookingCommandService.reject", () => {
       service: new BookingCommandService(
         db as never,
         {} as never,
+        queue as never,
         queue as never,
       ),
     };
@@ -351,7 +414,8 @@ describe("BookingCommandService.reject", () => {
       rejectionReasonCode: "DRIVER_DECLINED",
       driverRejectionExplanation: "Không thuận tiện đón tại điểm này",
     });
-    expect(queue.enqueue).toHaveBeenCalledWith(
+    expect(queue.persistForBoth).toHaveBeenCalledWith(
+      expect.anything(),
       expect.objectContaining({
         rejectionReasonCode: "DRIVER_DECLINED",
         driverRejectionExplanation: "Không thuận tiện đón tại điểm này",
@@ -375,7 +439,7 @@ describe("BookingCommandService.reject", () => {
         service.reject("driver", "booking", explanation),
       ).rejects.toThrow();
       expect(booking.status).toBe("PENDING");
-      expect(queue.enqueue).not.toHaveBeenCalled();
+      expect(queue.enqueueCreated).not.toHaveBeenCalled();
     },
   );
 });
@@ -395,7 +459,7 @@ describe("active cancellation", () => {
       };
       const trip = { id: "t", driverId: "d", status: "IN_PROGRESS" };
       const save = jest.fn(async () => booking),
-        enqueue = jest.fn(),
+        enqueueCreated = jest.fn(),
         invalidate = jest.fn();
       const manager = {
         query: async (sql: string) =>
@@ -416,7 +480,14 @@ describe("active cancellation", () => {
       const service = new BookingCommandService(
         db as never,
         {} as never,
-        { enqueue } as never,
+        {
+          enqueueCreated,
+          persistForBoth: jest.fn(async (_m, w) => [w]),
+        } as never,
+        {
+          enqueueCreated,
+          persistForBoth: jest.fn(async (_m, w) => [w]),
+        } as never,
         undefined,
         undefined,
         { invalidate } as never,
@@ -426,7 +497,7 @@ describe("active cancellation", () => {
           service.cancel("p", "b", "Changed plans"),
         ).rejects.toThrow();
         expect(save).not.toHaveBeenCalled();
-        expect(enqueue).not.toHaveBeenCalled();
+        expect(enqueueCreated).not.toHaveBeenCalled();
       } else {
         await expect(
           service.cancel("p", "b", "Changed plans"),
@@ -436,7 +507,7 @@ describe("active cancellation", () => {
           cancellationExplanation: "Changed plans",
         });
         expect(invalidate).toHaveBeenCalledWith("b");
-        expect(enqueue).toHaveBeenCalledTimes(1);
+        expect(enqueueCreated).toHaveBeenCalledTimes(1);
       }
     },
   );

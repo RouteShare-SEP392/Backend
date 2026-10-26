@@ -150,7 +150,7 @@ export class TripNoShowService {
       return notifications;
     });
     // Inbox persistence is atomic with state. Phone push is best effort after commit.
-    if (created.length) await this.delivery.pushCreated(created);
+    if (created.length) await this.delivery.enqueueCreated(created);
   }
 
   async recover(): Promise<void> {

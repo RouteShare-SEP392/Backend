@@ -52,7 +52,7 @@ it("does not consume a valid code or push notifications if the transaction rolls
   const db = {
     transaction: async (fn: (m: unknown) => unknown) => fn(manager),
   };
-  const delivery = { persist: jest.fn(), pushCreated: jest.fn() };
+  const delivery = { persist: jest.fn(), enqueueCreated: jest.fn() };
   const service = new BookingOperationService(
     db as never,
     context as never,
@@ -62,5 +62,5 @@ it("does not consume a valid code or push notifications if the transaction rolls
   await expect(service.board("d", "b", "0047")).rejects.toThrow();
   expect(codes.verify).toHaveBeenCalledWith("b", "0047");
   expect(codes.invalidate).not.toHaveBeenCalled();
-  expect(delivery.pushCreated).not.toHaveBeenCalled();
+  expect(delivery.enqueueCreated).not.toHaveBeenCalled();
 });

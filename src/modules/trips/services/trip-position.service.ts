@@ -221,7 +221,7 @@ export class TripPositionService {
       }
       return { quality: progress.quality, created };
     });
-    if (result.created.length) await this.delivery.pushCreated(result.created);
+    if (result.created.length) await this.delivery.enqueueCreated(result.created);
     return result.quality;
   }
 }

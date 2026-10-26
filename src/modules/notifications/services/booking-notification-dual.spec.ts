@@ -5,7 +5,7 @@ import { NotificationDeliveryService } from './notification-delivery.service';
 import { Test } from '@nestjs/testing';
 
 describe('BookingNotificationService.persistForBoth', () => {
-  it('receives its delivery dependency when Nest creates the queue service', async () => {
+  it('receives its delivery dependency when Nest creates the content service', async () => {
     const delivery = {persist: jest.fn(async (_manager, batch) =>
       batch.messages.map((message: {recipientId: string}) => ({id: 'notification', recipientId: message.recipientId})))};
     const module = await Test.createTestingModule({providers: [
@@ -83,7 +83,7 @@ describe('BookingNotificationService.persistForBoth', () => {
     if (type === BOOKING_EVENTS.EXPIRED) expect(messages[0].body).toContain('chưa được duyệt');
   });
 
-  it('does not persist content if the job stakeholders do not match the saved booking', async () => {
+  it('does not persist content if the notification stakeholders do not match the saved booking', async () => {
     const delivery = {persist: jest.fn()};
     const service = new BookingNotificationService(delivery as never);
     await expect(service.persistForBoth({query: async () => []} as never,

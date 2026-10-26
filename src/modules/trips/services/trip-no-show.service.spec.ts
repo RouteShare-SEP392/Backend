@@ -30,7 +30,7 @@ function setup(status = TripStatus.PUBLISHED, clock = deadline) {
   };
   const delivery = {
     persist: jest.fn(async () => [{ id: 'notice', recipientId: 'driver' }]),
-    pushCreated: jest.fn(async () => {
+    enqueueCreated: jest.fn(async () => {
       expect(committed).toBe(true);
     }),
   };
@@ -140,7 +140,7 @@ it('propagates inbox write failure and never pushes a rolled-back transition', a
   const ctx = setup();
   ctx.delivery.persist.mockRejectedValue(new Error('inbox failed'));
   await expect(ctx.service.check('trip')).rejects.toThrow('inbox failed');
-  expect(ctx.delivery.pushCreated).not.toHaveBeenCalled();
+  expect(ctx.delivery.enqueueCreated).not.toHaveBeenCalled();
 });
 it('does not push when transaction commit fails', async () => {
   const ctx = setup();
@@ -149,7 +149,7 @@ it('does not push when transaction commit fails', async () => {
     throw new Error('commit failed');
   });
   await expect(ctx.service.check('trip')).rejects.toThrow('commit failed');
-  expect(ctx.delivery.pushCreated).not.toHaveBeenCalled();
+  expect(ctx.delivery.enqueueCreated).not.toHaveBeenCalled();
 });
 it('rolls back on a violation failure before notifying or saving trip state', async () => {
   const ctx = setup();

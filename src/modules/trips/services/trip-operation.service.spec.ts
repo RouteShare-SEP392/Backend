@@ -28,7 +28,7 @@ function setup(now = "2026-10-23T02:45:00Z") {
   };
   const delivery = {
     persist: jest.fn(async () => [{ id: "n" }]),
-    pushCreated: jest.fn(async () => {
+    enqueueCreated: jest.fn(async () => {
       expect(committed).toBe(true);
     }),
   };
