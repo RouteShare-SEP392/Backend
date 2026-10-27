@@ -25,7 +25,7 @@
 - Keep module services and their unit tests in `src/modules/<module>/services/`; keep queue processors in `queues/`.
 - Use a NestJS/GraphQL code-first modular monolith with TypeORM/PostgreSQL/PostGIS. Keep resolvers thin; business logic belongs in services/domain engines.
 - Keep core/events for meaningful business milestones; notification delivery may be called directly from its owning BullMQ job. Never emit events for pure CRUD. Do not introduce microservices or Kafka; retain Redis for OTP and BullMQ for recurring trips.
-- RabbitMQ is not a mandatory project objective. Booking enqueues BullMQ notification jobs after committing state; the API hosts the processor. The commit-to-enqueue gap is best effort. Persist both in-app notifications idempotently before best-effort Firebase push.
+- RabbitMQ is not a mandatory project objective. The approved target for booking and trip notifications is transactional PostgreSQL inbox plus push outbox, dispatched by API-hosted BullMQ workers. Business writers persist inbox/outbox in their owning transaction; apply the additive migration before upgraded writers run and reconcile retained legacy queue failures before cutover.
 - Trip lifecycle BullMQ jobs use the shared notification delivery service directly; retain core/events. Persist trip inbox rows before best-effort push.
 - Every booking state change notifies both passenger and driver in-app, including the actor; phone push is best effort.
 - Before planned pickup, passengers may cancel PENDING/CONFIRMED bookings; drivers may reject PENDING or cancel CONFIRMED bookings. Post-boarding cancellation is a separate workflow.
@@ -64,6 +64,7 @@
 
 - Publishing/search allow today plus the next seven Vietnam calendar days (through today + 7); future recurring generation covers tomorrow through today + 7 on selected weekdays. See the master context.
 - BE owns typed GraphQL configuration fields, internal setting keys, defaults, and validation. Missing rows use defaults; invalid values/database errors fail visibly. Admin writes require authorization and a transaction; new policy never rewrites posted prices/schedules.
+- Maintain `docs/system-settings-catalog.md` as the handoff checklist for implemented and planned server-owned configuration; update it when a feature introduces or consumes a setting.
 - Rest stops are optional itinerary milestones, not an exclusive pickup/dropoff list. Automatic approval applies to every otherwise-eligible booking; manual approval lets the driver preview and decide. Drivers remain responsible for safe/legal stopping.
 - Validate all rest stops against the fixed, owner-bound A-B baseline and server policy. Use the actual route through stops for ETA; preserve selected departures and reject invalid schedules instead of silently shifting times. Do not add itinerary content after publication.
 - Show scheduled rests affecting the passenger's segment with arrival/departure times. Saved ETA includes waits exactly once; it is an estimate, not a guaranteed real arrival. Consult the master context for limits, formulas, and the distinction between planned rests and passenger stops.
@@ -73,3 +74,24 @@
 - Driver maps show all CONFIRMED passenger pickup/dropoff points through owner-authorized data, independently of list pagination; reuse saved route geometry.
 
 - After booking creation, clear search/review history and keep Home directly below booking detail. Reuse signed avatar/vehicle-photo URLs; push the persisted notification title/body.
+
+- Booking push/inbox content identifies the passenger segment, Vietnam pickup date/time and seats; use role-specific event titles and actual cancellation/rejection/expiry causes. Driver penalty notices state the persisted restriction/deadline.
+
+- For the upcoming active-trip release, follow the confirmed active-trip section in master context: fixed booked-seat charging after code-verified boarding, separate appointment/live ETA, foreground tracking, pre-boarding cancellation, and reported absence without automatic fault. These design decisions supersede earlier conflicting summaries; implementation is development-gated pending native acceptance.
+- Vehicle GPS access is limited to the owner driver and their CONFIRMED, not-yet-alighted passengers while the trip is active. Revoke on cancellation, reported absence, alighting or trip termination, including direct API/cache reads. PENDING passengers have no access.
+- Boarding uses a booking-bound four-digit Redis code (leading zeroes allowed), separate from login OTP, with five failed guesses per five minutes. PostgreSQL BOARD is authoritative; invalidate access on terminal state, clean Redis after commit, and reissue to the passenger after Redis data loss without a driver bypass.
+
+- Publishing suspension uses a blocking modal over the page; acknowledgment returns Home without requests. Coalesce eligibility checks with a 30-second cooldown; keep network retries separate and backend checks authoritative. See master context.
+
+- Journey reviews target the booking holder per booking: passengers may review after verified ALIGHT; drivers review eligible boarded bookings individually after trip completion via one batch UI. Reviews are optional, require explicit stars, exclude canceled/absent bookings and must be authorized/deduplicated server-side. See master context; implementation is development-gated pending native acceptance.
+
+- Platform fee defaults to 10% per booking through system settings; snapshot the rate when publishing and deduct it from driver settlement. See master context.
+- Driver active panels use a compact expandable sheet with visible pending-request count; passenger phone/avatar projection is owner-driver-only. Preserve shared map defaults; see master context.
+
+- Booking appointments come from the accepted, server-validated pickup preview; search time and live ETA must never overwrite them. See master context.
+
+- Active maps use validated saved-route progress: blue remaining relevant route, grey context/traveled route, vehicle arrow, and server-BOARD-driven passenger presentation. See master context.
+
+- Live progress fractions must match saved PostGIS geometry fractions; resolve itinerary milestones by events, never GPS overshoot.
+
+- PostgreSQL outbox plus BullMQ covers booking and trip lifecycle notices; use the approved design defaults in master context. Provider acceptance is not device delivery; notification-push is the sole runtime delivery queue; reconcile retained legacy jobs before cutover.

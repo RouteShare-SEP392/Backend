@@ -1,6 +1,11 @@
-import { Injectable, Logger, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
-import { ConfigService } from '@nestjs/config';
-import Redis from 'ioredis';
+import {
+  Injectable,
+  Logger,
+  OnModuleDestroy,
+  OnModuleInit,
+} from "@nestjs/common";
+import { ConfigService } from "@nestjs/config";
+import Redis from "ioredis";
 
 @Injectable()
 export class RedisService implements OnModuleInit, OnModuleDestroy {
@@ -9,13 +14,16 @@ export class RedisService implements OnModuleInit, OnModuleDestroy {
   private isConnected = false;
 
   // In-memory fallback map if Redis is not running
-  private inMemoryStore = new Map<string, { value: string; expiresAt: number }>();
+  private inMemoryStore = new Map<
+    string,
+    { value: string; expiresAt: number }
+  >();
 
   constructor(private readonly configService: ConfigService) {}
 
   onModuleInit() {
-    const host = this.configService.get<string>('REDIS_HOST', 'localhost');
-    const port = Number(this.configService.get<number>('REDIS_PORT', 6379));
+    const host = this.configService.get<string>("REDIS_HOST", "localhost");
+    const port = Number(this.configService.get<number>("REDIS_PORT", 6379));
 
     try {
       this.client = new Redis({
@@ -24,7 +32,9 @@ export class RedisService implements OnModuleInit, OnModuleDestroy {
         maxRetriesPerRequest: 1,
         retryStrategy: (times) => {
           if (times > 3) {
-            this.logger.warn(`Redis connection failed after 3 retries. Using in-memory store.`);
+            this.logger.warn(
+              `Redis connection failed after 3 retries. Using in-memory store.`,
+            );
             return null; // Stop retrying
           }
           return Math.min(times * 200, 1000);
@@ -45,19 +55,21 @@ export class RedisService implements OnModuleInit, OnModuleDestroy {
           );
         });
 
-      this.client.on('error', (err) => {
+      this.client.on("error", (err) => {
         if (this.isConnected) {
           this.logger.warn(`Redis connection issue: ${err.message}`);
         }
         this.isConnected = false;
       });
 
-      this.client.on('close', () => {
+      this.client.on("close", () => {
         this.isConnected = false;
       });
     } catch (err: any) {
       this.isConnected = false;
-      this.logger.warn(`Redis init error: ${err.message}. Using in-memory fallback.`);
+      this.logger.warn(
+        `Redis init error: ${err.message}. Using in-memory fallback.`,
+      );
     }
   }
 
@@ -79,14 +91,21 @@ export class RedisService implements OnModuleInit, OnModuleDestroy {
   /**
    * Store an OTP with a specified TTL (default: 300 seconds / 5 minutes)
    */
-  async setOtp(prefix: string, key: string, otp: string, ttlSeconds = 300): Promise<void> {
+  async setOtp(
+    prefix: string,
+    key: string,
+    otp: string,
+    ttlSeconds = 300,
+  ): Promise<void> {
     const fullKey = `otp:${prefix}:${key.trim().toLowerCase()}`;
     if (this.isConnected && this.client) {
       try {
-        await this.client.set(fullKey, otp, 'EX', ttlSeconds);
+        await this.client.set(fullKey, otp, "EX", ttlSeconds);
         return;
       } catch (err: any) {
-        this.logger.warn(`Redis setOtp failed (${err.message}), using in-memory store`);
+        this.logger.warn(
+          `Redis setOtp failed (${err.message}), using in-memory store`,
+        );
       }
     }
 
@@ -106,7 +125,9 @@ export class RedisService implements OnModuleInit, OnModuleDestroy {
       try {
         return await this.client.get(fullKey);
       } catch (err: any) {
-        this.logger.warn(`Redis getOtp failed (${err.message}), reading from in-memory`);
+        this.logger.warn(
+          `Redis getOtp failed (${err.message}), reading from in-memory`,
+        );
       }
     }
 
@@ -175,7 +196,9 @@ export class RedisService implements OnModuleInit, OnModuleDestroy {
           await this.client.expire(attemptsKey, ttlSeconds);
         }
       } catch (err: any) {
-        this.logger.warn(`Redis incr failed for attempts (${err.message}), using in-memory`);
+        this.logger.warn(
+          `Redis incr failed for attempts (${err.message}), using in-memory`,
+        );
         current = this.incrementInMemory(attemptsKey, ttlSeconds);
       }
     } else {
@@ -256,7 +279,7 @@ export class RedisService implements OnModuleInit, OnModuleDestroy {
         if (ttl > 0) {
           return { allowed: false, waitSeconds: ttl };
         }
-        await this.client.set(cooldownKey, '1', 'EX', cooldownSeconds);
+        await this.client.set(cooldownKey, "1", "EX", cooldownSeconds);
         return { allowed: true, waitSeconds: 0 };
       } catch (err) {
         // fallback
@@ -270,7 +293,7 @@ export class RedisService implements OnModuleInit, OnModuleDestroy {
       return { allowed: false, waitSeconds };
     }
     this.inMemoryStore.set(cooldownKey, {
-      value: '1',
+      value: "1",
       expiresAt: now + cooldownSeconds * 1000,
     });
     return { allowed: true, waitSeconds: 0 };
@@ -397,10 +420,12 @@ export class RedisService implements OnModuleInit, OnModuleDestroy {
     const raw = JSON.stringify(data);
     if (this.isConnected && this.client) {
       try {
-        await this.client.set(key, raw, 'EX', ttlSeconds);
+        await this.client.set(key, raw, "EX", ttlSeconds);
         return;
       } catch (err: any) {
-        this.logger.warn(`Redis setJson failed for ${key} (${err.message}), using in-memory store`);
+        this.logger.warn(
+          `Redis setJson failed for ${key} (${err.message}), using in-memory store`,
+        );
       }
     }
 
@@ -412,13 +437,30 @@ export class RedisService implements OnModuleInit, OnModuleDestroy {
   }
   /** Tuyến draft là dữ liệu authoritative: không dùng fallback bộ nhớ riêng từng process. */
   async getJsonStrict<T>(key: string): Promise<T | null> {
-    if (!this.isConnected || !this.client) throw new Error('Redis unavailable');
+    if (!this.isConnected || !this.client) throw new Error("Redis unavailable");
     const raw = await this.client.get(key);
     return raw === null ? null : (JSON.parse(raw) as T);
   }
-  async setJsonStrict<T>(key: string, data: T, ttlSeconds: number): Promise<void> {
-    if (!this.isConnected || !this.client || !Number.isInteger(ttlSeconds) || ttlSeconds <= 0)
-      throw new Error('Redis unavailable');
-    await this.client.set(key, JSON.stringify(data), 'EX', ttlSeconds);
+  async setJsonStrict<T>(
+    key: string,
+    data: T,
+    ttlSeconds: number,
+  ): Promise<void> {
+    if (
+      !this.isConnected ||
+      !this.client ||
+      !Number.isInteger(ttlSeconds) ||
+      ttlSeconds <= 0
+    )
+      throw new Error("Redis unavailable");
+    await this.client.set(key, JSON.stringify(data), "EX", ttlSeconds);
+  }
+  async evalStrict(
+    script: string,
+    keys: string[],
+    args: string[] = [],
+  ): Promise<unknown> {
+    if (!this.isConnected || !this.client) throw new Error("Redis unavailable");
+    return this.client.eval(script, keys.length, ...keys, ...args);
   }
 }

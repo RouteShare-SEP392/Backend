@@ -19,7 +19,7 @@ function setup() {
     getRepository: () => ({ findOne }),
     transaction: jest.fn(async (cb) => cb(manager)),
   };
-  const delivery = { persist: jest.fn(async () => []), pushCreated: jest.fn() };
+  const delivery = { persist: jest.fn(async () => []), enqueueCreated: jest.fn() };
   const noShow = { check: jest.fn(), recover: jest.fn() };
   const processor = new TripLifecycleProcessor(
     db as never,
@@ -48,6 +48,7 @@ it('persists reminders for published trips before departure', async () => {
     driverId: 'driver',
     departureTime: new Date(Date.now() + 60000),
     status: TripStatus.PUBLISHED,
+    stops: [{sequenceOrder: 1, stopName: 'Origin'}, {sequenceOrder: 2, stopName: 'Destination'}],
   });
   await ctx.processor.process({
     name: JOB_TRIP_DEPARTURE_REMINDER,
@@ -55,9 +56,9 @@ it('persists reminders for published trips before departure', async () => {
   } as never);
   expect(ctx.delivery.persist).toHaveBeenCalledWith(
     expect.anything(),
-    expect.objectContaining({ type: 'trip.departure.reminder' }),
+    expect.objectContaining({ type: 'trip.departure.reminder', messages: [expect.objectContaining({body: expect.stringContaining('Origin → Destination')})] }),
   );
-  expect(ctx.delivery.pushCreated).toHaveBeenCalledTimes(1);
+  expect(ctx.delivery.enqueueCreated).toHaveBeenCalledTimes(1);
 });
 it.each([TripStatus.PUBLISHED, TripStatus.IN_PROGRESS])(
   'does not send stale or started-trip reminders (%s)',

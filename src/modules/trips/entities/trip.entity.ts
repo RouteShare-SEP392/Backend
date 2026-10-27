@@ -9,80 +9,95 @@ import {
   OneToOne,
   JoinColumn,
   Index,
-} from 'typeorm';
-import { Field, ID, Float, Int, ObjectType } from '@nestjs/graphql';
-import { TripStatus } from '../enums/trip-status.enum';
-import { LuggageCapacity } from '../enums/luggage-capacity.enum';
-import { User } from '../../users/entities/user.entity';
-import { Vehicle } from '../../vehicles/entities/vehicle.entity';
-import { TripStop } from './trip-stop.entity';
-import { TripPricing } from './trip-pricing.entity';
+} from "typeorm";
+import { Field, ID, Float, Int, ObjectType } from "@nestjs/graphql";
+import { TripStatus } from "../enums/trip-status.enum";
+import { LuggageCapacity } from "../enums/luggage-capacity.enum";
+import { User } from "../../users/entities/user.entity";
+import { Vehicle } from "../../vehicles/entities/vehicle.entity";
+import { TripStop } from "./trip-stop.entity";
+import { TripPricing } from "./trip-pricing.entity";
 
 @ObjectType()
-@Entity('trips')
+@Entity("trips")
 export class Trip {
+  @Field(() => Date, { nullable: true })
+  @Column({ name: "actual_started_at", type: "timestamptz", nullable: true })
+  actualStartedAt?: Date;
+  @Field(() => Date, { nullable: true })
+  @Column({ name: "actual_completed_at", type: "timestamptz", nullable: true })
+  actualCompletedAt?: Date;
+  @Column({
+    name: "platform_fee_percent_snapshot",
+    type: "numeric",
+    precision: 5,
+    scale: 2,
+    nullable: true,
+  })
+  platformFeePercentSnapshot?: string;
+
   @Field(() => ID)
-  @PrimaryGeneratedColumn('uuid')
+  @PrimaryGeneratedColumn("uuid")
   id: string;
 
   @Field(() => ID)
-  @Column({ name: 'driver_id', type: 'uuid' })
+  @Column({ name: "driver_id", type: "uuid" })
   @Index()
   driverId: string;
 
   @Field(() => User, { nullable: true })
   @ManyToOne(() => User)
-  @JoinColumn({ name: 'driver_id' })
+  @JoinColumn({ name: "driver_id" })
   driver?: User;
 
   @Field(() => ID)
-  @Column({ name: 'vehicle_id', type: 'uuid' })
+  @Column({ name: "vehicle_id", type: "uuid" })
   @Index()
   vehicleId: string;
 
   @Field(() => Vehicle, { nullable: true })
   @ManyToOne(() => Vehicle)
-  @JoinColumn({ name: 'vehicle_id' })
+  @JoinColumn({ name: "vehicle_id" })
   vehicle?: Vehicle;
 
   @Field(() => Date)
-  @Column({ name: 'departure_time', type: 'timestamptz' })
+  @Column({ name: "departure_time", type: "timestamptz" })
   @Index()
   departureTime: Date;
 
   @Field(() => Date)
-  @Column({ name: 'estimated_arrival_time', type: 'timestamptz' })
+  @Column({ name: "estimated_arrival_time", type: "timestamptz" })
   estimatedArrivalTime: Date;
 
   @Field(() => Int)
-  @Column({ name: 'total_seats_offered', type: 'int' })
+  @Column({ name: "total_seats_offered", type: "int" })
   totalSeatsOffered: number;
 
   @Field(() => Int)
-  @Column({ name: 'available_seats', type: 'int' })
+  @Column({ name: "available_seats", type: "int" })
   availableSeats: number;
 
   @Field(() => LuggageCapacity)
   @Column({
-    name: 'luggage_allowed',
-    type: 'enum',
+    name: "luggage_allowed",
+    type: "enum",
     enum: LuggageCapacity,
     default: LuggageCapacity.MEDIUM,
   })
   luggageAllowed: LuggageCapacity;
 
   @Field(() => Boolean)
-  @Column({ name: 'is_instant_booking', type: 'boolean', default: false })
+  @Column({ name: "is_instant_booking", type: "boolean", default: false })
   isInstantBooking: boolean;
 
   @Field(() => String, { nullable: true })
-  @Column({ name: 'route_polyline', type: 'text', nullable: true })
+  @Column({ name: "route_polyline", type: "text", nullable: true })
   routePolyline: string;
 
   @Column({
-    name: 'route_geometry',
-    type: 'geometry',
-    spatialFeatureType: 'LineString',
+    name: "route_geometry",
+    type: "geometry",
+    spatialFeatureType: "LineString",
     srid: 4326,
     nullable: true,
   })
@@ -90,8 +105,8 @@ export class Trip {
 
   @Field(() => Float)
   @Column({
-    name: 'total_distance_km',
-    type: 'decimal',
+    name: "total_distance_km",
+    type: "decimal",
     precision: 6,
     scale: 2,
     transformer: {
@@ -102,20 +117,20 @@ export class Trip {
   totalDistanceKm: number;
 
   @Field(() => Int)
-  @Column({ name: 'total_duration_minutes', type: 'int' })
+  @Column({ name: "total_duration_minutes", type: "int" })
   totalDurationMinutes: number;
 
   @Column({
-    name: 'max_stop_wait_minutes_snapshot',
-    type: 'int',
+    name: "max_stop_wait_minutes_snapshot",
+    type: "int",
     nullable: true,
   })
   maxStopWaitMinutesSnapshot?: number;
 
   @Field(() => TripStatus)
   @Column({
-    name: 'status',
-    type: 'enum',
+    name: "status",
+    type: "enum",
     enum: TripStatus,
     default: TripStatus.PUBLISHED,
   })
@@ -123,18 +138,18 @@ export class Trip {
   status: TripStatus;
 
   @Field(() => String, { nullable: true })
-  @Column({ name: 'driver_notes', type: 'text', nullable: true })
+  @Column({ name: "driver_notes", type: "text", nullable: true })
   driverNotes?: string;
 
   @Field(() => String, { nullable: true })
-  @Column({ name: 'cancellation_reason', type: 'text', nullable: true })
+  @Column({ name: "cancellation_reason", type: "text", nullable: true })
   cancellationReason?: string;
 
   @Field(() => ID, { nullable: true })
-  @Column({ name: 'cancelled_by', type: 'uuid', nullable: true })
+  @Column({ name: "cancelled_by", type: "uuid", nullable: true })
   cancelledBy?: string | null;
 
-  @Field(() => [TripStop], { nullable: 'items' })
+  @Field(() => [TripStop], { nullable: "items" })
   @OneToMany(() => TripStop, (stop) => stop.trip, { cascade: true })
   stops: TripStop[];
 
@@ -143,10 +158,10 @@ export class Trip {
   pricing: TripPricing;
 
   @Field(() => Date)
-  @CreateDateColumn({ name: 'created_at', type: 'timestamptz' })
+  @CreateDateColumn({ name: "created_at", type: "timestamptz" })
   createdAt: Date;
 
   @Field(() => Date)
-  @UpdateDateColumn({ name: 'updated_at', type: 'timestamptz' })
+  @UpdateDateColumn({ name: "updated_at", type: "timestamptz" })
   updatedAt: Date;
 }

@@ -93,6 +93,14 @@ describe('RequireApprovedDriverGuard', () => {
     );
   });
 
+  it('formats suspension rejection in Vietnam time regardless of server timezone', async () => {
+    driverProfileRepo.findOne.mockResolvedValue({
+      verificationStatus: VerificationStatus.APPROVED,
+      suspendedUntil: new Date('2099-10-27T13:32:42Z'),
+    });
+    await expect(guard.canActivate(mockContext)).rejects.toThrow('20:32:42 27/10/2099');
+  });
+
   it('should return true and attach driverProfile and primaryVehicle when all checks pass', async () => {
     const mockProfile = {
       id: 'uuid-driver-1',

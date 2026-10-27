@@ -5,6 +5,10 @@ const numeric = { message: "Giá trị cấu hình phải là số hợp lệ." 
 export class UpdateSystemSettingsInput {
   @Field(() => Float, { nullable: true })
   @ValidateIf((_, v) => v !== undefined)
+  @IsNumber({ maxDecimalPlaces: 2 }, numeric)
+  platformFeePercent?: number;
+  @Field(() => Float, { nullable: true })
+  @ValidateIf((_, v) => v !== undefined)
   @IsNumber({}, numeric)
   minCostPerKm?: number;
   @Field(() => Float, { nullable: true })
@@ -27,4 +31,40 @@ export class UpdateSystemSettingsInput {
   @ValidateIf((_, v) => v !== undefined)
   @IsNumber({}, numeric)
   maxWaypointDistanceMeters?: number;
+  @Field(() => Int, { nullable: true })
+  @ValidateIf((_, v) => v !== undefined)
+  @IsNumber({}, numeric)
+  activeUploadSeconds?: number;
+  @Field(() => Int, { nullable: true })
+  @ValidateIf((_, v) => v !== undefined)
+  @IsNumber({}, numeric)
+  activeStationarySeconds?: number;
+  @Field(() => Int, { nullable: true })
+  @ValidateIf((_, v) => v !== undefined)
+  @IsNumber({}, numeric)
+  activeViewerPollSeconds?: number;
+  @Field(() => Int, { nullable: true })
+  @ValidateIf((_, v) => v !== undefined)
+  @IsNumber({}, numeric)
+  activeGpsMaxAgeSeconds?: number;
+  @Field(() => Int, { nullable: true })
+  @ValidateIf((_, v) => v !== undefined)
+  @IsNumber({}, numeric)
+  activeGpsFutureSkewSeconds?: number;
+  @Field(() => Int, { nullable: true })
+  @ValidateIf((_, v) => v !== undefined)
+  @IsNumber({}, numeric)
+  activeGpsAccuracyMeters?: number;
+  @Field(() => Int, { nullable: true })
+  @ValidateIf((_, v) => v !== undefined)
+  @IsNumber({}, numeric)
+  activeProximityMeters?: number;
+  @Field(() => Int, { nullable: true })
+  @ValidateIf((_, v) => v !== undefined)
+  @IsNumber({}, numeric)
+  activeOffRouteMeters?: number;
+  @Field(() => Int, { nullable: true })
+  @ValidateIf((_, v) => v !== undefined)
+  @IsNumber({}, numeric)
+  activePassedPickupMeters?: number;
 }
