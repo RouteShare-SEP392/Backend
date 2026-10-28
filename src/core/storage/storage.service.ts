@@ -90,6 +90,20 @@ export class StorageService {
     };
   }
 
+  private static readonly DEV_MOCK_STORAGE_ORIGIN = 'https://mock-storage.routeshare.vn';
+
+  /** Pull `uploads/...` out of a full blob or dev-mock URL (drops container prefix + SAS). */
+  private extractUploadsKeyFromUrlPath(pathname: string): string | null {
+    const marker = 'uploads/';
+    const idx = pathname.indexOf(marker);
+    if (idx < 0) return null;
+    try {
+      return decodeURIComponent(pathname.slice(idx));
+    } catch {
+      return null;
+    }
+  }
+
   /** Accept only keys in our storage namespace; legacy URLs lose their SAS. */
   normalizeOwnedKey(value: string, ownerId: string, purpose: string): string {
     if (!ownerId || typeof value !== 'string') {
@@ -103,21 +117,38 @@ export class StorageService {
       } catch {
         throw new BadRequestException('Đường dẫn ảnh không hợp lệ.');
       }
-      const base = this.containerClient?.url ?? 'https://mock-storage.routeshare.vn/routeshare-dev';
+      const base = this.containerClient?.url ?? `${StorageService.DEV_MOCK_STORAGE_ORIGIN}/routeshare-dev`;
       const container = new URL(base);
-      if (
-        url.protocol !== 'https:' ||
-        url.origin !== container.origin ||
-        url.username ||
-        url.password ||
-        !url.pathname.startsWith(container.pathname + '/')
+      const fromContainerPath =
+        url.protocol === 'https:' &&
+        !url.username &&
+        !url.password &&
+        url.origin === container.origin &&
+        url.pathname.startsWith(container.pathname + '/')
+          ? (() => {
+              try {
+                return decodeURIComponent(url.pathname.slice(container.pathname.length + 1));
+              } catch {
+                return null;
+              }
+            })()
+          : null;
+
+      if (fromContainerPath) {
+        key = fromContainerPath;
+      } else if (
+        url.protocol === 'https:' &&
+        !url.username &&
+        !url.password &&
+        url.origin === StorageService.DEV_MOCK_STORAGE_ORIGIN
       ) {
+        const legacyKey = this.extractUploadsKeyFromUrlPath(url.pathname);
+        if (!legacyKey) {
+          throw new BadRequestException('Đường dẫn ảnh không hợp lệ.');
+        }
+        key = legacyKey;
+      } else {
         throw new BadRequestException('Ảnh phải được tải lên kho lưu trữ của RouteShare.');
-      }
-      try {
-        key = decodeURIComponent(url.pathname.slice(container.pathname.length + 1));
-      } catch {
-        throw new BadRequestException('Đường dẫn ảnh không hợp lệ.');
       }
     }
     const prefix = `uploads/${ownerId}/${purpose.toLowerCase()}/`;

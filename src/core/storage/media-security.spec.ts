@@ -21,6 +21,15 @@ describe('Media ownership and private KYC reads', () => {
       ),
     ).toBe(avatar);
   });
+  it('normalizes dev mock URLs saved before Azure was configured', () => {
+    expect(
+      storage.normalizeOwnedKey(
+        `https://mock-storage.routeshare.vn/routeshare-dev/${avatar}?sv=old`,
+        'owner',
+        'AVATAR',
+      ),
+    ).toBe(avatar);
+  });
   it.each([
     'uploads/other/avatar/photo.jpg',
     'uploads/owner/identity_card/photo.jpg',
