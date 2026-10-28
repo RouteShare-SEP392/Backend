@@ -100,7 +100,7 @@ describe("RoutingService (Goong Maps)", () => {
     expect(result.polyline).toBe("_p~iF~ps|U_ulLnnqC_mqNvxq`@");
     expect(mockRedisService.setJson).toHaveBeenCalledWith(
       expect.stringContaining(
-        "route:goong:v2:10.8411,106.8099:10.7769,106.7009",
+        "route:goong:v4:10.8411,106.8099:10.7769,106.7009",
       ),
       result,
       86400,
@@ -117,7 +117,7 @@ describe("RoutingService (Goong Maps)", () => {
         { latitude: 10.7769, longitude: 106.7009 },
       ),
     ).rejects.toThrow("Không thể tính lộ trình bằng Goong. Vui lòng thử lại.");
-    expect(fetchSpy).toHaveBeenCalledTimes(1);
+    expect(fetchSpy).toHaveBeenCalledTimes(2);
     expect(mockRedisService.setJson).not.toHaveBeenCalled();
   });
 
@@ -152,7 +152,7 @@ describe("RoutingService (Goong Maps)", () => {
       ).rejects.toThrow(
         "Không thể tính lộ trình bằng Goong. Vui lòng thử lại.",
       );
-      expect(fetchSpy).toHaveBeenCalledTimes(1);
+      expect(fetchSpy).toHaveBeenCalledTimes(2);
       expect(mockRedisService.setJson).not.toHaveBeenCalled();
     },
   );

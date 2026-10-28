@@ -9,9 +9,14 @@ import { RedisService } from "../../../core/redis/redis.service";
 import { LatLngInput } from "../dto/lat-lng.input";
 import { ComputedRoute } from "../dto/route-result.dto";
 
+interface GoongDirectionStep {
+  polyline?: { points: string };
+}
+
 interface GoongDirectionLeg {
   distance: { text: string; value: number };
   duration: { text: string; value: number };
+  steps?: GoongDirectionStep[];
 }
 
 interface GoongDirectionRoute {
@@ -54,8 +59,8 @@ export class RoutingService {
     }
     // Separate cache from legacy Mapbox/straight-line fallback entries.
     const cacheKey = exactCoordinates
-      ? `route:goong:v3:${origin.latitude},${origin.longitude}:${destination.latitude},${destination.longitude}:car`
-      : `route:goong:v2:${origin.latitude.toFixed(4)},${origin.longitude.toFixed(4)}:${destination.latitude.toFixed(4)},${destination.longitude.toFixed(4)}`;
+      ? `route:goong:v4:${origin.latitude},${origin.longitude}:${destination.latitude},${destination.longitude}:car`
+      : `route:goong:v4:${origin.latitude.toFixed(4)},${origin.longitude.toFixed(4)}:${destination.latitude.toFixed(4)},${destination.longitude.toFixed(4)}`;
     const cached = await this.redisService.getJson<ComputedRoute>(cacheKey);
     if (cached) {
       return cached;
@@ -83,16 +88,31 @@ export class RoutingService {
   ): Promise<ComputedRoute | null> {
     const originParam = `${origin.latitude},${origin.longitude}`;
     const destinationParam = `${destination.latitude},${destination.longitude}`;
-    const url = `https://rsapi.goong.io/Direction?origin=${originParam}&destination=${destinationParam}&vehicle=car&api_key=${this.goongApiKey}`;
+    const query = `origin=${originParam}&destination=${destinationParam}&vehicle=car&api_key=${this.goongApiKey}`;
+    // Log only the endpoint path: the full URL carries the Goong api_key.
+    const endpoints = ['/v2/direction', '/Direction'];
 
     try {
-      const response = await fetch(url, { signal: AbortSignal.timeout(10000) });
-      if (!response.ok) {
-        this.logger.warn(`Goong Direction HTTP ${response.status}`);
-        return null;
+      let data: GoongDirectionResponse | null = null;
+      for (const endpoint of endpoints) {
+        const url = `https://rsapi.goong.io${endpoint}?${query}`;
+        try {
+          const response = await fetch(url, { signal: AbortSignal.timeout(15000) });
+          if (!response.ok) {
+            this.logger.warn(`Goong Direction HTTP ${response.status} (${endpoint})`);
+            continue;
+          }
+          const parsed = (await response.json()) as GoongDirectionResponse;
+          if (parsed.routes?.[0]?.legs?.[0]) {
+            data = parsed;
+            break;
+          }
+        } catch (err: any) {
+          this.logger.warn(`Goong Direction request failed (${endpoint}): ${err?.message ?? err}`);
+        }
       }
+      if (!data) return null;
 
-      const data = (await response.json()) as GoongDirectionResponse;
       const route = data.routes?.[0];
       const leg = route?.legs?.[0];
 
@@ -101,7 +121,13 @@ export class RoutingService {
       const distanceMeters = leg.distance.value;
       const durationSeconds = leg.duration.value;
       const polyline = route.overview_polyline?.points ?? "";
-      const decodedPoints = polyline ? this.decodePolyline(polyline) : [];
+      const stepPoints = this.mergeStepPolylines(leg);
+      const decodedPoints =
+        stepPoints.length >= 2
+          ? stepPoints
+          : polyline
+            ? this.decodePolyline(polyline)
+            : [];
       if (
         decodedPoints.length < 2 ||
         !Number.isFinite(distanceMeters) ||
@@ -127,5 +153,26 @@ export class RoutingService {
 
   private decodePolyline(encoded: string) {
     return decodePolyline(encoded);
+  }
+
+  /** Step polylines follow roads; overview alone cuts corners when zoomed in. */
+  private mergeStepPolylines(leg: GoongDirectionLeg) {
+    const merged: { latitude: number; longitude: number }[] = [];
+    for (const step of leg.steps ?? []) {
+      const encoded = step.polyline?.points;
+      if (!encoded) continue;
+      for (const point of this.decodePolyline(encoded)) {
+        const last = merged[merged.length - 1];
+        if (
+          last &&
+          Math.abs(last.latitude - point.latitude) < 1e-7 &&
+          Math.abs(last.longitude - point.longitude) < 1e-7
+        ) {
+          continue;
+        }
+        merged.push(point);
+      }
+    }
+    return merged;
   }
 }
