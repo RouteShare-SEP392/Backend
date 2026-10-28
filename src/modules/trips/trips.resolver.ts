@@ -2,7 +2,6 @@ import { TripPreviewService } from './services/trip-preview.service';
 import { PreviewTripRouteInput } from './dto/preview-trip-route.input';
 import { TripRoutePreview } from './dto/trip-route-preview.dto';
 import { Resolver, Query, Mutation, Args, ID } from '@nestjs/graphql';
-import { UseGuards } from '@nestjs/common';
 import { TripsService } from './services/trips.service';
 import { TripSearchService } from './services/trip-search.service';
 import { Trip } from './entities/trip.entity';
@@ -12,8 +11,12 @@ import { TripSearchMatch } from './dto/trip-search-match.dto';
 import { TripStatus } from './enums/trip-status.enum';
 import { Public } from '../../common/decorators/public.decorator';
 import { GqlJwtGuard } from '../../common/guards/gql-jwt.guard';
+import { OptionalGqlJwtGuard } from '../../common/guards/optional-gql-jwt.guard';
 import { RequireApprovedDriverGuard } from '../../common/guards/require-approved-driver.guard';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
+import { PassengerSearchBehaviorService } from './services/passenger-search-behavior.service';
+import { PassengerSearchBehaviorProfile } from './dto/passenger-search-behavior.dto';
+import { UseGuards } from '@nestjs/common';
 
 @Resolver(() => Trip)
 export class TripsResolver {
@@ -21,6 +24,7 @@ export class TripsResolver {
     private readonly tripsService: TripsService,
     private readonly previewService: TripPreviewService,
     private readonly searchService: TripSearchService,
+    private readonly passengerBehavior: PassengerSearchBehaviorService,
   ) {}
 
   @Query(() => TripRoutePreview, {
@@ -60,11 +64,46 @@ export class TripsResolver {
   }
 
   @Public()
+  @UseGuards(OptionalGqlJwtGuard)
   @Query(() => [TripSearchMatch], {
     description:
       'Tìm chuyến và số ghế còn trống theo quãng đường đón–trả trên tuyến',
   })
-  async searchTrips(@Args('input') input: SearchTripsInput): Promise<TripSearchMatch[]> {
-    return this.searchService.search(input);
+  async searchTrips(
+    @Args('input') input: SearchTripsInput,
+    @CurrentUser('id') passengerId?: string | null,
+  ): Promise<TripSearchMatch[]> {
+    return this.searchService.search(input, passengerId);
+  }
+
+  @Query(() => PassengerSearchBehaviorProfile, {
+    nullable: true,
+    description:
+      'Hồ sơ thói quen tìm xe từ các chuyến đã đặt gần đây (dùng cho gợi ý UI)',
+  })
+  @UseGuards(GqlJwtGuard)
+  async myPassengerSearchBehavior(
+    @CurrentUser('id') passengerId: string,
+  ): Promise<PassengerSearchBehaviorProfile | null> {
+    const enabled = await this.passengerBehavior.isEnabled();
+    const historyLimit = await this.passengerBehavior.historyLimit();
+    const profile = await this.passengerBehavior.loadProfile(passengerId);
+    if (!profile) {
+      if (!enabled) {
+        return {
+          sampleCount: 0,
+          historyLimit,
+          enabled: false,
+          centroidPickupLat: 0,
+          centroidPickupLng: 0,
+          centroidDropoffLat: 0,
+          centroidDropoffLng: 0,
+          medianSeats: 1,
+          medianPickupHourVn: 0,
+        };
+      }
+      return null;
+    }
+    return { ...profile, historyLimit, enabled };
   }
 }

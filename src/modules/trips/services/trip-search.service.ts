@@ -9,12 +9,18 @@ import { assertTripHorizon, tripHorizon } from '../utils/trip-horizon';
 import { buildLegSpans, minimumAvailableSeats } from '../../bookings/engines/seat-capacity.engine';
 import { TripRouteCandidatesService } from './trip-route-candidates.service';
 import { TripStatus } from '../enums/trip-status.enum';
+import { PassengerSearchBehaviorService } from './passenger-search-behavior.service';
 
 @Injectable()
 export class TripSearchService {
-  constructor(private readonly dataSource: DataSource, private readonly settingsService: SettingsService, private readonly candidates: TripRouteCandidatesService) {}
+  constructor(
+    private readonly dataSource: DataSource,
+    private readonly settingsService: SettingsService,
+    private readonly candidates: TripRouteCandidatesService,
+    private readonly behavior: PassengerSearchBehaviorService,
+  ) {}
 
-  async search(input: SearchTripsInput): Promise<TripSearchMatch[]> {
+  async search(input: SearchTripsInput, passengerId?: string | null): Promise<TripSearchMatch[]> {
     const now = Date.now();
     const requestedAt = new Date(input.departureTime);
     assertTripHorizon(requestedAt, now);
@@ -56,20 +62,33 @@ export class TripSearchService {
       // Candidates are ranked by distance, then pickup time. Keep the first
       // seat-qualified pair, allowing later pairs when an earlier interval is full.
       selectedTripIds.add(pair.tripId);
-      result.push({ trip, nearestPickupDistanceKm: pair.pickup.distanceMeters / 1000,
+      result.push({
+        trip,
+        nearestPickupDistanceKm: pair.pickup.distanceMeters / 1000,
         nearestDropoffDistanceKm: pair.dropoff.distanceMeters / 1000,
         nearestPickupLabel: 'Điểm đón trên tuyến',
         isBestMatch: pair.pickup.distanceMeters <= 2000 && pair.dropoff.distanceMeters <= 2000,
-        pickupTripLegId: pair.pickup.tripLegId, pickupFraction: pair.pickup.fraction,
-        pickupLatitude: pair.pickup.latitude, pickupLongitude: pair.pickup.longitude,
+        pickupTripLegId: pair.pickup.tripLegId,
+        pickupFraction: pair.pickup.fraction,
+        pickupLatitude: pair.pickup.latitude,
+        pickupLongitude: pair.pickup.longitude,
         plannedPickupTime: pair.pickup.plannedAt,
-        dropoffTripLegId: pair.dropoff.tripLegId, dropoffFraction: pair.dropoff.fraction,
-        dropoffLatitude: pair.dropoff.latitude, dropoffLongitude: pair.dropoff.longitude,
-        plannedDropoffTime: pair.dropoff.plannedAt, availableSeatsOnSegment: available });
+        dropoffTripLegId: pair.dropoff.tripLegId,
+        dropoffFraction: pair.dropoff.fraction,
+        dropoffLatitude: pair.dropoff.latitude,
+        dropoffLongitude: pair.dropoff.longitude,
+        plannedDropoffTime: pair.dropoff.plannedAt,
+        availableSeatsOnSegment: available,
+        isBehaviorRecommended: false,
+        behaviorPersonalizationScore: null,
+      });
       if (result.length === 100) break;
       }
       if (pairs.length < 100) break;
     }
-    return result;
+    if (!passengerId) return result;
+    const profile = await this.behavior.loadProfile(passengerId);
+    if (!profile) return result;
+    return this.behavior.rankMatches(profile, result, input.seatsNeeded ?? 1);
   }
 }

@@ -7,6 +7,7 @@ import { AuthService } from './services/auth.service';
 import { AuthResolver } from './auth.resolver';
 import { JwtStrategy } from './strategies/jwt.strategy';
 import { GqlJwtGuard } from '../../common/guards/gql-jwt.guard';
+import { OptionalGqlJwtGuard } from '../../common/guards/optional-gql-jwt.guard';
 
 @Module({
   imports: [
@@ -23,7 +24,7 @@ import { GqlJwtGuard } from '../../common/guards/gql-jwt.guard';
       }),
     }),
   ],
-  providers: [AuthService, AuthResolver, JwtStrategy, GqlJwtGuard],
-  exports: [AuthService, JwtModule, PassportModule, GqlJwtGuard],
+  providers: [AuthService, AuthResolver, JwtStrategy, GqlJwtGuard, OptionalGqlJwtGuard],
+  exports: [AuthService, JwtModule, PassportModule, GqlJwtGuard, OptionalGqlJwtGuard],
 })
 export class AuthModule {}

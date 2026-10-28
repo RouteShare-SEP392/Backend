@@ -3,6 +3,7 @@ import { TripNoShowService } from './services/trip-no-show.service';
 import { TripRouteLeg } from './entities/trip-route-leg.entity';
 import { TripLeg } from './entities/trip-leg.entity';
 import { TripSearchService } from './services/trip-search.service';
+import { PassengerSearchBehaviorService } from './services/passenger-search-behavior.service';
 import { TripRouteCandidatesService } from './services/trip-route-candidates.service';
 import { SettingsModule } from '../settings/settings.module';
 import { TripPreviewService } from './services/trip-preview.service';
@@ -17,6 +18,7 @@ import { VehiclesModule } from '../vehicles/vehicles.module';
 import { MapsModule } from '../maps/maps.module';
 import { DriversModule } from '../drivers/drivers.module';
 import { NotificationsModule } from '../notifications/notifications.module';
+import { AuthModule } from '../auth/auth.module';
 
 import { BullModule } from '@nestjs/bullmq';
 import { TRIP_LIFECYCLE_QUEUE } from './queues/trip-lifecycle.constants';
@@ -39,11 +41,13 @@ import { TripLifecycleProcessor } from './queues/trip-lifecycle.processor';
     SettingsModule,
     DriversModule,
     NotificationsModule,
+    AuthModule,
   ],
   providers: [
     TripPreviewService,
     TripsService,
     TripSearchService,
+    PassengerSearchBehaviorService,
     TripRouteCandidatesService,
     TripsResolver,
     TripLifecycleProcessor,

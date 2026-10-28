@@ -33,4 +33,15 @@ export class TripSearchMatch {
   @Field(() => Float) dropoffLongitude: number;
   @Field(() => Date) plannedDropoffTime: Date;
   @Field(() => Int, { description: 'Số ghế còn trống nhỏ nhất trên toàn quãng đón–trả này' }) availableSeatsOnSegment: number;
+
+  @Field(() => Float, {
+    nullable: true,
+    description: 'Điểm khớp thói quen (cao hơn = phù hợp lịch sử đi lại); null khi tắt hoặc chưa đăng nhập',
+  })
+  behaviorPersonalizationScore?: number | null;
+
+  @Field(() => Boolean, {
+    description: 'Gợi ý nổi bật theo hành vi 20 chuyến gần nhất (khi bật cá nhân hóa)',
+  })
+  isBehaviorRecommended: boolean;
 }
