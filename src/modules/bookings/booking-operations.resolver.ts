@@ -1,16 +1,34 @@
-import { Args, ID, Mutation, Query, Resolver } from "@nestjs/graphql";
+import { Args, Float, ID, Mutation, Query, Resolver } from "@nestjs/graphql";
 import { UseGuards } from "@nestjs/common";
 import { CurrentUser } from "../../common/decorators/current-user.decorator";
 import { GqlJwtGuard } from "../../common/guards/gql-jwt.guard";
 import { BookingOperationService } from "./services/booking-operation.service";
 import { TripJourneyOperationService } from "../trips/services/trip-journey-operation.service";
+import { BookingReceiptService } from "./services/booking-receipt.service";
+import { BookingSettlementDto } from "./dto/booking-settlement.dto";
 @Resolver()
 @UseGuards(GqlJwtGuard)
 export class BookingOperationsResolver {
   constructor(
     private readonly operations: BookingOperationService,
     private readonly journey: TripJourneyOperationService,
+    private readonly receipts: BookingReceiptService,
   ) {}
+  @Mutation(() => BookingSettlementDto)
+  confirmBookingReceipt(
+    @CurrentUser("id") actor: string,
+    @Args("bookingId", { type: () => ID }) id: string,
+  ) {
+    return this.receipts.confirm(actor, id);
+  }
+  @Mutation(() => BookingSettlementDto)
+  reportBookingUnpaid(
+    @CurrentUser("id") actor: string,
+    @Args("bookingId", { type: () => ID }) id: string,
+    @Args("note", { nullable: true }) note?: string,
+  ) {
+    return this.receipts.reportUnpaid(actor, id, note);
+  }
   @Query(() => String) boardingCode(
     @CurrentUser("id") actor: string,
     @Args("bookingId", { type: () => ID }) id: string,

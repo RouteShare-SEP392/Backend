@@ -48,10 +48,18 @@ type ActiveTripView {
   routePolyline: String
   stationarySeconds: Int!
   status: String!
+  supportsDropoffSettlement: Boolean
   tripId: ID!
+  uncollectedBookings: [ActiveUncollectedBooking!]
   uploadSeconds: Int!
   viewerId: ID!
   viewerPollSeconds: Int!
+}
+
+type ActiveUncollectedBooking {
+  bookingId: ID!
+  passengerName: String!
+  totalAmount: String!
 }
 
 input AdminReviewDriverVerificationInput {
@@ -96,17 +104,26 @@ type AuthResponse {
   user: User
 }
 
+enum BookingCollectionState {
+  NOT_REQUIRED
+  RECEIVED
+  UNCONFIRMED
+  UNFINALIZED
+}
+
 type BookingDto {
   alightedAt: DateTime
   boardedAt: DateTime
   bookingCode: String!
   cancellationReasonCode: String
+  collectionState: BookingCollectionState!
   driverDisplayName: String
   driverRejectionExplanation: String
   dropoffLabel: String!
   dropoffLatitude: Float
   dropoffLongitude: Float
   estimatedTotalAmount: String
+  exemptionReason: String
   expiresAt: DateTime
   fareStatus: String
   id: ID!
@@ -116,10 +133,12 @@ type BookingDto {
   pickupLongitude: Float
   plannedDropoffTime: DateTime!
   plannedPickupTime: DateTime!
+  receiptConfirmedAt: DateTime
   rejectionReasonCode: BookingRejectionReason
   requestedAt: DateTime!
   seatsBooked: Int!
   status: BookingStatus!
+  supportsDropoffSettlement: Boolean
   totalAmount: String
   tripId: ID!
   vehicleLabel: String
@@ -174,6 +193,15 @@ enum BookingRejectionReason {
   DRIVER_DECLINED
   PICKUP_PASSED
   SEATS_UNAVAILABLE
+}
+
+type BookingSettlementDto {
+  bookingId: ID!
+  collectionState: BookingCollectionState!
+  exemptionReason: String
+  fareStatus: String!
+  receiptConfirmedAt: DateTime
+  totalAmount: String
 }
 
 """Trạng thái đặt chỗ"""
@@ -315,6 +343,7 @@ type DriverSeatInterval {
 }
 
 type DriverTripSummary {
+  collectedAmount: String
   confirmedCount: Int!
   driverEarnings: String
   finalizedTotalAmount: String
@@ -325,6 +354,7 @@ type DriverTripSummary {
   pendingCount: Int!
   platformFee: String
   totalSeats: Int!
+  uncollectedAmount: String
 }
 
 type DriverVerification {
@@ -418,6 +448,7 @@ type Mutation {
   completeGoogleOnboarding(input: CompleteGoogleOnboardingInput!): AuthResponse!
   completeTrip(tripId: ID!): Boolean!
   confirmBooking(id: ID!): BookingDto!
+  confirmBookingReceipt(bookingId: ID!): BookingSettlementDto!
   createBooking(input: CreateBookingInput!): BookingDto!
 
   """Tạo và đăng chuyến đi mới (Yêu cầu tài xế đã duyệt KYC)"""
@@ -439,6 +470,7 @@ type Mutation {
   """Đăng ký hoặc cập nhật FCM Push Token cho thiết bị"""
   registerPushToken(deviceType: String, token: String!): Boolean!
   rejectBooking(explanation: String, id: ID!): BookingDto!
+  reportBookingUnpaid(bookingId: ID!, note: String): BookingSettlementDto!
   reportPassengerAbsence(bookingId: ID!, explanation: String): Boolean!
 
   """Yêu cầu gửi mã OTP để đặt lại mật khẩu"""

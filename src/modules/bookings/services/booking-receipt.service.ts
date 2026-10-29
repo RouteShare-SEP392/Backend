@@ -1,0 +1,111 @@
+import {
+  BadRequestException,
+  ConflictException,
+  Injectable,
+  NotFoundException,
+} from "@nestjs/common";
+import { DataSource } from "typeorm";
+import { NotificationDeliveryService } from "../../notifications/services/notification-delivery.service";
+import { segmentSummary } from "../../notifications/services/notification-content";
+import { lifecycleNotificationId } from "../../trips/services/trip-no-show.service";
+import { BookingSettlementDto } from "../dto/booking-settlement.dto";
+import { collectionState } from "../enums/booking-collection-state.enum";
+import { moneyCents } from "../engines/finalized-fare.engine";
+import { BOOKING_EVENTS } from "../events/booking-event.constants";
+
+@Injectable()
+export class BookingReceiptService {
+  constructor(
+    private readonly db: DataSource,
+    private readonly delivery: NotificationDeliveryService,
+  ) {}
+  confirm(actorId: string, bookingId: string): Promise<BookingSettlementDto> {
+    return this.change(actorId, bookingId);
+  }
+  reportUnpaid(
+    actorId: string,
+    bookingId: string,
+    note?: string,
+  ): Promise<BookingSettlementDto> {
+    return this.change(actorId, bookingId, note?.trim() ?? "");
+  }
+  private async change(
+    actorId: string,
+    bookingId: string,
+    report?: string,
+  ): Promise<BookingSettlementDto> {
+    if (report !== undefined && report.length > 200)
+      throw new BadRequestException("Ghi chú tối đa 200 ký tự.");
+    const result = await this.db.transaction(async (m) => {
+      const [trip] = await m.query(
+        `SELECT id,driver_id,status FROM trips WHERE id=(SELECT trip_id FROM bookings WHERE id=$1) FOR UPDATE`,
+        [bookingId],
+      );
+      if (!trip || trip.driver_id !== actorId)
+        throw new NotFoundException("Không tìm thấy đặt chỗ.");
+      const [b] = await m.query(
+        `SELECT b.*,EXISTS(SELECT 1 FROM booking_stop_events e WHERE e.booking_id=b.id AND e.event_type='ALIGHT') AS alighted FROM bookings b WHERE b.id=$1 FOR UPDATE`,
+        [bookingId],
+      );
+      if (!b || b.trip_id !== trip.id)
+        throw new NotFoundException("Không tìm thấy đặt chỗ.");
+      if (
+        b.fare_status !== "FINALIZED" ||
+        !b.alighted ||
+        b.no_payment_reason ||
+        b.total_amount == null ||
+        moneyCents(b.total_amount) === 0n
+      )
+        throw new ConflictException("Đặt chỗ không cần xác nhận thu tiền.");
+      const output = (row: typeof b): BookingSettlementDto => ({
+        bookingId: row.id,
+        fareStatus: row.fare_status,
+        totalAmount: row.total_amount,
+        collectionState: collectionState(row),
+        receiptConfirmedAt: row.receipt_confirmed_at,
+        exemptionReason: row.no_payment_reason,
+      });
+      if (
+        b.receipt_confirmed_at ||
+        (report !== undefined && b.unpaid_reported_at)
+      )
+        return { value: output(b), notices: [] };
+      const [changed] =
+        report === undefined
+          ? await m.query(
+              `WITH changed AS (UPDATE bookings SET receipt_confirmed_at=clock_timestamp(),receipt_confirmed_by=$2,receipt_confirmed_amount=total_amount,transition_version=transition_version+1 WHERE id=$1 RETURNING *) SELECT * FROM changed`,
+              [bookingId, actorId],
+            )
+          : await m.query(
+              `WITH changed AS (UPDATE bookings SET unpaid_reported_at=clock_timestamp(),unpaid_reported_by=$2,unpaid_report_note=$3,transition_version=transition_version+1 WHERE id=$1 RETURNING *) SELECT * FROM changed`,
+              [bookingId, actorId, report],
+            );
+      const type =
+        report === undefined
+          ? BOOKING_EVENTS.RECEIPT_CONFIRMED
+          : BOOKING_EVENTS.UNPAID_REPORTED;
+      const amount = Number(b.total_amount).toLocaleString("vi-VN");
+      const notices = await this.delivery.persist(m, {
+        eventId: lifecycleNotificationId(type, bookingId),
+        type,
+        bookingId,
+        aggregateVersion: changed.transition_version,
+        messages: [actorId, b.passenger_id].map((recipientId) => ({
+          recipientId,
+          title:
+            recipientId === actorId
+              ? report === undefined
+                ? "Đã thu tiền"
+                : "Đã báo chưa thu"
+              : report === undefined
+                ? "Đã thanh toán"
+                : "Chưa xác nhận thanh toán",
+          body: `${segmentSummary(b.pickup_label, b.dropoff_label, b.planned_pickup_time, b.seats_booked)} ${report === undefined ? "Đã thu" : "Cần trả"}: ${amount}đ.`,
+        })),
+      });
+      return { value: output(changed), notices };
+    });
+    await this.delivery.enqueueCreated(result.notices);
+    return result.value;
+  }
+}

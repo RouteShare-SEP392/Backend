@@ -3,6 +3,7 @@ import { BookingOperationContextService } from "./services/booking-operation-con
 import { BookingOperationService } from "./services/booking-operation.service";
 import { FinalizedFareService } from "./services/finalized-fare.service";
 import { JourneyFareService } from "./services/journey-fare.service";
+import { BookingReceiptService } from "./services/booking-receipt.service";
 import { TripJourneyOperationService } from "../trips/services/trip-journey-operation.service";
 import { BookingOperationsResolver } from "./booking-operations.resolver";
 import { TripsModule } from "../trips/trips.module";
@@ -36,6 +37,7 @@ import { DriverTripSummaryService } from "./services/driver-trip-summary.service
     BookingOperationService,
     FinalizedFareService,
     JourneyFareService,
+    BookingReceiptService,
     TripJourneyOperationService,
     BookingOperationsResolver,
     BookingsResolver,
