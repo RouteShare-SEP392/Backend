@@ -1,16 +1,82 @@
-import { Args, ID, Mutation, Query, Resolver } from "@nestjs/graphql";
+import { Args, Float, ID, Mutation, Query, Resolver } from "@nestjs/graphql";
 import { UseGuards } from "@nestjs/common";
 import { CurrentUser } from "../../common/decorators/current-user.decorator";
 import { GqlJwtGuard } from "../../common/guards/gql-jwt.guard";
 import { BookingOperationService } from "./services/booking-operation.service";
 import { TripJourneyOperationService } from "../trips/services/trip-journey-operation.service";
+import { BookingReceiptService } from "./services/booking-receipt.service";
+import {
+  BookingSettlementDto,
+  EarlyDropoffQuoteDto,
+} from "./dto/booking-settlement.dto";
+import { EarlyDropoffService } from "./services/early-dropoff.service";
+import { TripInterruptionService } from "../trips/services/trip-interruption.service";
 @Resolver()
 @UseGuards(GqlJwtGuard)
 export class BookingOperationsResolver {
   constructor(
     private readonly operations: BookingOperationService,
     private readonly journey: TripJourneyOperationService,
+    private readonly receipts: BookingReceiptService,
+    private readonly early: EarlyDropoffService,
+    private readonly interruptions: TripInterruptionService,
   ) {}
+  @Mutation(() => Boolean)
+  interruptTripForBreakdown(
+    @CurrentUser("id") actor: string,
+    @Args("tripId", { type: () => ID }) id: string,
+    @Args("explanation", { nullable: true }) explanation?: string,
+  ) {
+    return this.interruptions.breakdown(actor, id, explanation);
+  }
+  @Query(() => EarlyDropoffQuoteDto, { nullable: true })
+  earlyDropoffQuote(
+    @CurrentUser("id") actor: string,
+    @Args("bookingId", { type: () => ID }) id: string,
+  ) {
+    return this.early.current(actor, id);
+  }
+  @Mutation(() => EarlyDropoffQuoteDto)
+  proposeEarlyDropoff(
+    @CurrentUser("id") actor: string,
+    @Args("bookingId", { type: () => ID }) id: string,
+    @Args("latitude", { type: () => Float }) latitude: number,
+    @Args("longitude", { type: () => Float }) longitude: number,
+    @Args("reason", { nullable: true }) reason?: string,
+  ) {
+    return this.early.propose(actor, id, { latitude, longitude }, reason);
+  }
+  @Mutation(() => EarlyDropoffQuoteDto)
+  acceptEarlyDropoff(
+    @CurrentUser("id") actor: string,
+    @Args("quoteId", { type: () => ID }) id: string,
+    @Args("revision") revision: string,
+  ) {
+    return this.early.accept(actor, id, revision);
+  }
+  @Mutation(() => BookingSettlementDto)
+  completeEarlyDropoff(
+    @CurrentUser("id") actor: string,
+    @Args("quoteId", { type: () => ID }) id: string,
+    @Args("revision") revision: string,
+  ) {
+    return this.early.complete(actor, id, revision);
+  }
+  @Mutation(() => BookingSettlementDto)
+  confirmBookingReceipt(
+    @CurrentUser("id") actor: string,
+    @Args("bookingId", { type: () => ID }) id: string,
+  ) {
+    return this.receipts.confirm(actor, id);
+  }
+  @Mutation(() => BookingSettlementDto)
+  reportBookingUnpaid(
+    @CurrentUser("id") actor: string,
+    @Args("bookingId", { type: () => ID }) id: string,
+    @Args("note", { nullable: true }) note?: string,
+  ) {
+    return this.receipts.reportUnpaid(actor, id, note);
+  }
   @Query(() => String) boardingCode(
     @CurrentUser("id") actor: string,
     @Args("bookingId", { type: () => ID }) id: string,

@@ -2,9 +2,17 @@ import { Field, Float, ID, Int, ObjectType } from "@nestjs/graphql";
 import { BookingStatus } from "../enums/booking-status.enum";
 import { BookingRejectionReason } from "../enums/booking-rejection-reason.enum";
 import { Booking } from "../entities/booking.entity";
+import {
+  BookingCollectionState,
+  collectionState,
+} from "../enums/booking-collection-state.enum";
 
 @ObjectType()
 export class BookingDto {
+  @Field(() => BookingCollectionState) collectionState: BookingCollectionState;
+  @Field(() => Date, { nullable: true }) receiptConfirmedAt?: Date;
+  @Field({ nullable: true }) exemptionReason?: string;
+  @Field({ nullable: true }) supportsDropoffSettlement?: boolean;
   @Field({ nullable: true }) fareStatus?: string;
   @Field({ nullable: true }) totalAmount?: string;
   @Field(() => Date, { nullable: true }) boardedAt?: Date;
@@ -38,6 +46,7 @@ export class BookingDto {
 
   static from(booking: Booking): BookingDto {
     const dto = Object.assign(new BookingDto(), booking);
+    dto.collectionState = collectionState(booking);
     dto.pickupLongitude = booking.pickupLocation?.coordinates[0] ?? null;
     dto.pickupLatitude = booking.pickupLocation?.coordinates[1] ?? null;
     dto.dropoffLongitude = booking.dropoffLocation?.coordinates[0] ?? null;

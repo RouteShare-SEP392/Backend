@@ -35,6 +35,8 @@ export class DriverTripSummaryService {
         coalesce(sum(total_amount) FILTER (WHERE status='COMPLETED' AND fare_status='FINALIZED'),0)::text AS "finalizedTotalAmount",
         coalesce(sum(platform_fee) FILTER (WHERE status='COMPLETED' AND fare_status='FINALIZED'),0)::text AS "platformFee",
         coalesce(sum(driver_earnings) FILTER (WHERE status='COMPLETED' AND fare_status='FINALIZED'),0)::text AS "driverEarnings",
+        coalesce(sum(receipt_confirmed_amount) FILTER (WHERE receipt_confirmed_at IS NOT NULL),0)::text AS "collectedAmount",
+        coalesce(sum(total_amount) FILTER (WHERE fare_status='FINALIZED' AND total_amount>0 AND receipt_confirmed_at IS NULL AND no_payment_reason IS NULL),0)::text AS "uncollectedAmount",
         coalesce(sum(seats_booked) FILTER (WHERE status IN ('CONFIRMED','COMPLETED')),0)::int AS "passengerJourneys"
         FROM bookings WHERE trip_id=$1`,
         [tripId],
@@ -53,14 +55,15 @@ export class DriverTripSummaryService {
     return {
       totalSeats: trip.total_seats_offered,
       ...counts[0],
-      finalizedTotalAmount:
-        trip.status === "COMPLETED"
-          ? counts[0].finalizedTotalAmount
-          : undefined,
-      platformFee:
-        trip.status === "COMPLETED" ? counts[0].platformFee : undefined,
-      driverEarnings:
-        trip.status === "COMPLETED" ? counts[0].driverEarnings : undefined,
+      finalizedTotalAmount: ["COMPLETED", "CANCELLED"].includes(trip.status)
+        ? counts[0].finalizedTotalAmount
+        : undefined,
+      platformFee: ["COMPLETED", "CANCELLED"].includes(trip.status)
+        ? counts[0].platformFee
+        : undefined,
+      driverEarnings: ["COMPLETED", "CANCELLED"].includes(trip.status)
+        ? counts[0].driverEarnings
+        : undefined,
       mapBookings,
       intervals: buildSeatMap(
         trip.total_seats_offered,

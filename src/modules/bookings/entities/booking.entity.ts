@@ -5,6 +5,36 @@ import { BookingRejectionReason } from "../enums/booking-rejection-reason.enum";
 @Entity("bookings")
 @Index(["tripId", "status"])
 export class Booking {
+  @Column({ name: "receipt_confirmed_at", type: "timestamptz", nullable: true })
+  receiptConfirmedAt?: Date;
+  @Column({ name: "receipt_confirmed_by", type: "uuid", nullable: true })
+  receiptConfirmedBy?: string;
+  @Column({
+    name: "receipt_confirmed_amount",
+    type: "numeric",
+    precision: 12,
+    scale: 2,
+    nullable: true,
+  })
+  receiptConfirmedAmount?: string;
+  @Column({
+    name: "no_payment_reason",
+    type: "varchar",
+    length: 32,
+    nullable: true,
+  })
+  noPaymentReason?: string;
+  @Column({ name: "unpaid_reported_at", type: "timestamptz", nullable: true })
+  unpaidReportedAt?: Date;
+  @Column({ name: "unpaid_reported_by", type: "uuid", nullable: true })
+  unpaidReportedBy?: string;
+  @Column({
+    name: "unpaid_report_note",
+    type: "varchar",
+    length: 200,
+    nullable: true,
+  })
+  unpaidReportNote?: string;
   @Column({
     name: "late_cancellation_eligible_at",
     type: "timestamptz",

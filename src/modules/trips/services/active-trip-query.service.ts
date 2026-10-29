@@ -36,7 +36,7 @@ export class ActiveTripQueryService {
   ): Promise<ActiveTripView> {
     // Authorize before fetching Redis; never leak location through a cached view.
     const [trip] = await this.db.query(
-      `SELECT clock_timestamp() AS server_now,t.id,t.driver_id,t.status,t.actual_started_at,t.route_polyline,b.id AS booking_id,
+      `SELECT clock_timestamp() AS server_now,t.id,t.driver_id,t.status,t.actual_started_at,t.route_polyline,t.journey_fare_policy_version,b.id AS booking_id,
    b.pickup_trip_leg_id,b.pickup_fraction,b.dropoff_trip_leg_id,b.dropoff_fraction,
    (SELECT e.occurred_at FROM booking_stop_events e WHERE e.booking_id=b.id AND e.event_type='BOARD') AS boarded_at
    FROM trips t LEFT JOIN bookings b ON b.trip_id=t.id AND b.passenger_id=$2 AND b.status='CONFIRMED' AND NOT EXISTS(SELECT 1 FROM booking_stop_events e WHERE e.booking_id=b.id AND e.event_type='ALIGHT') AND ($3::uuid IS NULL OR b.id=$3)
@@ -157,6 +157,14 @@ export class ActiveTripQueryService {
           ],
         );
     return {
+      supportsDropoffSettlement: trip.journey_fare_policy_version === 2,
+      uncollectedBookings:
+        driver && trip.journey_fare_policy_version === 2
+          ? await this.db.query(
+              `SELECT b.id AS "bookingId",coalesce(nullif(u.full_name,''),'Hành khách') AS "passengerName",b.total_amount::text AS "totalAmount" FROM bookings b JOIN users u ON u.id=b.passenger_id WHERE b.trip_id=$1 AND b.fare_status='FINALIZED' AND b.total_amount>0 AND b.receipt_confirmed_at IS NULL AND b.no_payment_reason IS NULL AND EXISTS(SELECT 1 FROM booking_stop_events e WHERE e.booking_id=b.id AND event_type='ALIGHT') ORDER BY b.completed_at,b.id`,
+              [tripId],
+            )
+          : [],
       ...(driver
         ? journeyActionPolicy(
             milestones[0],

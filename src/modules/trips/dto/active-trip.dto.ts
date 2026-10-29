@@ -54,7 +54,16 @@ export class ActiveMilestone {
   waitSeconds?: number;
 }
 @ObjectType()
+export class ActiveUncollectedBooking {
+  @Field(() => ID) bookingId: string;
+  @Field() passengerName: string;
+  @Field() totalAmount: string;
+}
+@ObjectType()
 export class ActiveTripView {
+  @Field({ nullable: true }) supportsDropoffSettlement?: boolean;
+  @Field(() => [ActiveUncollectedBooking], { nullable: true })
+  uncollectedBookings?: ActiveUncollectedBooking[];
   @Field(() => ID, { nullable: true }) nextMilestoneId?: string;
   @Field(() => [String], { nullable: true }) allowedActions?: string[];
   @Field({ nullable: true }) actionBlockedReason?: string;

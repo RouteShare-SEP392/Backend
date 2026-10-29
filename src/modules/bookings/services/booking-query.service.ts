@@ -11,7 +11,9 @@ import {
 } from "../dto/booking.dto";
 import { BookingListScope } from "../enums/booking-list-scope.enum";
 
-const FIELDS = `b.fare_status AS "fareStatus",b.total_amount AS "totalAmount",b.cancellation_reason_code AS "cancellationReasonCode",
+const FIELDS = `CASE WHEN b.fare_status<>'FINALIZED' THEN 'UNFINALIZED' WHEN b.no_payment_reason IS NOT NULL OR b.total_amount=0 THEN 'NOT_REQUIRED' WHEN b.receipt_confirmed_at IS NOT NULL THEN 'RECEIVED' ELSE 'UNCONFIRMED' END AS "collectionState",
+ b.receipt_confirmed_at AS "receiptConfirmedAt",b.no_payment_reason AS "exemptionReason",coalesce(t.journey_fare_policy_version,0)=2 AS "supportsDropoffSettlement",
+ b.fare_status AS "fareStatus",b.total_amount AS "totalAmount",b.cancellation_reason_code AS "cancellationReasonCode",
  (SELECT occurred_at FROM booking_stop_events e WHERE e.booking_id=b.id AND event_type='BOARD') AS "boardedAt",
  (SELECT occurred_at FROM booking_stop_events e WHERE e.booking_id=b.id AND event_type='ALIGHT') AS "alightedAt",b.id,b.booking_code AS "bookingCode",b.trip_id AS "tripId",b.status,
   b.seats_booked AS "seatsBooked",b.estimated_total_amount AS "estimatedTotalAmount",

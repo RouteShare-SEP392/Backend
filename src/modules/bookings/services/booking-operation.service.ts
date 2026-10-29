@@ -16,6 +16,7 @@ import {
 import { lifecycleNotificationId } from "../../trips/services/trip-no-show.service";
 import { segmentSummary } from "../../notifications/services/notification-content";
 import { BOOKING_EVENTS } from "../events/booking-event.constants";
+import { JourneyFareService } from "./journey-fare.service";
 @Injectable()
 export class BookingOperationService {
   constructor(
@@ -23,6 +24,7 @@ export class BookingOperationService {
     private readonly context: BookingOperationContextService,
     private readonly codes: BoardingCodeService,
     private readonly delivery: NotificationDeliveryService,
+    private readonly fares?: JourneyFareService,
   ) {}
   async getCode(actor: string, id: string): Promise<string> {
     return this.db.transaction(async (m) => {
@@ -147,12 +149,30 @@ export class BookingOperationService {
         "INSERT INTO review_invitations(booking_id,recipient_id) VALUES($1,$2) ON CONFLICT DO NOTHING",
         [id, c.booking.passenger_id],
       );
+      const settlement =
+        c.trip.journey_fare_policy_version === 2
+          ? await this.fares!.finalizeAtAlight(
+              m,
+              id,
+              c.clock,
+              {
+                tripLegId: c.booking.dropoff_trip_leg_id,
+                fraction: c.booking.dropoff_fraction,
+              },
+              "NORMAL",
+            )
+          : undefined;
       notices = await this.notify(
         m,
         c,
         BOOKING_EVENTS.ALIGHTED,
         "Đã đến điểm trả của bạn",
         "Đã xác nhận trả khách",
+        settlement
+          ? Number(settlement.totalAmount) === 0
+            ? "Không cần thanh toán."
+            : `Cần trả: ${Number(settlement.totalAmount).toLocaleString("vi-VN")}đ.`
+          : "",
       );
     });
     await this.codes.invalidate(id);

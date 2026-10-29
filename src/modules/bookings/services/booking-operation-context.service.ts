@@ -36,7 +36,12 @@ export interface OperationBooking {
 }
 export interface OperationContext {
   booking: OperationBooking;
-  trip: { id: string; driver_id: string; status: string };
+  trip: {
+    id: string;
+    driver_id: string;
+    status: string;
+    journey_fare_policy_version?: number;
+  };
   events: Array<{ event_type: string }>;
   clock: Date;
 }
@@ -52,7 +57,7 @@ export class BookingOperationContextService {
     m: EntityManager,
     actor: string,
     id: string,
-    role: "DRIVER" | "PASSENGER" = "DRIVER",
+    role: "DRIVER" | "PASSENGER" | "PARTY" = "DRIVER",
   ): Promise<OperationContext> {
     const [reference] = await m.query(
       "SELECT trip_id FROM bookings WHERE id=$1",
@@ -60,7 +65,7 @@ export class BookingOperationContextService {
     );
     if (!reference) throw new NotFoundException("Không tìm thấy đặt chỗ.");
     const [trip] = await m.query(
-      "SELECT id,driver_id,status FROM trips WHERE id=$1 FOR UPDATE",
+      "SELECT id,driver_id,status,journey_fare_policy_version FROM trips WHERE id=$1 FOR UPDATE",
       [reference.trip_id],
     );
     const [booking] = await m.query(
@@ -71,9 +76,11 @@ export class BookingOperationContextService {
     if (
       !trip ||
       !booking ||
-      (role === "DRIVER"
-        ? trip.driver_id !== actor
-        : booking.passenger_id !== actor)
+      (role === "PARTY"
+        ? trip.driver_id !== actor && booking.passenger_id !== actor
+        : role === "DRIVER"
+          ? trip.driver_id !== actor
+          : booking.passenger_id !== actor)
     )
       throw new NotFoundException("Không tìm thấy đặt chỗ.");
     const events = await m.query(
@@ -94,6 +101,12 @@ export class BookingOperationContextService {
     c: OperationContext,
     type: "PICKUP" | "DROPOFF",
   ): Promise<void> {
+    if(c.trip.journey_fare_policy_version===2){
+      await this.assertForwardPosition(m,c.trip.id,{
+        tripLegId:type==="PICKUP"?c.booking.pickup_trip_leg_id:c.booking.dropoff_trip_leg_id,
+        fraction:type==="PICKUP"?c.booking.pickup_fraction:c.booking.dropoff_fraction,
+      });
+    }
     const milestones = await this.itinerary.milestones(
       c.trip.id,
       await this.itinerary.legs(c.trip.id, m),
@@ -111,6 +124,10 @@ export class BookingOperationContextService {
       next.type !== type
     )
       throw new ConflictException("Cần xử lý điểm trước trên lộ trình trước.");
+  }
+  async assertForwardPosition(m:EntityManager,tripId:string,point:{tripLegId:string;fraction:string}):Promise<void>{
+    const past=await m.query(`SELECT e.id FROM booking_stop_events e JOIN bookings b ON b.id=e.booking_id JOIN trip_legs l ON l.id=e.trip_leg_id AND l.trip_id=b.trip_id JOIN trip_legs target ON target.id=$2 AND target.trip_id=$1 WHERE b.trip_id=$1 AND l.sequence_order+e.route_fraction>target.sequence_order+$3::numeric+0.000000001 LIMIT 1`,[tripId,point.tripLegId,point.fraction]);
+    if(past.length)throw new ConflictException("Điểm này nằm trước điểm đã xử lý. Không thể xác nhận lùi chặng.");
   }
   async proximity(
     m: EntityManager,

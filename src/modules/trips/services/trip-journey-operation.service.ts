@@ -113,6 +113,16 @@ export class TripJourneyOperationService {
       );
       if (unresolved.length)
         throw new ConflictException("Vẫn còn khách chưa được xử lý đón/trả.");
+      if (trip.journey_fare_policy_version === 2) {
+        const pendingFares = await m.query(
+          `SELECT b.id FROM bookings b WHERE trip_id=$1 AND EXISTS(SELECT 1 FROM booking_stop_events e WHERE e.booking_id=b.id AND event_type='ALIGHT') AND (b.fare_status<>'FINALIZED' OR b.status<>'COMPLETED')`,
+          [tripId],
+        );
+        if (pendingFares.length)
+          throw new ConflictException(
+            "Có chặng chưa chốt chi phí. Vui lòng tải lại.",
+          );
+      }
       await this.context.proximity(
         m,
         tripId,
@@ -125,15 +135,16 @@ export class TripJourneyOperationService {
       const [{ now }] = await m.query("SELECT clock_timestamp() AS now");
       const participants: Array<{ id: string; passenger_id: string }> =
         await m.query(
-          `SELECT b.id,b.passenger_id FROM bookings b WHERE trip_id=$1 AND status='CONFIRMED'`,
-          [tripId],
+          `SELECT b.id,b.passenger_id FROM bookings b WHERE trip_id=$1 AND (status='CONFIRMED' OR ($2::boolean AND status='COMPLETED'))`,
+          [tripId, trip.journey_fare_policy_version === 2],
         );
-      await this.fares.finalize(
-        m,
-        tripId,
-        new Date(now),
-        trip.platform_fee_percent_snapshot ?? null,
-      );
+      if (trip.journey_fare_policy_version !== 2)
+        await this.fares.finalize(
+          m,
+          tripId,
+          new Date(now),
+          trip.platform_fee_percent_snapshot ?? null,
+        );
       await m.query(
         "UPDATE trips SET status='COMPLETED',actual_completed_at=$2 WHERE id=$1",
         [tripId, now],
@@ -164,8 +175,8 @@ export class TripJourneyOperationService {
           })),
         );
       const completed = await m.query(
-        `WITH changed AS (UPDATE bookings SET transition_version=transition_version+1 WHERE trip_id=$1 AND status='COMPLETED' RETURNING *) SELECT * FROM changed`,
-        [tripId],
+        `WITH changed AS (UPDATE bookings SET transition_version=transition_version+1 WHERE trip_id=$1 AND status='COMPLETED' AND $2::boolean RETURNING *) SELECT * FROM changed`,
+        [tripId, trip.journey_fare_policy_version !== 2],
       );
       for (const b of completed)
         notices.push(
