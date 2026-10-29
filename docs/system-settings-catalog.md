@@ -67,3 +67,7 @@ The seed migration is recovery/bootstrap behavior only: `ON CONFLICT DO NOTHING`
 ### Notification push delivery (technical constants)
 
 Implemented in the shared PostgreSQL/BullMQ path: immediate enqueue, recovery every 30 seconds, batches of 100, worker concurrency 5, 120-second renewable leases, five sends per device/generation, exponential retry from 2 seconds plus jitter, and a 24-hour push deadline. Failed Redis job retention is 7 days/10,000 jobs; persisted device outcomes remain in PostgreSQL. These are technical delivery constants, not new editable system settings; no policy snapshot or GraphQL configuration fields are introduced. Firebase SDK transport retries may perform multiple HTTP requests inside one counted worker send.
+
+### Planned per-booking dropoff finalization
+
+The draft `docs/superpowers/specs/2026-10-28-journey-completion-fare-settlement-design.md` moves consumption of the published `platformFeePercent` snapshot from whole-trip finalization to per-booking ALIGHT finalization. This is planned, not implemented; no new setting, seed or admin field is introduced. Early-dropoff coverage applies fees only to newly assigned base cost; fully covered zero bookings add no duplicate fee. Driver fee-remittance scheduling is outside this slice.
