@@ -42,6 +42,7 @@ export class TripOperationService {
           "Chỉ bắt đầu từ trước giờ xuất phát 15 phút đến trước mốc trễ 15 phút.",
         );
       trip.status = TripStatus.IN_PROGRESS;
+      trip.journeyFarePolicyVersion = 2;
       trip.actualStartedAt = clock;
       await repo.save(trip);
       const passengers: Array<{
@@ -62,10 +63,17 @@ export class TripOperationService {
         messages: [
           ...new Set([driverId, ...passengers.map((p) => p.passengerId)]),
         ].map((recipientId) => {
-          const passenger = passengers.find(p=>p.passengerId===recipientId);
-          return {recipientId,title:'Chuyến đi đã bắt đầu',body:recipientId!==driverId&&passenger?.plannedPickupTime
-            ? `${segmentSummary(passenger.pickupLabel,passenger.dropoffLabel,passenger.plannedPickupTime,passenger.seatsBooked)} Xe đã bắt đầu di chuyển. Mở chuyến để theo dõi.`
-            : `Chuyến khởi hành ${vietnamNotificationTime(trip.departureTime)} đã bắt đầu. Mở chuyến để xem lộ trình và các điểm tiếp theo.`};
+          const passenger = passengers.find(
+            (p) => p.passengerId === recipientId,
+          );
+          return {
+            recipientId,
+            title: "Chuyến đi đã bắt đầu",
+            body:
+              recipientId !== driverId && passenger?.plannedPickupTime
+                ? `${segmentSummary(passenger.pickupLabel, passenger.dropoffLabel, passenger.plannedPickupTime, passenger.seatsBooked)} Xe đã bắt đầu di chuyển. Mở chuyến để theo dõi.`
+                : `Chuyến khởi hành ${vietnamNotificationTime(trip.departureTime)} đã bắt đầu. Mở chuyến để xem lộ trình và các điểm tiếp theo.`,
+          };
         }),
       });
       return { trip, created };

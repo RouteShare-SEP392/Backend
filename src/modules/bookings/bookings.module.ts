@@ -2,6 +2,7 @@ import { BoardingCodeService } from "./services/boarding-code.service";
 import { BookingOperationContextService } from "./services/booking-operation-context.service";
 import { BookingOperationService } from "./services/booking-operation.service";
 import { FinalizedFareService } from "./services/finalized-fare.service";
+import { JourneyFareService } from "./services/journey-fare.service";
 import { TripJourneyOperationService } from "../trips/services/trip-journey-operation.service";
 import { BookingOperationsResolver } from "./booking-operations.resolver";
 import { TripsModule } from "../trips/trips.module";
@@ -34,6 +35,7 @@ import { DriverTripSummaryService } from "./services/driver-trip-summary.service
     BookingOperationContextService,
     BookingOperationService,
     FinalizedFareService,
+    JourneyFareService,
     TripJourneyOperationService,
     BookingOperationsResolver,
     BookingsResolver,
