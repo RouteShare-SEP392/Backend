@@ -5,6 +5,7 @@ import { FinalizedFareService } from "./services/finalized-fare.service";
 import { JourneyFareService } from "./services/journey-fare.service";
 import { BookingReceiptService } from "./services/booking-receipt.service";
 import { EarlyDropoffService } from "./services/early-dropoff.service";
+import { TripInterruptionService } from "../trips/services/trip-interruption.service";
 import { TripJourneyOperationService } from "../trips/services/trip-journey-operation.service";
 import { BookingOperationsResolver } from "./booking-operations.resolver";
 import { TripsModule } from "../trips/trips.module";
@@ -40,6 +41,7 @@ import { DriverTripSummaryService } from "./services/driver-trip-summary.service
     JourneyFareService,
     BookingReceiptService,
     EarlyDropoffService,
+    TripInterruptionService,
     TripJourneyOperationService,
     BookingOperationsResolver,
     BookingsResolver,

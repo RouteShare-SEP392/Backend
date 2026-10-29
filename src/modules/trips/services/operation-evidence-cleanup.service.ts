@@ -12,6 +12,9 @@ export class OperationEvidenceCleanupService {
       await m.query(
         `WITH old AS (SELECT id FROM booking_early_dropoff_quotes WHERE evidence_expires_at<=clock_timestamp() AND NOT dispute_held AND location IS NOT NULL ORDER BY evidence_expires_at,id LIMIT 500 FOR UPDATE SKIP LOCKED) UPDATE booking_early_dropoff_quotes q SET location=NULL FROM old WHERE q.id=old.id`,
       );
+      await m.query(
+        `WITH old AS (SELECT trip_id FROM trip_interruptions WHERE evidence_expires_at<=clock_timestamp() AND NOT dispute_held AND location IS NOT NULL ORDER BY evidence_expires_at,trip_id LIMIT 500 FOR UPDATE SKIP LOCKED) UPDATE trip_interruptions t SET location=NULL FROM old WHERE t.trip_id=old.trip_id`,
+      );
     });
   }
 }

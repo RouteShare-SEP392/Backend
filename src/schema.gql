@@ -472,6 +472,7 @@ type Mutation {
   """Đăng ký phương tiện di chuyển mới"""
   createVehicle(input: CreateVehicleInput!): Vehicle!
   departRest(stopId: ID!, tripId: ID!): Boolean!
+  interruptTripForBreakdown(explanation: String, tripId: ID!): Boolean!
 
   """Đăng nhập với Google ID Token"""
   loginWithGoogle(idToken: String!): AuthResponse!

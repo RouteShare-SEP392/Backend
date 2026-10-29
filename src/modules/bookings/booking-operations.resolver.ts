@@ -10,6 +10,7 @@ import {
   EarlyDropoffQuoteDto,
 } from "./dto/booking-settlement.dto";
 import { EarlyDropoffService } from "./services/early-dropoff.service";
+import { TripInterruptionService } from "../trips/services/trip-interruption.service";
 @Resolver()
 @UseGuards(GqlJwtGuard)
 export class BookingOperationsResolver {
@@ -18,7 +19,16 @@ export class BookingOperationsResolver {
     private readonly journey: TripJourneyOperationService,
     private readonly receipts: BookingReceiptService,
     private readonly early: EarlyDropoffService,
+    private readonly interruptions: TripInterruptionService,
   ) {}
+  @Mutation(() => Boolean)
+  interruptTripForBreakdown(
+    @CurrentUser("id") actor: string,
+    @Args("tripId", { type: () => ID }) id: string,
+    @Args("explanation", { nullable: true }) explanation?: string,
+  ) {
+    return this.interruptions.breakdown(actor, id, explanation);
+  }
   @Query(() => EarlyDropoffQuoteDto, { nullable: true })
   earlyDropoffQuote(
     @CurrentUser("id") actor: string,
