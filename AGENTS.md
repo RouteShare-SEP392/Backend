@@ -12,7 +12,7 @@
 
 - Work inline; do not spawn subagents for normal interactive tasks. Read only the files and context relevant to the request.
 - Use YAGNI, DRY, and KISS. Explain meaningful benefits, costs, alternatives, and delivery risks.
-- Preserve unrelated work. Use feat/* branches for planned features and Conventional Commits; split changes by verifiable feature and explain dependencies/merge order.
+- Preserve unrelated work. Use feat/* branches for planned features and natural English Conventional Commit messages; split commits by verifiable feature with its focused tests and explain dependencies/merge order.
 - Prepare and test changes for user review. Design/plan approval does not authorize commits. Commit, push, merge, amend, or squash only when explicitly authorized for that work.
 - The user runs FE/BE. Stop only servers/watchers started by the agent when no longer needed; verify ownership before stopping a process.
 - Keep backend tests lean: retain tests for critical behavior and regressions; remove redundant demos and expensive acceptance tests without unique value. Do not maintain a separate messaging test Compose stack.
@@ -49,6 +49,7 @@
 
 - Reserve seats transactionally with a pessimistic trip write lock. Enforce capacity on every overlapping leg; keep trip, booking, and payment state machines separate and use their actual code enums/master context.
 - Trip creation must reject driver/vehicle schedule overlaps with the 30-minute buffer.
+- Passenger-history search personalization is excluded from this release; AI-based ranking remains a proposal pending approval. Preserve explicit search constraints and interval seat checks.
 - Search in PostGIS using ST_DWithin on trip_route_legs.geometry::geography, ordered route positions, and interpolated pickup time windows. Do not filter whole trip lists in Node.js; the search radius ceiling is 5 km, with the default supplied by system settings.
 - Search returns one seat-qualified match per trip; preserve alternative passage pairs until capacity is checked.
 - Trip transitions emit stakeholder notifications after commit, including driver expiry and driver/passenger cancellation notices with suggested alternatives.
