@@ -1,3 +1,4 @@
+import { ReviewsModule } from "./modules/reviews/reviews.module";
 import { SettingsModule } from "./modules/settings/settings.module";
 import { Module } from "@nestjs/common";
 import { AppConfigModule } from "./core/config/config.module";
@@ -15,13 +16,14 @@ import { VehiclesModule } from "./modules/vehicles/vehicles.module";
 import { TripsModule } from "./modules/trips/trips.module";
 import { MapsModule } from "./modules/maps/maps.module";
 import { NotificationsModule } from "./modules/notifications/notifications.module";
-import { BookingsModule } from './modules/bookings/bookings.module';
+import { BookingsModule } from "./modules/bookings/bookings.module";
 
 import { BullModule } from "@nestjs/bullmq";
 import { ConfigService } from "@nestjs/config";
 
 @Module({
   imports: [
+    ReviewsModule,
     AppConfigModule,
     BullModule.forRootAsync({
       inject: [ConfigService],

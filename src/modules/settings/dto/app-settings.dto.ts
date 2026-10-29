@@ -1,6 +1,7 @@
 import { Field, Float, Int, ObjectType } from "@nestjs/graphql";
 @ObjectType()
 export class AppSettings {
+  @Field(() => Float) platformFeePercent: number;
   @Field(() => Float) minCostPerKm: number;
   @Field(() => Float) maxCostPerKm: number;
   @Field(() => Int) defaultSearchRadiusMeters: number;
@@ -8,4 +9,13 @@ export class AppSettings {
   @Field(() => Int) minDepartureLeadMinutes: number;
   @Field(() => Int) maxWaypointDistanceMeters: number;
   @Field(() => Int) maxStopWaitMinutes: number;
+  @Field(() => Int) activeUploadSeconds: number;
+  @Field(() => Int) activeStationarySeconds: number;
+  @Field(() => Int) activeViewerPollSeconds: number;
+  @Field(() => Int) activeGpsMaxAgeSeconds: number;
+  @Field(() => Int) activeGpsFutureSkewSeconds: number;
+  @Field(() => Int) activeGpsAccuracyMeters: number;
+  @Field(() => Int) activeProximityMeters: number;
+  @Field(() => Int) activeOffRouteMeters: number;
+  @Field(() => Int) activePassedPickupMeters: number;
 }

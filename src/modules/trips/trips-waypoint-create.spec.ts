@@ -176,7 +176,7 @@ it('rejects a suspension applied while routing was in flight', async () => {
         }
       : findOne(entity),
   );
-  await expect(service.createTrip('driver', input)).rejects.toThrow();
+  await expect(service.createTrip('driver', input)).rejects.toThrow('tạm khóa quyền tạo chuyến');
   expect(manager.save).not.toHaveBeenCalled();
 });
 

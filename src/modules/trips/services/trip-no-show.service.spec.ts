@@ -16,7 +16,7 @@ function setup(status = TripStatus.PUBLISHED, clock = deadline) {
   const manager = {
     findOne: jest.fn(async () => trip),
     find: jest.fn(async () => bookings),
-    query: jest.fn(async () => [{ now: clock }]),
+    query: jest.fn(async () => [{ now: clock, origin: 'A', destination: 'B', suspendedUntil: new Date('2026-10-22T15:45:00Z') }]),
     save: jest.fn(async (_entity, value) => value),
   };
   let committed = false;
@@ -30,7 +30,7 @@ function setup(status = TripStatus.PUBLISHED, clock = deadline) {
   };
   const delivery = {
     persist: jest.fn(async () => [{ id: 'notice', recipientId: 'driver' }]),
-    pushCreated: jest.fn(async () => {
+    enqueueCreated: jest.fn(async () => {
       expect(committed).toBe(true);
     }),
   };
@@ -48,7 +48,8 @@ const passenger = (id: string, status: BookingStatus) => ({
   passengerId: `passenger-${id}`,
   bookingCode: `RS-${id}`,
   status,
-  transitionVersion: 2,
+  transitionVersion: 2, pickupLabel: 'Pickup', dropoffLabel: 'Dropoff',
+  plannedPickupTime: new Date('2026-10-21T15:40:00Z'), seatsBooked: 1,
 });
 it('expires a pending-only trip and requests without recording a no-show penalty', async () => {
   const ctx = setup();
@@ -139,7 +140,7 @@ it('propagates inbox write failure and never pushes a rolled-back transition', a
   const ctx = setup();
   ctx.delivery.persist.mockRejectedValue(new Error('inbox failed'));
   await expect(ctx.service.check('trip')).rejects.toThrow('inbox failed');
-  expect(ctx.delivery.pushCreated).not.toHaveBeenCalled();
+  expect(ctx.delivery.enqueueCreated).not.toHaveBeenCalled();
 });
 it('does not push when transaction commit fails', async () => {
   const ctx = setup();
@@ -148,11 +149,22 @@ it('does not push when transaction commit fails', async () => {
     throw new Error('commit failed');
   });
   await expect(ctx.service.check('trip')).rejects.toThrow('commit failed');
-  expect(ctx.delivery.pushCreated).not.toHaveBeenCalled();
+  expect(ctx.delivery.enqueueCreated).not.toHaveBeenCalled();
 });
 it('rolls back on a violation failure before notifying or saving trip state', async () => {
   const ctx = setup();
   ctx.violations.recordExpiry.mockRejectedValue(new Error('violation failed'));
   await expect(ctx.service.check('trip')).rejects.toThrow('violation failed');
   expect(ctx.delivery.persist).not.toHaveBeenCalled();
+});
+
+it('includes the passenger segment and actual driver suspension deadline in no-show notices', async () => {
+  const ctx = setup();
+  ctx.bookings.push(passenger('confirmed', BookingStatus.CONFIRMED));
+  await ctx.service.check('trip');
+  const batches = ctx.delivery.persist.mock.calls as unknown as Array<[unknown, {messages: Array<{body: string}>}]>;
+  expect(batches[0][1].messages[0].body).toContain('Pickup → Dropoff');
+  expect(batches[0][1].messages[0].body).toContain('22:40, 21/10');
+  expect(batches[1][1].messages[0].body).toContain('A → B');
+  expect(batches[1][1].messages[0].body).toContain('22:45, 22/10');
 });

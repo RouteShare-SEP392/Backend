@@ -1,0 +1,73 @@
+# System settings catalog
+
+This file is the handoff checklist for server-owned product configuration. Update it whenever a feature starts depending on a configurable policy. The runtime registry in `src/modules/settings/settings.registry.ts` remains the source of truth for implemented keys, defaults, and validation.
+
+## API contract
+
+The backend exposes one typed configuration API rather than one endpoint per key:
+
+- `appSettings: AppSettings!` requires an authenticated user and returns effective values.
+- `adminSystemSettings: AppSettings!` requires `ADMIN` and returns the same effective values for administration.
+- `updateSystemSettings(input: UpdateSystemSettingsInput!): AppSettings!` requires `ADMIN`; omitted fields keep their current row or default and supplied fields are atomically upserted.
+
+Clients use GraphQL fields only. Database keys are internal and administrators cannot create arbitrary keys. A missing row uses the registry default. An invalid stored value or a database/query error fails visibly; it must not silently fall back.
+
+## Implemented settings
+
+| GraphQL field | Internal DB key | Default | Validation | Current consumers |
+|---|---|---:|---|---|
+| `minCostPerKm` | `min_cost_per_km` | 800 VND/km | finite number, greater than 0, and no greater than `maxCostPerKm` | trip creation price validation |
+| `maxCostPerKm` | `max_cost_per_km` | 2,500 VND/km | finite number, greater than 0, and no less than `minCostPerKm` | trip creation price validation |
+| `defaultSearchRadiusMeters` | `default_search_radius_meters` | 5,000 m | integer from 500 to 5,000 | trip search when the client omits pickup/drop-off radius |
+| `minDepartureLeadMinutes` | `min_departure_lead_minutes` | 15 min | integer from 1 to 1,440 | trip creation minimum lead time |
+| `maxStopWaitMinutes` | `trip.max_stop_wait_minutes` | 30 min | integer from 1 to 1,440 | trip preview/creation and persisted stop-wait snapshot |
+| `maxWaypointDistanceMeters` | `trip.max_waypoint_distance_meters` | 1,000 m | integer from 100 to 5,000 | baseline waypoint/rest-stop validation and previews |
+
+`maxSearchRadiusMeters = 5000` is a fixed response field and safety ceiling. It is not stored and cannot be updated by an administrator.
+
+## Active-trip settings implemented in slice 1 (development acceptance)
+
+The fields below are in the typed API/registry and consumed by ingestion, progress checks and mobile scheduling. Missing rows use validated defaults; migration 1792972800000 seeds rows without overwriting admin values. The active-trip feature remains development-only pending native acceptance of the operational flow.
+
+| GraphQL field | DB key | Default | Bounds |
+|---|---|---|---|
+| activeUploadSeconds | active.upload_seconds | 5 s | 5–60 |
+| activeStationarySeconds | active.stationary_seconds | 15 s | 5–60 |
+| activeViewerPollSeconds | active.viewer_poll_seconds | 5 s | 5–60 |
+| activeGpsMaxAgeSeconds | active.gps_max_age_seconds | 30 s | 10–120 |
+| activeGpsFutureSkewSeconds | active.gps_future_skew_seconds | 5 s | 1–10 |
+| activeGpsAccuracyMeters | active.gps_accuracy_meters | 50 m | 5–100 |
+| activeProximityMeters | active.proximity_meters | 150 m | 50–500; arrival/BOARD/ALIGHT/rest/completion |
+| activeOffRouteMeters | active.off_route_meters | 100 m | 50–500 |
+| activePassedPickupMeters | active.passed_pickup_meters | 100 m | 50–500 |
+
+All are integers. Stationary interval must be >= moving interval and < GPS max age; off-route/proximity radii must be >= usable accuracy. Max-age/current quality gates govern location reads and active approval. Confirmation requires two usable samples before automatically rejecting a passed request. Moving upload max speed and projection uncertainty tolerances are conservative engine safety bounds, not ETA guarantees.
+
+## Operational policies
+
+- New operation GPS evidence: 30 days unless dispute-held; bounded shared lifecycle cleanup preserves BOARD/ALIGHT milestones. Legacy evidence without a recorded retention deadline is preserved for explicit review, not silently erased.
+- Proximity actions consume `activeProximityMeters` with fresh accurate GPS and the correct ordered route occurrence.
+- Boarding security: four digits and five failures per five minutes, distinct Redis namespace (strict Redis); authenticated code reads are limited to 60 per minute per passenger. These remain fixed security behavior rather than arbitrary admin-adjustable values.
+
+## Feature implementation checklist
+
+When a new flow needs server-owned configuration:
+
+1. Add the requirement to this catalog while designing the flow, including units, default, bounds, relationships, consumer, and whether admin/app clients need to see it.
+2. Add the typed registry entry, GraphQL output/update fields, validation, idempotent seed migration, and focused tests in the same implementation slice.
+3. Read one settings snapshot per request/transaction and persist policy snapshots when later admin changes must not rewrite existing business records.
+4. Update this table from planned to implemented only after the runtime consumer and API are both present and verified.
+
+The seed migration is recovery/bootstrap behavior only: `ON CONFLICT DO NOTHING` fills missing rows without overwriting administrator values. Deleting rows is therefore safe for runtime reads because defaults apply, but running migrations does not rerun an already-applied migration; use the admin mutation or an explicit idempotent recovery migration to persist rows again.
+
+### Booking settlement fee
+
+`platformFeePercent` → `platform_fee_percent`: default 10, range 0–100, up to two decimals. Read on publishing and snapshot `trips.platform_fee_percent_snapshot`; completion applies that snapshot per booking to finalized base fare. Admin changes do not rewrite published trips. Migration seeds the missing row without overriding admin values and initializes previously unsnapshotted trips to the initial 10% policy. Proximity and four-digit boarding security now have runtime consumers; active-trip release remains gated on native acceptance.
+
+### Notification push delivery (technical constants)
+
+Implemented in the shared PostgreSQL/BullMQ path: immediate enqueue, recovery every 30 seconds, batches of 100, worker concurrency 5, 120-second renewable leases, five sends per device/generation, exponential retry from 2 seconds plus jitter, and a 24-hour push deadline. Failed Redis job retention is 7 days/10,000 jobs; persisted device outcomes remain in PostgreSQL. These are technical delivery constants, not new editable system settings; no policy snapshot or GraphQL configuration fields are introduced. Firebase SDK transport retries may perform multiple HTTP requests inside one counted worker send.
+
+### Planned per-booking dropoff finalization
+
+The draft `docs/superpowers/specs/2026-10-28-journey-completion-fare-settlement-design.md` moves consumption of the published `platformFeePercent` snapshot from whole-trip finalization to per-booking ALIGHT finalization. This is planned, not implemented; no new setting, seed or admin field is introduced. Early-dropoff coverage applies fees only to newly assigned base cost; fully covered zero bookings add no duplicate fee. Driver fee-remittance scheduling is outside this slice.

@@ -1,4 +1,6 @@
 # ================================================================================
+
+Commit convention (confirmed 29/10/2026): use natural English Conventional Commit messages and separate verifiable features with their focused tests. Fare finalization, receipt collection, voluntary early dropoff and breakdown should not be bundled into a single feature commit.
 # ROUTESHARE — MASTER ARCHITECTURE & DOMAIN SPECIFICATION (LIVING DOCUMENT)
 # ================================================================================
 # Primary Source of Truth for RouteShare Architecture, Business Logic, and Schema.
@@ -29,8 +31,9 @@
 - **Database**: TypeORM with Azure Database for PostgreSQL Flexible Server + PostGIS (Geometry & Spatial indexing).
 - **File & Media Storage**: Azure Blob Storage with SAS URL upload for KYC documents, vehicle photos, and user avatars.
 - **Caching & Queues**: Redis for Phone OTP storage (5-minute TTL), BullMQ / Cron job queue for recurring trips, and search caching.
-- **Booking notifications (confirmed 21/10/2026)**: Commit booking state and seat capacity first, then enqueue an immediate BullMQ job. The API hosts its processor, which idempotently persists one in-app notification for each stakeholder and sends best-effort Firebase push after commit. Retry transient job failures; a crash or Redis failure between booking commit and enqueue can lose the notification and is an accepted best-effort tradeoff. No booking notification outbox or separate worker process is required.
-- **Booking notification recipients (confirmed 20/10/2026; delivery revised 21/10/2026)**: Every successfully enqueued booking state change creates an in-app notification for both the passenger and the driver, including the actor. This applies to PENDING, CONFIRMED, REJECTED, CANCELLED, and EXPIRED. BullMQ retries failed jobs and retains exhausted jobs for inspection; processing must not create duplicates. Phone push remains best effort.
+- Durable push direction and unified scope (confirmed 26/10/2026; implemented in source, database upgrade/native acceptance pending): booking state transitions and trip/active lifecycle notices persist both stakeholder inbox rows and push-outbox intents in the owning PostgreSQL transaction, then dispatch through BullMQ. This supersedes accepting the booking state-commit-to-enqueue loss gap. Provider/device delivery remains best effort; no device receipt is implied by FCM acceptance. Immediately attempt enqueue after commit; a 30-second DB scan recovers missed enqueue work (confirmed 26/10/2026). Normal delivery does not wait for the scan. Approved operational defaults: five send attempts per device with exponential backoff from 2 seconds plus jitter, a 24-hour send deadline with current-state relevance checks, and failed Redis-job retention of 7 days/10,000 jobs. Full approved design: `Backend/docs/superpowers/specs/2026-10-26-notification-push-outbox-design.md` (workspace-relative). Migration `1793155200000-AddNotificationPushOutbox` installs the new tables; apply pending migrations before restarting upgraded business writers. Notification runtime uses only the notification-push queue; the legacy booking queue producer/processor and their obsolete specs are removed (confirmed 26/10/2026). Cutover inspection found no waiting/active/delayed/paused/prioritized jobs, but one failed legacy job was preserved in Redis; inspect/reconcile it with the previous version before deployment if required, never silently discard it. Provider acceptance is recorded per device; attempts survive Redis loss. Administrative replay is an authorization-checked service boundary without a new UI or public endpoint.
+- **Booking notifications (legacy implementation from 21/10/2026; target superseded 26/10/2026)**: Commit booking state and seat capacity first, then enqueue an immediate BullMQ job. The API hosts its processor, which idempotently persists one in-app notification for each stakeholder and sends best-effort Firebase push after commit. Retry transient job failures; a crash or Redis failure between booking commit and enqueue can lose the notification and is a legacy best-effort gap to be removed by the approved unified outbox design. No separate worker process is required.
+- **Booking notification recipients (confirmed 20/10/2026; delivery revised 21/10/2026)**: Every committed booking state change creates an in-app notification for both the passenger and the driver, including the actor. This applies to PENDING, CONFIRMED, REJECTED, CANCELLED, and EXPIRED. BullMQ retries failed jobs and retains exhausted jobs for inspection; processing must not create duplicates. Phone push remains best effort.
 - **Booking cancellation and rejection (confirmed 20/10/2026)**: Before the planned passenger pickup, a passenger may cancel a PENDING or CONFIRMED booking. A driver may reject a PENDING request or cancel a CONFIRMED booking. Cancellation/rejection after boarding belongs to a later workflow. Each successful transition emits its booking event and notifies both stakeholders.
 - **Driver rejection UX and active-trip boundary (confirmed 21/10/2026)**: Driver rejection uses reason code DRIVER_DECLINED plus an optional short explanation. FE presents exactly three editable text suggestions, selecting the generic one by default; the driver may keep or edit it without having to type. Automatic capacity rejection uses SEATS_UNAVAILABLE and no driver explanation. EXPIRED derives from the planned pickup deadline and needs no driver input. In this release, booking requests and approval belong to a PUBLISHED trip's detail screen, with a pending count on the driver's trip list. Booking/approval while IN_PROGRESS and live navigation are a later design; do not imply they work now.
 - **Booking estimate refresh (confirmed 20/10/2026)**: Compute `estimated_total_amount` at request creation from the requested party plus currently CONFIRMED occupants across the traveled partial intervals; other PENDING requests do not enter the expected occupancy. Recompute and persist the estimate when a manual request is confirmed, and show the changed estimate to the passenger. Neither estimate is a fixed payable fare; final settlement uses actual boarded occupancy after the trip.
@@ -85,9 +88,17 @@
 
 ---
 
-## 4. COMPLETE DATABASE SCHEMA (DBML v2)
+## 4. DATABASE DESIGN (DBML; not an initialization script)
 
-\`\`\`dbml
+This diagram includes implemented structures and future product design (for example payments, settlements and recurring templates). It is not an executable PostgreSQL bootstrap or a replacement for migration history. Runtime columns, SQL types, composite constraints, partial indexes and triggers are defined by Backend migrations and entities.
+
+For an existing/restored database, back up first, inspect the recorded TypeORM migrations, and apply only pending migrations from the Backend repository. Do not copy this diagram over existing tables, enable synchronization, or mark migrations as applied to bypass a mismatch. A database created manually from DBML must be reconciled before running upgrades; the current migration chain assumes its original base schema (including users), not a completely empty database.
+
+See `Backend/docs/database-schema-and-upgrade.md` in the workspace (`docs/database-schema-and-upgrade.md` inside Backend) for commands and read-only verification. The latest migration covered here is `1793155200000-AddNotificationPushOutbox`; it follows active-trip/journey migrations.
+
+Active notifications use transactional `notifications`, `notification_push_outbox`, `notification_push_devices` and audit-only `notification_push_replays`, with BullMQ/Redis dispatch. `notification_outbox` is retired; older RabbitMQ audit tables may remain only when preserved by the retirement migration. They are not active queues and must not be recreated from an old diagram.
+
+```dbml
 // =====================================================
 // 1. ENUMS
 // =====================================================
@@ -299,8 +310,8 @@ Table users {
   total_rides_as_passenger int [default: 0]
   is_phone_verified boolean [default: false]
   is_identity_verified boolean [default: false]
-  created_at timestamp [default: \`now()\`]
-  updated_at timestamp [default: \`now()\`]
+  created_at timestamp [default: `now()`]
+  updated_at timestamp [default: `now()`]
 }
 
 Table user_preferences {
@@ -310,7 +321,7 @@ Table user_preferences {
   music_preference text
   smoking_allowed boolean [default: false]
   pets_allowed boolean [default: false]
-  updated_at timestamp [default: \`now()\`]
+  updated_at timestamp [default: `now()`]
 }
 
 // =====================================================
@@ -322,8 +333,8 @@ Table driver_profiles {
   user_id uuid [unique, not null]
   no_show_strike_count int [not null, default: 0]
   suspended_until timestamp
-  created_at timestamp [default: \`now()\`]
-  updated_at timestamp [default: \`now()\`]
+  created_at timestamp [default: `now()`]
+  updated_at timestamp [default: `now()`]
 }
 
 Table driver_verifications {
@@ -339,8 +350,8 @@ Table driver_verifications {
   reject_reason text
   reviewed_by uuid
   reviewed_at timestamp
-  created_at timestamp [default: \`now()\`]
-  updated_at timestamp [default: \`now()\`]
+  created_at timestamp [default: `now()`]
+  updated_at timestamp [default: `now()`]
 
   indexes {
     driver_profile_id
@@ -363,8 +374,8 @@ Table vehicles {
   vehicle_type vehicle_type [not null, default: 'CAR_4_SEATS']
   seat_capacity int [not null]
   photo_url varchar
-  created_at timestamp [default: \`now()\`]
-  updated_at timestamp [default: \`now()\`]
+  created_at timestamp [default: `now()`]
+  updated_at timestamp [default: `now()`]
 
   indexes {
     owner_id
@@ -383,8 +394,8 @@ Table vehicle_verifications {
   reject_reason text
   reviewed_by uuid
   reviewed_at timestamp
-  created_at timestamp [default: \`now()\`]
-  updated_at timestamp [default: \`now()\`]
+  created_at timestamp [default: `now()`]
+  updated_at timestamp [default: `now()`]
 
   indexes {
     vehicle_id
@@ -403,8 +414,8 @@ Table driver_passenger_preferences {
   passenger_id uuid [not null]
   discount_percent decimal(5,2) [not null, default: 0.00]
   is_active boolean [not null, default: true]
-  created_at timestamp [default: \`now()\`]
-  updated_at timestamp [default: \`now()\`]
+  created_at timestamp [default: `now()`]
+  updated_at timestamp [default: `now()`]
 
   indexes {
     (driver_id, passenger_id) [unique]
@@ -423,6 +434,7 @@ Table recurring_trip_series {
   default_vehicle_id uuid
   default_cost_per_km decimal(10,2) [not null]
   total_seats_offered int [not null]
+  available_seats int [not null] // Legacy compatibility; interval reservations are authoritative
   luggage_allowed luggage_capacity [not null, default: 'MEDIUM']
   is_instant_booking boolean [not null, default: false]
   departure_time time [not null]
@@ -431,8 +443,8 @@ Table recurring_trip_series {
   end_date date
   status recurring_trip_status [not null, default: 'ACTIVE']
   driver_notes text
-  created_at timestamp [default: \`now()\`]
-  updated_at timestamp [default: \`now()\`]
+  created_at timestamp [default: `now()`]
+  updated_at timestamp [default: `now()`]
 
   indexes {
     driver_id
@@ -479,14 +491,17 @@ Table trips {
   total_seats_offered int [not null]
   luggage_allowed luggage_capacity [not null, default: 'MEDIUM']
   is_instant_booking boolean [not null, default: false]
+  route_polyline text
   route_geometry "geometry(LineString, 4326)"
   total_distance_km decimal(6,2) [not null]
   total_duration_minutes int [not null] // Includes rest time
   max_stop_wait_minutes_snapshot int // NULL for older trips; limit in effect at publication
   status trip_status [not null, default: 'PUBLISHED']
   driver_notes text
-  created_at timestamp [default: \`now()\`]
-  updated_at timestamp [default: \`now()\`]
+  cancellation_reason text
+  cancelled_by uuid
+  created_at timestamp [default: `now()`]
+  updated_at timestamp [default: `now()`]
 
   indexes {
     driver_id
@@ -514,6 +529,8 @@ Table trip_stops {
   stop_name varchar [not null]
   stop_address text [not null]
   stop_type stop_type [not null]
+  latitude decimal(10,7) [not null]
+  longitude decimal(10,7) [not null]
   location "geometry(Point, 4326)" [not null]
   planned_arrival_time timestamp [not null]
   planned_departure_time timestamp [not null]
@@ -553,6 +570,9 @@ Table trip_pricing {
 
 Table bookings {
   id uuid [pk]
+  client_request_id uuid [not null]
+  request_fingerprint varchar(64) [not null]
+  transition_version int [not null, default: 1]
   booking_code varchar [unique, not null]
   trip_id uuid [not null]
   passenger_id uuid [not null]
@@ -577,15 +597,18 @@ Table bookings {
   total_amount decimal(12,2)
   driver_earnings decimal(12,2)
   status booking_status [not null, default: 'PENDING']
+  rejection_reason_code varchar(32) // NULL, DRIVER_DECLINED or SEATS_UNAVAILABLE
+  driver_rejection_explanation varchar(200)
   cancellation_reason text
   cancelled_by uuid
-  requested_at timestamp [default: \`now()\`]
+  requested_at timestamp [default: `now()`]
   confirmed_at timestamp
   cancelled_at timestamp
   completed_at timestamp
   expires_at timestamp
 
   indexes {
+    (passenger_id, client_request_id) [unique]
     trip_id
     passenger_id
     status
@@ -617,8 +640,8 @@ Table booking_stop_events {
   route_fraction decimal(12,9) [not null]
   location "geometry(Point, 4326)" [not null]
   event_type booking_stop_event_type [not null] // BOARD, ALIGHT
-  occurred_at timestamp [not null, default: \`now()\`]
-  created_at timestamp [not null, default: \`now()\`]
+  occurred_at timestamp [not null, default: `now()`]
+  created_at timestamp [not null, default: `now()`]
   created_by uuid [not null]
   notes text
 
@@ -649,8 +672,8 @@ Table payments {
   paid_at timestamp
   failed_at timestamp
   refunded_at timestamp
-  created_at timestamp [default: \`now()\`]
-  updated_at timestamp [default: \`now()\`]
+  created_at timestamp [default: `now()`]
+  updated_at timestamp [default: `now()`]
 
   indexes {
     payer_id
@@ -675,7 +698,7 @@ Table payment_transactions {
   response_message text
   signature_verified boolean [not null, default: false]
   idempotency_key varchar
-  created_at timestamp [default: \`now()\`]
+  created_at timestamp [default: `now()`]
   completed_at timestamp
 
   indexes {
@@ -700,8 +723,8 @@ Table settlements {
   status settlement_status [not null, default: 'PENDING']
   provider_transaction_id varchar
   settled_at timestamp
-  created_at timestamp [default: \`now()\`]
-  updated_at timestamp [default: \`now()\`]
+  created_at timestamp [default: `now()`]
+  updated_at timestamp [default: `now()`]
 
   indexes {
     payment_id
@@ -725,7 +748,7 @@ Table reviews {
   rating int [not null]
   comment text
   driving_safety_score int
-  created_at timestamp [default: \`now()\`]
+  created_at timestamp [default: `now()`]
 
   indexes {
     (booking_id, reviewer_id) [unique]
@@ -739,7 +762,7 @@ Table trip_conversations {
   trip_id uuid [not null]
   participant_one_id uuid [not null]
   participant_two_id uuid [not null]
-  created_at timestamp [default: \`now()\`]
+  created_at timestamp [default: `now()`]
 }
 
 Table trip_messages {
@@ -748,7 +771,7 @@ Table trip_messages {
   sender_id uuid [not null]
   content text [not null]
   is_read boolean [not null, default: false]
-  created_at timestamp [default: \`now()\`]
+  created_at timestamp [default: `now()`]
 
   indexes {
     conversation_id
@@ -764,8 +787,8 @@ Table emergency_contacts {
   phone varchar [not null]
   relationship varchar
   is_active boolean [not null, default: true]
-  created_at timestamp [default: \`now()\`]
-  updated_at timestamp [default: \`now()\`]
+  created_at timestamp [default: `now()`]
+  updated_at timestamp [default: `now()`]
 }
 
 Table sos_events {
@@ -773,7 +796,7 @@ Table sos_events {
   trip_id uuid [not null]
   user_id uuid [not null]
   current_location "geometry(Point, 4326)" [not null]
-  triggered_at timestamp [not null, default: \`now()\`]
+  triggered_at timestamp [not null, default: `now()`]
   resolved_at timestamp
   notes text
 
@@ -795,8 +818,8 @@ Table reports {
   status report_status [not null, default: 'OPEN']
   resolved_by uuid
   resolved_at timestamp
-  created_at timestamp [not null, default: \`now()\`]
-  updated_at timestamp [not null, default: \`now()\`]
+  created_at timestamp [not null, default: `now()`]
+  updated_at timestamp [not null, default: `now()`]
 
   indexes {
     reporter_id
@@ -818,7 +841,7 @@ Table driver_violations {
   is_forgiven boolean [not null, default: false]
   forgiven_by uuid
   forgiven_reason text
-  created_at timestamp [not null, default: \`now()\`]
+  created_at timestamp [not null, default: `now()`]
 
   indexes {
     driver_id
@@ -834,8 +857,8 @@ Table system_settings {
   setting_value text [not null]
   description text
   updated_by uuid
-  created_at timestamp [not null, default: \`now()\`]
-  updated_at timestamp [not null, default: \`now()\`]
+  created_at timestamp [not null, default: `now()`]
+  updated_at timestamp [not null, default: `now()`]
 }
 
 // =====================================================
@@ -862,6 +885,7 @@ Ref: recurring_trip_stops.recurring_series_id > recurring_trip_series.id
 // Concrete trips
 Ref: trips.driver_id > users.id
 Ref: trips.vehicle_id > vehicles.id
+Ref: trips.cancelled_by > users.id
 Ref: trips.recurring_series_id > recurring_trip_series.id
 Ref: trip_stops.trip_id > trips.id
 Ref: trip_route_legs.trip_id > trips.id
@@ -909,6 +933,62 @@ Ref: sos_events.trip_id > trips.id
 Ref: sos_events.user_id > users.id
 Ref: reports.reporter_id > users.id
 Ref: reports.reported_user_id > users.id
+// Active durable inbox; exactly one of booking_id and trip_id is set (SQL CHECK).
+// Other inbox ownership/subject relationships are logical; migrations define physical FKs.
+Table notifications {
+  id uuid [pk]
+  event_id uuid [not null]
+  recipient_id uuid [not null]
+  notification_type text [not null]
+  booking_id uuid
+  trip_id uuid
+  aggregate_version int [not null]
+  title text [not null]
+  body text [not null]
+  created_at timestamptz [not null, default: `clock_timestamp()`]
+  read_at timestamptz
+
+  indexes {
+    (event_id, recipient_id, notification_type) [unique]
+    (recipient_id, created_at, id)
+  }
+}
+
+// Push intents and provider outcomes are separate from notification read state.
+Table notification_push_outbox {
+  notification_id uuid [pk, ref: > notifications.id]
+  state text [not null, default: 'PENDING']
+  available_at timestamptz [not null]
+  expires_at timestamptz [not null]
+  dispatch_until timestamptz
+  lease_until timestamptz
+  fence uuid
+  generation int [not null, default: 0]
+  devices_snapshotted boolean [not null, default: false]
+  last_error_code text
+  created_at timestamptz [not null]
+  updated_at timestamptz [not null]
+}
+Table notification_push_devices {
+  notification_id uuid [not null, ref: > notification_push_outbox.notification_id]
+  token_id uuid [not null, note: 'Historical identity; deliberately no token FK']
+  token_fingerprint text [not null]
+  state text [not null, default: 'PENDING']
+  attempts int [not null, default: 0]
+  last_error_code text
+  updated_at timestamptz [not null]
+  indexes { (notification_id, token_id) [pk] }
+}
+Table notification_push_replays {
+  id uuid [pk]
+  notification_id uuid [not null, ref: > notification_push_outbox.notification_id]
+  actor_id uuid [not null, ref: > users.id]
+  reason text [not null]
+  generation int [not null]
+  device_outcomes jsonb [not null]
+  created_at timestamptz [not null]
+}
+
 Table user_push_tokens {
   id uuid [pk]
   user_id uuid [not null]
@@ -930,8 +1010,9 @@ Ref: driver_violations.driver_id > users.id
 Ref: driver_violations.trip_id > trips.id
 Ref: driver_violations.forgiven_by > users.id
 Ref: user_push_tokens.user_id > users.id
+Ref: notifications.trip_id > trips.id
 Ref: system_settings.updated_by > users.id
-\`\`\`
+```
 
 ---
 
@@ -1097,7 +1178,7 @@ Ref: system_settings.updated_by > users.id
 
 
 ## Implementation boundary: lifecycle/notification hardening (08/10/2026)
-- Trip expiry and its unpenalized violation record are committed atomically. Notification events run after commit; delivery retries are at-least-once, not exactly-once or a durable outbox.
+- Trip expiry and its unpenalized violation record are committed atomically. Inbox notifications and push intents share the state transaction; immediate enqueue follows commit, with durable outbox recovery and at-least-once provider submission.
 - Driver no-show recording locks the driver profile and deduplicates by trip/type; strike three changes approval to REJECTED until admin review.
 - Token registration is an atomic upsert. Unregistration requires authenticated ownership, protecting a shared device from stale logout requests.
 - At departure + 15 minutes, lock/recheck the PUBLISHED trip and active bookings. Without CONFIRMED bookings, expire the trip and remaining PENDING requests without a penalty. With CONFIRMED bookings, cancel the trip with DRIVER_NO_SHOW, cancel active bookings with the Vietnamese reason "Tài xế không khởi hành đúng giờ", and record the existing driver penalty in the same transaction. Persist a notification for both parties for each changed booking plus a driver trip notice before commit; push is best effort after commit. Terminal-state retries are no-ops. A persistent one-minute BullMQ recovery job reconciles bounded batches of overdue PUBLISHED trips. Payment/refund processing remains separate.
@@ -1124,8 +1205,9 @@ Ref: system_settings.updated_by > users.id
 - Implement planned features on feat/* branches, split commits by verifiable changes, and document dependencies/merge order. Keep unrelated dirty-workspace edits separate; prepare Goong stages for incremental merging into main rather than automatically merging them.
 
 ## System configuration phase 1 - 11/10/2026
-- BE manages minimum/maximum rates, default search radius, and minimum departure lead time. App/admin use fixed GraphQL fields; internal keys and defaults are centralized in BE.
-- Missing configuration rows use defaults: 800 VND, 2,500 VND, 5km, and 15 minutes. Invalid values/database errors fail visibly without fallback. Minimum rate must not exceed maximum; the search ceiling remains 5km.
+- The implementation/handoff inventory for current and planned server-owned configuration is maintained in `docs/system-settings-catalog.md`; feature work must update it when introducing or consuming a setting.
+- BE currently manages minimum/maximum rates, default search radius, minimum departure lead time, maximum rest-stop wait, and maximum waypoint distance. App/admin use fixed GraphQL fields; internal keys and defaults are centralized in BE.
+- Missing configuration rows use defaults: 800 VND, 2,500 VND, 5km, 15 minutes, 30 minutes per rest, and 1km waypoint distance. Invalid values/database errors fail visibly without fallback. Minimum rate must not exceed maximum; the search ceiling remains 5km.
 - New policy applies only to new creation/search requests, never existing prices/schedules. Omitted radius uses configuration; explicit radius still respects the 5km ceiling. Admin updates require authorization and a transaction. Minimum departure lead time is configurable from 1 to 1,440 minutes.
 
 ## Along-route booking foundation - approved 20/10/2026
@@ -1204,3 +1286,82 @@ Ref: system_settings.updated_by > users.id
 - Driver trip maps include all CONFIRMED passenger pickup/dropoff points independently of paginated booking lists. The owner-only summary supplies names, seats, saved coordinates and planned times. Group coincident coordinates without displacement; use compact plain blue pickup and purple dropoff pins (indigo for mixed points), with passenger/time details on tap. Keep published route and rest markers; reuse saved geometry without Directions calls. Invalid coordinates show a visible notice rather than substituted locations. The compact driver summary separates departure time/date, two endpoint rows, status and an offered-seats/distance/duration footer.
 
 - Successful passenger booking creation clears the search/review stack and opens booking detail above Home; booking detail also exposes a direct Home action. Booking review/detail display driver avatar and vehicle photo from existing signed trip media URLs, with compact fallbacks for missing/failed media. Refresh trip data when entering these screens to renew signed URLs; never expose private KYC documents. Phone push uses the same recipient-specific title/body persisted in the inbox, retaining the booking/trip routing IDs; system lock-screen privacy settings still apply.
+
+### Concise notification content (confirmed 22/10/2026)
+- Phone push and inbox share persisted Vietnamese titles/bodies. Titles describe the event and actor where useful; booking bodies identify the passenger pickup/dropoff segment, planned pickup date/time in Asia/Ho_Chi_Minh, and booked seat count. Never substitute driver departure time for passenger pickup time.
+- Shorten place labels and omit administrative address tails, booking codes and estimated prices from routine alerts. Rejection, cancellation and expiry explain their cause; driver penalty notices state the actual restriction and expiry (or admin reapproval requirement). Tapping opens authorized detail. Existing delivered notifications are not rewritten.
+
+### Active-trip flow decisions (confirmed 22/10/2026; design, not implemented)
+These decisions supersede earlier published-only approval, pre-pickup cancellation, full-party boarding and static-ETA restrictions for the upcoming active-trip release.
+- Owners may start PUBLISHED trips from departure minus 15 minutes inclusive until departure plus 15 minutes exclusive, even without confirmed passengers. Starting and no-show processing serialize on the trip lock. Repeated starts are idempotent; persist stakeholder notices before best-effort push. Confirmed passengers are notified; offline clients synchronize server state on reconnect.
+- Stop accepting new bookings after starting. Existing PENDING requests may be approved before their original pickup deadline only with fresh, reliable route progress and capacity revalidation. Reliably passed pickup points terminate pending requests with an explicit reason, remove them from the pending list and retain history; stale GPS blocks approval without terminating requests. Late approval sends one combined confirmation/active-trip notice.
+- Pickup appointment contract (confirmed 26/10/2026): search date/time is only a matching preference; the pickup time displayed in the accepted booking preview becomes the immutable booking appointment. Creation carries `acceptedPickupTime`, revalidates it against the saved route schedule under the trip lock (at most 1 ms projection/serialization rounding), and rejects stale previews before writes. Persist the accepted time in `planned_pickup_time` and use it for manual expiry, notifications, arrival/absence and lateness rules. A changed accepted appointment changes the idempotency payload/key. Live ETA stays separate and never rewrites this appointment; existing bookings are not automatically backfilled from search criteria or current GPS.
+- Active progress/ETA hardening (26/10/2026): live route fractions use the same unscaled geometry projection and cumulative geometry length as PostGIS matching; physical metres remain for proximity thresholds. ETA consumes unresolved itinerary events and must not erase unfinished pickup/rest waits because GPS is slightly beyond a pin. No radius increase or Directions call is required.
+- Preserve the agreed pickup appointment and display live arrival ETA separately. ETA includes remaining travel, scheduled rests and necessary waits for earlier appointments exactly once. Early drivers wait until the appointment unless passengers voluntarily board early. Foreground GPS only; stale/off-route data must not masquerade as a current ETA or prove that a pickup has been passed.
+- Passengers may cancel before verified boarding, with an optional reason. A delay reaching 15 minutes beyond the appointment grants fault-free cancellation until boarding, including when ETA later improves. Appointment plus 15 minutes without boarding grants the same right despite missing GPS. Other cancellations are logged without automatic penalties in the initial release.
+- Boarding requires a booking-specific passenger-visible code verified online by the driver; downloaded codes remain viewable offline, failed guesses are limited and there is no driver bypass. Cancellation and boarding serialize; the first successful server transition wins and retries do not duplicate effects.
+- Charge a boarded booking by its fixed booked seat count even if fewer people board; do not collect actual headcounts. Wholly absent bookings incur no journey charge. This supersedes the requirement that the full party must be present and the actual-headcount interpretation of cost sharing; the driver and non-boarded bookings remain excluded from the sharing denominator.
+- After verified arrival near pickup and at/after the appointment, the driver may report not meeting the passenger without an extra five-minute wait. Close the unboarded booking, release its reserved interval and notify both parties, retaining appointment/arrival times, GPS freshness/evidence and optional explanations. This is a report, not an automatic passenger-fault finding: no automatic fines/strikes/locks; admins adjudicate reported disputes, including driver lateness.
+- No mid-trip destination changes or early-alighting repricing in this release. Dropoff confirmation requires prior boarding and proximity to the booked dropoff. Completion requires proximity to the driver destination and resolution of all confirmed bookings, with none still onboard. Finalize interval costs for boarded bookings using booked seats; notify final amounts without claiming payment.
+- Home prioritizes an active-trip card for each role. Driver view follows GPS over saved geometry and foreground route progress, showing the next ordered pickup/dropoff/rest in a compact bottom sheet; expand for itinerary and requests. New requests use a count badge without auto-expanding the sheet. Group coincident service points, process alighting before boarding and confirm bookings individually. Driver sees an input for the passenger code, never the code itself.
+- Driver active panel UI (confirmed 26/10/2026): open near one-third height, increasing as needed for readable text/actions; map remains above, expand for itinerary and request review. Use a compact white next-stop summary, separate appointment/live ETA, a 32px passenger avatar (initials fallback), phone and icon-only call target (44px). Keep original small itinerary symbols. Pending requests remain visible above journey actions with count and a small indicator, hidden at zero; arrivals never auto-expand the sheet. Contact/avatar fields are returned only to the owner driver for CONFIRMED, not-yet-alighted bookings; reuse signed avatar URLs across polls. Other map screens keep existing sheet defaults.
+- Before boarding, passengers see their own position, fresh vehicle position, pickup appointment, ETA and code; after boarding, show their segment, progress, remaining rests and dropoff. Passenger GPS permission is optional for viewing authorized vehicle progress. Do not disclose other passengers' identities or stops.
+- Initial navigation is map-following plus saved route and next milestone, without turn-by-turn instructions or automatic rerouting. Manual panning pauses following until the user recenters. Off-route warnings preserve true GPS and saved geometry, suspend unreliable ETA/passed-point conclusions and do not automatically terminate requests.
+- Detailed design thresholds (GPS age/accuracy, route/proximity tolerance), location authorization/retention, code lifetime and final operational states must be reviewed in the written implementation design before coding. Do not represent those parameters or this release as already implemented.
+
+- Confirmed live-location privacy: only the owner driver and their CONFIRMED, not-yet-alighted passengers may access vehicle GPS while IN_PROGRESS. Revoke on cancellation, reported absence, alighting or trip termination; PENDING passengers cannot access it. Proposed technical thresholds and implementation architecture are in `Backend/docs/superpowers/specs/2026-10-22-active-trip-operations-design.md` (workspace-relative); they remain subject to design review.
+
+- Boarding code policy (confirmed 22/10/2026): four digits including leading zeroes, stored in a booking-specific Redis namespace separate from sign-in OTP; limit five failed guesses per five minutes. PostgreSQL boarding/state remains authoritative. Invalidate on cancellation, absence, boarding or trip termination; late pickup is allowed. After Redis loss, reissue only to the authenticated eligible passenger, without driver bypass. See the active-trip design for transaction and recovery details.
+
+### Active-trip slice 1 implementation boundary (23/10/2026)
+- Working-tree implementation adds additive migration 1792972800000, typed active settings, owner-only start, atomic start inbox notifications, strict Redis foreground position/progress, role-authorized active queries, conservative saved-route ETA, active-request approval and passed-pickup rejection, Home entry and map/sheet UI. No routing-provider calls are introduced.
+- Start is restricted to development: the API refuses NODE_ENV=production and the mobile start action is development-only. Slices 2/3 (boarding codes, cancellation after pickup time, absence, dropoff, rest events and finalization) are NOT implemented. Do not use this partial flow for real trips.
+- Actual app/cloud database has not been migrated. Local disposable PostgreSQL verified additive changes, legacy-row preservation, admin-value preservation, the PICKUP_PASSED constraint and non-lossy downgrade protection. Android/iOS two-device GPS/push acceptance remains unperformed.
+- Runtime implemented settings and planned settings are tracked in Backend/docs/system-settings-catalog.md. The existing published-only upcoming list remains separate from owner-authorized myActiveTrips.
+
+### Publishing eligibility feedback (confirmed 24/10/2026)
+
+- Publishing suspension UX (updated 25/10/2026): show a blocking modal over the actual publishing page, with a dimmed/inaccessible background and a Vietnam deadline without seconds. "Đã hiểu" and Android back return to Home without requesting data. Backdrop taps cannot expose an editable form. Keep network failure/retry separate, coalesce in-flight checks, and enforce a 30-second cooldown on entry/foreground/retry; expiry and authoritative submission rejection revalidate immediately. Loading/failure never imply eligibility; retain backend enforcement and the draft.
+- Keep the publishing draft mounted during eligibility checks. Show recognized Vietnamese business rejections on submission, mask unknown/internal errors, and preserve route/draft except when an invalid baseline specifically requires reconfirmation. Refresh eligibility after rejection. Backend guard and locked transaction checks remain authoritative and report suspension distinctly from missing approval.
+
+### Journey review UX (confirmed 25/10/2026; design, not implemented)
+- After server-verified ALIGHT, offer the passenger an optional driver-review popup: explicit 1–5 stars, selectable quick feedback and optional free text, with "Để sau" and later access from booking detail. No preselected rating or automatically submitted feedback; payment is not a prerequisite.
+- After trip completion, the driver reviews passengers individually in one list, with per-booking stars, optional quick feedback/free text and one batch submit action. Skip unrated entries rather than applying a shared rating.
+- Each review targets the booking holder account once per booking, regardless of booked party size; show booked seats for context. Only bookings actually boarded qualify; canceled/absent bookings use the reporting workflow rather than journey reviews. This eligibility is determined from authoritative operation events, never GPS proximity or local UI state.
+- Suggested feedback is static Vietnamese selectable copy, not automatic praise: examples include "Tài xế nhiệt tình", "Xe sạch sẽ", "Ngồi thoải mái", "Lái xe an toàn", and driver-to-passenger "Đúng giờ", "Lịch sự", "Giữ vệ sinh". Persist real reviews server-side with ownership/eligibility and duplicate protection, reusing the booking/reviewer uniqueness contract.
+
+- Review reminders (confirmed 25/10/2026): if the passenger is offline at ALIGHT, show the optional invitation on a later app opening. Automatically prompt at most once per booking; after "Để sau", keep a manual booking-detail entry without repeatedly opening a popup. Use server-backed invitation/acknowledgment state so reinstall/account switching does not recreate duplicate invitations.
+
+
+### Confirmed platform fee — 2026-10-25
+
+The default platform fee is 10% per booking, owned by the typed `platformFeePercent` system setting (0–100%, at most two decimal places). It follows the existing formula: `platform_fee = finalized base_amount × snapshotted percent / 100`; it is deducted from driver settlement, not added again to the passenger charge. Publishing snapshots the rate on the trip; later setting changes apply only to newly published trips. Existing trips without a previous fee policy receive the initial 10% snapshot in the additive migration. No payment or collection is implied by fare finalization.
+
+
+### Active journey runtime — development acceptance (2026-10-25)
+
+Operational APIs and mobile controls now cover arrival, Redis-verified BOARD, reported absence without automatic fault, ALIGHT, scheduled rest operations and trip completion. The server orders unresolved service points and supplies allowed actions; PostgreSQL remains authoritative. Passenger tracking is revoked after ALIGHT. Saved route geometry supplies the remaining passenger segment without new Directions requests. Fares use boarded bookings' fixed seat counts and finalized partial intervals; completion does not assert payment.
+
+Reviews/invitations are persistent: passengers may optionally review after ALIGHT, and drivers rate individual booking holders after completion. Explicit stars are required; feedback/comments are optional. Display acknowledgment and session suppression prevent repeat prompts while manual review remains available. Completed-trip history retains its passengers and finalized amount/fee/driver-share breakdown.
+
+Migration `1793068800000-AddJourneyOperationsAndReviews` is required before dependent mobile rollout. Local server acceptance and focused checks passed; production start remains gated pending native two-emulator acceptance. Application/cloud databases were not migrated by the agent.
+
+### Active map route progress (confirmed 26/10/2026)
+- Driver active maps show the remaining saved route in bright blue and traveled geometry in grey. Passenger maps highlight only the remaining booked interval; the rest of the driver route is grey. Reuse ordered saved geometry and validated server progress, including loop visits, without Directions requests or extra polling. Preserve the last reliable visible progress during stale, ambiguous or off-route GPS.
+- A blue directional arrow represents the driver vehicle for both roles, retaining the last reliable heading when stationary. Keep true GPS coordinates. Before verified BOARD, passenger own position remains a blue dot and pickup a green pin. After server BOARD, hide own dot and pickup, follow the vehicle, retain the red dropoff pin and show remaining rests/ETA. Driver destination uses a red pin. Never infer boarding from GPS proximity.
+- Approach: extend the existing authorized active view with full-route context and server-clipped remaining geometry; keep shared map defaults unchanged. Client-only nearest-point clipping was rejected because route loops and unusable GPS can choose the wrong occurrence.
+- Inline implementation plan: (1) add nullable fullRoutePolyline and clip remaining driver/passenger geometry from validated leg/fraction; test authorization and clipping bounds. (2) add active-only route colors and arrow markers on native/web, retain reliable geometry/heading and hide boarded pickup; test role/BOARD/stale transitions. (3) run focused unit tests, TypeScript/lint and inspect native rendering when accessible. Do not commit or restart user servers.
+
+### Journey completion and direct collection (approved 28/10/2026; prepared, native acceptance pending)
+
+- Approved design: [journey completion and fares](docs/superpowers/specs/2026-10-28-journey-completion-fare-settlement-design.md); approved implementation plan: [inline execution](docs/superpowers/plans/2026-10-28-journey-completion-fare-settlement.md). These contracts supersede earlier trip-completion-only pricing and payment-before-ALIGHT descriptions for policy-versioned trips.
+- Driver "Trả khách" immediately records authoritative ALIGHT, finalizes that booking's fare and notifies both parties; the passenger sees "Cần trả" and the amount. Revoke vehicle tracking immediately. Payment is expected at dropoff but receipt is a separate record: owner driver "Đã thanh toán" changes "Chưa thu" to "Đã thu" and passenger state to "Đã thanh toán". No passenger demo-payment button or provider integration in this slice.
+- Only verified BOARD participants share costs from their boarding position forward; keep historical occupants after their booking becomes COMPLETED. Whole-trip completion preserves finalized amounts, retains operational destination/itinerary checks and accepts uncollected fares. The owner driver can acknowledge actual receipt later in trip detail without repricing or restoring tracking. Missing acknowledgment does not establish passenger fault.
+- Voluntary early dropoff is an explicit exception to charging only traveled portions: the whole fixed booked party may leave early while retaining its originally booked-route obligation. Passenger accepts the exact point, amount and remaining obligation; driver confirms actual exit. Changed quote/allocation inputs require fresh consent. Forced exit is not voluntary consent; offline/disputed cases are not silently completed.
+- Finalize the early booking from actual historical sharing plus current already-boarded participants' relevant remaining booked intervals, excluding unboarded future pickups. Its remaining-interval base obligation offsets those same saved-route intervals even if unpaid; later boarded passengers split only uncovered cost and may owe zero. Preserve the original obligation and collection against its booking, with no refund/top-up merely because another person boards later. Physical occupancy ends at ALIGHT and is never fabricated by financial coverage.
+- Base-cost coverage precedes driver-funded discounts and snapshotted platform fees. Do not charge covered base twice. Fully covered zero bookings show "Không cần thanh toán", create no fictitious receipt and add no duplicate platform fee; actual driver-confirmed ALIGHT remains required. Monetary display preserves the finalized amount rather than silently rounding it differently from the notice.
+- Terminal vehicle breakdown exempts bookings still onboard from the entire fare; unboarded bookings owe no fare. Preserve already-alighted finalized bookings, including "Chưa thu", without refunds. Record interruption evidence/reason, notify both parties, revoke tracking and do not infer driver fault. Acknowledgment can still be recorded for prior alighted receivables after interruption.
+- Short UI labels: "Đã thu", "Chưa thu", "Phí nền tảng", "Thu nhập". Optional unpaid reporting preserves the debt, does not block trip completion and does not automatically impose penalties. Full receipt acknowledgment only; partial payments, generic corrections/disputes and automated refunds are outside this slice.
+- Migration `1793232000000-AddBookingFareReceiptsAndCoverage` must precede upgraded writers/mobile. New starts use fare policy version 2; existing already-active versionless journeys retain legacy finalization. Historical finalized records are never inferred as paid. GPS quote/interruption evidence uses the existing 30-day cleanup with dispute hold.
+- Branch implementation includes additive schema, interval allocation, direct receipt, consent/coverage, interruption, authorized projections and mobile surfaces. Focused checks and disposable local PostGIS acceptance have run; final verification is tracked in the plan ledger. Application/cloud DB migration and native two-emulator acceptance have not been performed. No commit/push or user-server restart was authorized.
+- Driver platform-fee remittance, provider integration (MoMo/VNPay are examples only), invoice/reminder/restriction workflows and wallets/escrow are deferred. Future remittance direction: weekly Monday-Sunday in Vietnam time, cutoff Monday 00:00, due by Wednesday end. No overdue publishing block or penalty was approved; this future cadence is not implemented here.

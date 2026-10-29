@@ -1,5 +1,12 @@
 import { BadRequestException } from "@nestjs/common";
 export const SETTINGS_REGISTRY = {
+  platformFeePercent: {
+    key: "platform_fee_percent",
+    defaultValue: 10,
+    min: 0,
+    max: 100,
+    integer: false,
+  },
   minCostPerKm: {
     key: "min_cost_per_km",
     defaultValue: 800,
@@ -30,13 +37,79 @@ export const SETTINGS_REGISTRY = {
   },
   maxWaypointDistanceMeters: {
     key: "trip.max_waypoint_distance_meters",
-    defaultValue: 1000, min: 100, max: 5000, integer: true,
+    defaultValue: 1000,
+    min: 100,
+    max: 5000,
+    integer: true,
   },
   maxStopWaitMinutes: {
     key: "trip.max_stop_wait_minutes",
     defaultValue: 30,
     min: 1,
     max: 1440,
+    integer: true,
+  },
+  activeUploadSeconds: {
+    key: "active.upload_seconds",
+    defaultValue: 5,
+    min: 5,
+    max: 60,
+    integer: true,
+  },
+  activeStationarySeconds: {
+    key: "active.stationary_seconds",
+    defaultValue: 15,
+    min: 5,
+    max: 60,
+    integer: true,
+  },
+  activeViewerPollSeconds: {
+    key: "active.viewer_poll_seconds",
+    defaultValue: 5,
+    min: 5,
+    max: 60,
+    integer: true,
+  },
+  activeGpsMaxAgeSeconds: {
+    key: "active.gps_max_age_seconds",
+    defaultValue: 30,
+    min: 10,
+    max: 120,
+    integer: true,
+  },
+  activeGpsFutureSkewSeconds: {
+    key: "active.gps_future_skew_seconds",
+    defaultValue: 5,
+    min: 1,
+    max: 10,
+    integer: true,
+  },
+  activeGpsAccuracyMeters: {
+    key: "active.gps_accuracy_meters",
+    defaultValue: 50,
+    min: 5,
+    max: 100,
+    integer: true,
+  },
+  activeProximityMeters: {
+    key: "active.proximity_meters",
+    defaultValue: 150,
+    min: 50,
+    max: 500,
+    integer: true,
+  },
+  activeOffRouteMeters: {
+    key: "active.off_route_meters",
+    defaultValue: 100,
+    min: 50,
+    max: 500,
+    integer: true,
+  },
+  activePassedPickupMeters: {
+    key: "active.passed_pickup_meters",
+    defaultValue: 100,
+    min: 50,
+    max: 500,
     integer: true,
   },
 } as const;
@@ -64,7 +137,9 @@ export function resolveSettings(
       !Number.isFinite(value) ||
       value < rule.min ||
       value > rule.max ||
-      (rule.integer && !Number.isInteger(value))
+      (rule.integer && !Number.isInteger(value)) ||
+      (field === "platformFeePercent" &&
+        Math.abs(value * 100 - Math.round(value * 100)) > 1e-7)
     ) {
       throw new BadRequestException(
         "Cấu hình hệ thống không hợp lệ. Vui lòng liên hệ quản trị viên.",
@@ -74,5 +149,14 @@ export function resolveSettings(
   }
   if (result.minCostPerKm > result.maxCostPerKm)
     throw new BadRequestException("Giá sàn không được lớn hơn giá trần.");
+  if (
+    result.activeStationarySeconds < result.activeUploadSeconds ||
+    result.activeGpsMaxAgeSeconds <= result.activeStationarySeconds ||
+    result.activeOffRouteMeters < result.activeGpsAccuracyMeters ||
+    result.activeProximityMeters < result.activeGpsAccuracyMeters
+  )
+    throw new BadRequestException(
+      "Cấu hình theo dõi chuyến đi không nhất quán.",
+    );
   return result;
 }

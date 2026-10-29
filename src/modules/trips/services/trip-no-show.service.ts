@@ -1,3 +1,5 @@
+import { compactLabel, segmentSummary, vietnamNotificationTime } from '../../notifications/services/notification-content';
+import { VerificationStatus } from '../../../common/enums/verification-status.enum';
 import { Injectable, Logger } from '@nestjs/common';
 import { createHash } from 'crypto';
 import { DataSource, In } from 'typeorm';
@@ -108,12 +110,23 @@ export class TripNoShowService {
                 title: noShow
                   ? 'Đặt chỗ đã bị hủy'
                   : 'Yêu cầu đặt chỗ đã hết hạn',
-                body: `Mã đặt chỗ: ${booking.bookingCode}. ${reason}. Bạn có thể tìm chuyến thay thế trong mục Tìm chuyến.`,
+                body: `${segmentSummary(booking.pickupLabel, booking.dropoffLabel, booking.plannedPickupTime, booking.seatsBooked)} ${reason}.${recipientId === booking.passengerId ? ' Tìm chuyến thay thế trong mục Tìm chuyến.' : ''}`,
               }),
             ),
           })),
         );
       }
+      const [context] = await manager.query(`SELECT
+        (SELECT stop_name FROM trip_stops WHERE trip_id=$1 ORDER BY sequence_order LIMIT 1) AS origin,
+        (SELECT stop_name FROM trip_stops WHERE trip_id=$1 ORDER BY sequence_order DESC LIMIT 1) AS destination,
+        p.suspended_until AS "suspendedUntil", p.verification_status AS "verificationStatus"
+        FROM driver_profiles p WHERE p.user_id=$2`, [trip.id, trip.driverId]);
+      const route = `${compactLabel(context?.origin, 'Điểm xuất phát')} → ${compactLabel(context?.destination, 'Điểm đến')} · Khởi hành ${vietnamNotificationTime(trip.departureTime)}.`;
+      const penalty = context?.verificationStatus === VerificationStatus.REJECTED
+        ? 'Quyền tài xế đã bị thu hồi, cần quản trị viên xét duyệt lại.'
+        : context?.suspendedUntil
+          ? `Tạm khóa tạo chuyến đến ${vietnamNotificationTime(context.suspendedUntil)}.`
+          : 'Hệ thống đã ghi nhận vi phạm. Xem chi tiết trong ứng dụng.';
       const type = noShow ? 'trip.no_show' : 'trip.expired';
       notifications.push(
         ...(await this.delivery.persist(manager, {
@@ -128,8 +141,8 @@ export class TripNoShowService {
                 ? 'Chuyến đi đã bị hủy do không khởi hành'
                 : 'Chuyến đi đã hết hạn',
               body: noShow
-                ? 'Bạn chưa khởi hành sau thời gian cho phép. Các đặt chỗ đã bị hủy và hệ thống đã ghi nhận vi phạm.'
-                : 'Chuyến đi không có khách đã xác nhận và đã quá giờ khởi hành. Chuyến đã đóng, không áp dụng hình phạt.',
+                ? `${route} Không khởi hành đúng giờ khi đã có khách xác nhận. ${penalty}`
+                : `${route} Đã quá giờ khởi hành, chưa có khách xác nhận. Không áp dụng hình phạt.`,
             },
           ],
         })),
@@ -137,7 +150,7 @@ export class TripNoShowService {
       return notifications;
     });
     // Inbox persistence is atomic with state. Phone push is best effort after commit.
-    if (created.length) await this.delivery.pushCreated(created);
+    if (created.length) await this.delivery.enqueueCreated(created);
   }
 
   async recover(): Promise<void> {
