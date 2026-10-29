@@ -57,7 +57,7 @@ export class BookingOperationContextService {
     m: EntityManager,
     actor: string,
     id: string,
-    role: "DRIVER" | "PASSENGER" = "DRIVER",
+    role: "DRIVER" | "PASSENGER" | "PARTY" = "DRIVER",
   ): Promise<OperationContext> {
     const [reference] = await m.query(
       "SELECT trip_id FROM bookings WHERE id=$1",
@@ -76,9 +76,11 @@ export class BookingOperationContextService {
     if (
       !trip ||
       !booking ||
-      (role === "DRIVER"
-        ? trip.driver_id !== actor
-        : booking.passenger_id !== actor)
+      (role === "PARTY"
+        ? trip.driver_id !== actor && booking.passenger_id !== actor
+        : role === "DRIVER"
+          ? trip.driver_id !== actor
+          : booking.passenger_id !== actor)
     )
       throw new NotFoundException("Không tìm thấy đặt chỗ.");
     const events = await m.query(

@@ -9,6 +9,8 @@ export const BOOKING_EVENTS = {
   ALIGHTED: "booking.alighted",
   RECEIPT_CONFIRMED: "booking.receipt_confirmed",
   UNPAID_REPORTED: "booking.unpaid_reported",
+  EARLY_DROPOFF_REQUESTED: "booking.early_dropoff_requested",
+  EARLY_DROPOFF_ACCEPTED: "booking.early_dropoff_accepted",
   ABSENCE_REPORTED: "booking.absence_reported",
   EXPIRED: "booking.expired",
 } as const;

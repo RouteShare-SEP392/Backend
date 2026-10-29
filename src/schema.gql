@@ -379,6 +379,19 @@ enum DriverVerificationType {
   IDENTITY_CARD
 }
 
+type EarlyDropoffQuoteDto {
+  bookingId: ID!
+  fraction: String!
+  id: ID!
+  latitude: Float
+  longitude: Float
+  passengerAccepted: Boolean!
+  remainingObligationAmount: String!
+  revision: String!
+  totalAmount: String!
+  tripLegId: ID!
+}
+
 """User gender: MALE, FEMALE, OTHER"""
 enum Gender {
   FEMALE
@@ -429,6 +442,7 @@ enum LuggageCapacity {
 }
 
 type Mutation {
+  acceptEarlyDropoff(quoteId: ID!, revision: String!): EarlyDropoffQuoteDto!
   acknowledgeReviewInvitation(invitationId: ID!): Boolean!
 
   """Dành cho Admin: Phê duyệt hoặc từ chối giấy tờ xác thực tài xế"""
@@ -443,6 +457,7 @@ type Mutation {
   arriveAtRest(stopId: ID!, tripId: ID!): Boolean!
   boardBooking(bookingId: ID!, code: String!): Boolean!
   cancelBooking(explanation: String, id: ID!): BookingDto!
+  completeEarlyDropoff(quoteId: ID!, revision: String!): BookingSettlementDto!
 
   """Hoàn tất liên kết số điện thoại cho tài khoản Google"""
   completeGoogleOnboarding(input: CompleteGoogleOnboardingInput!): AuthResponse!
@@ -463,6 +478,7 @@ type Mutation {
 
   """Đánh dấu thông báo đã đọc"""
   markNotificationRead(id: ID!): InboxNotification!
+  proposeEarlyDropoff(bookingId: ID!, latitude: Float!, longitude: Float!, reason: String): EarlyDropoffQuoteDto!
 
   """Đăng ký hoặc cập nhật hồ sơ tài xế ban đầu"""
   registerDriverProfile(input: RegisterDriverProfileInput!): DriverProfile!
@@ -593,6 +609,7 @@ type Query {
   computeRoute(destination: LatLngInput!, origin: LatLngInput!): ComputedRoute!
   driverTripBookings(after: String, first: Int! = 20, status: BookingStatus, tripId: ID!): BookingPage!
   driverTripSummary(tripId: ID!): DriverTripSummary!
+  earlyDropoffQuote(bookingId: ID!): EarlyDropoffQuoteDto
 
   """
   Lấy pre-signed SAS URL để upload trực tiếp ảnh giấy tờ (CCCD, GPLX, Đăng ký xe) lên Azure Blob Storage
