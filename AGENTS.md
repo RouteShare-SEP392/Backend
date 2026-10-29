@@ -49,6 +49,7 @@
 
 - Reserve seats transactionally with a pessimistic trip write lock. Enforce capacity on every overlapping leg; keep trip, booking, and payment state machines separate and use their actual code enums/master context.
 - Trip creation must reject driver/vehicle schedule overlaps with the 30-minute buffer.
+- Passenger-history search personalization is excluded from this release; AI-based ranking remains a proposal pending approval. Preserve explicit search constraints and interval seat checks.
 - Search in PostGIS using ST_DWithin on trip_route_legs.geometry::geography, ordered route positions, and interpolated pickup time windows. Do not filter whole trip lists in Node.js; the search radius ceiling is 5 km, with the default supplied by system settings.
 - Search returns one seat-qualified match per trip; preserve alternative passage pairs until capacity is checked.
 - Trip transitions emit stakeholder notifications after commit, including driver expiry and driver/passenger cancellation notices with suggested alternatives.

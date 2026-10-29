@@ -44,7 +44,12 @@ export class UsersResolver {
   async avatarUrl(@Parent() user: User): Promise<string | null | undefined> {
     if (!user.avatarUrl) return null;
     if (this.storageService.isGoogleAvatar(user.avatarUrl)) return user.avatarUrl;
-    return this.storageService.getReadSasUrl(user.avatarUrl, user.id, 'AVATAR');
+    try {
+      return await this.storageService.getReadSasUrl(user.avatarUrl, user.id, 'AVATAR');
+    } catch {
+      // Do not fail sign-in / me when legacy or external avatar keys are stored.
+      return null;
+    }
   }
 
   @ResolveField(() => DriverProfile, { nullable: true })
