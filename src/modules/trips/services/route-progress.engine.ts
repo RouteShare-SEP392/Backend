@@ -161,8 +161,13 @@ export function projectProgress(
         p.distance <= best.distance + 20 &&
         Math.abs(p.routeMeters - best.routeMeters) > 100,
     )
-  )
-    return { ...base, quality: "AMBIGUOUS" };
+  ) {
+    if (!anchor && best.routeMeters < 100 && best.distance < 10) {
+      // Driver is starting at the origin leg; prioritize departure rather than ambiguous loop segment.
+    } else {
+      return { ...base, quality: "AMBIGUOUS" };
+    }
+  }
   return {
     ...base,
     quality: "USABLE",
