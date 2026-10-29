@@ -39,22 +39,6 @@ export const SETTINGS_REGISTRY = {
     max: 1440,
     integer: true,
   },
-  /** 1 = bật xếp hạng tìm chuyến theo hành vi hành khách */
-  behaviorSearchEnabled: {
-    key: "search.behavior_enabled",
-    defaultValue: 1,
-    min: 0,
-    max: 1,
-    integer: true,
-  },
-  /** Số booking gần nhất dùng để học (tối đa 20) */
-  behaviorSearchHistoryLimit: {
-    key: "search.behavior_history_limit",
-    defaultValue: 20,
-    min: 1,
-    max: 20,
-    integer: true,
-  },
 } as const;
 export type SettingField = keyof typeof SETTINGS_REGISTRY;
 export type EffectiveSettings = Record<SettingField, number> & {

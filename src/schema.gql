@@ -15,11 +15,6 @@ input AdminReviewVehicleVerificationInput {
 }
 
 type AppSettings {
-  """1 = bật gợi ý/xếp hạng tìm chuyến theo hành vi (0 = tắt)"""
-  behaviorSearchEnabled: Int!
-
-  """Số chuyến/booking gần nhất để học (1–20)"""
-  behaviorSearchHistoryLimit: Int!
   defaultSearchRadiusMeters: Int!
   maxCostPerKm: Float!
   maxSearchRadiusMeters: Int!
@@ -404,26 +399,6 @@ type NotificationPage {
   items: [InboxNotification!]!
 }
 
-type PassengerSearchBehaviorProfile {
-  centroidDropoffLat: Float!
-  centroidDropoffLng: Float!
-  centroidPickupLat: Float!
-  centroidPickupLng: Float!
-
-  """Cá nhân hóa tìm xe đang bật trên hệ thống"""
-  enabled: Boolean!
-
-  """Giới hạn admin đang áp dụng"""
-  historyLimit: Int!
-
-  """Giờ đón hay dùng (UTC+7)"""
-  medianPickupHourVn: Int!
-  medianSeats: Int!
-
-  """Số chuyến thực tế dùng để học (≤ giới hạn admin)"""
-  sampleCount: Int!
-}
-
 type PlaceResult {
   city: String
   district: String
@@ -498,11 +473,6 @@ type Query {
 
   """Danh sách thông báo của bạn"""
   myNotifications(after: String, first: Int! = 20): NotificationPage!
-
-  """
-  Hồ sơ thói quen tìm xe từ các chuyến đã đặt gần đây (dùng cho gợi ý UI)
-  """
-  myPassengerSearchBehavior: PassengerSearchBehaviorProfile
 
   """Danh sách chuyến đi của tài xế hiện tại"""
   myPublishedTrips(status: TripStatus): [Trip!]!
@@ -705,18 +675,10 @@ type TripRoutePreview {
 type TripSearchMatch {
   """Số ghế còn trống nhỏ nhất trên toàn quãng đón–trả này"""
   availableSeatsOnSegment: Int!
-
-  """
-  Điểm khớp thói quen (cao hơn = phù hợp lịch sử đi lại); null khi tắt hoặc chưa đăng nhập
-  """
-  behaviorPersonalizationScore: Float
   dropoffFraction: String!
   dropoffLatitude: Float!
   dropoffLongitude: Float!
   dropoffTripLegId: ID!
-
-  """Gợi ý nổi bật theo hành vi 20 chuyến gần nhất (khi bật cá nhân hóa)"""
-  isBehaviorRecommended: Boolean!
 
   """Chuyến khớp tốt nhất (gần giờ + gần điểm đón/đến)"""
   isBestMatch: Boolean!
@@ -796,8 +758,6 @@ input UpdateProfileInput {
 }
 
 input UpdateSystemSettingsInput {
-  behaviorSearchEnabled: Int
-  behaviorSearchHistoryLimit: Int
   defaultSearchRadiusMeters: Int
   maxCostPerKm: Float
   maxStopWaitMinutes: Int

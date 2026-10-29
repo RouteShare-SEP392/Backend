@@ -15,9 +15,8 @@ describe('TripSearchService interval availability', () => {
         [{ id: 'leg', tripId: trip.id, sequenceOrder: 0 }]) })),
       query: jest.fn(async () => []),
     };
-    const behavior = { loadProfile: async () => null, rankMatches: (_p: any, m: any) => m };
     const service = new TripSearchService(dataSource,
-      { getAppSettings: async () => ({ defaultSearchRadiusMeters: 5000 }) } as any, candidates, behavior as any);
+      { getAppSettings: async () => ({ defaultSearchRadiusMeters: 5000 }) } as any, candidates);
     const matches = await service.search({ origin: { latitude: 10, longitude: 106 },
       destination: { latitude: 10, longitude: 106 }, departureTime: new Date(Date.now() + 3600000), seatsNeeded: 1 } as any);
     expect(matches).toHaveLength(1);
@@ -36,8 +35,7 @@ describe('TripSearchService interval availability', () => {
     const position = (tripLegId: string, sequenceOrder: number, fraction: string) => ({ tripLegId, sequenceOrder, fraction, latitude: 10, longitude: 106, distanceMeters: 100, plannedAt: new Date(Date.now() + 3600000) });
     const candidates: any = { findCandidates: jest.fn(async () => [{ tripId: trip.id, pickup: position('a', 0, '0.250000000'), dropoff: position('b', 1, '0.500000000') }]) };
     const settings: any = { getAppSettings: jest.fn(async () => ({ defaultSearchRadiusMeters: 5000 })) };
-    const behavior = { loadProfile: async () => null, rankMatches: (_p: any, m: any) => m };
-    const service = new TripSearchService(dataSource, settings, candidates, behavior as any);
+    const service = new TripSearchService(dataSource, settings, candidates);
     const input: any = { origin: { latitude: 10, longitude: 106 }, destination: { latitude: 10, longitude: 106 }, departureTime: new Date(Date.now() + 3600000), seatsNeeded: 1 };
     expect((await service.search(input))[0].availableSeatsOnSegment).toBe(1);
     input.seatsNeeded = 2;
@@ -55,8 +53,7 @@ describe('TripSearchService interval availability', () => {
       getRepository: jest.fn((entity: any) => ({ find: jest.fn(async () => entity.name === 'Trip' ? [trip] : [leg('full', 0),leg('free', 1)]) })),
       query: jest.fn(async () => [{ trip_id: trip.id, trip_leg_id: 'full', start_fraction: '0.000000000', end_fraction: '1.000000000', seats_booked: 1 }]),
     };
-    const behavior = { loadProfile: async () => null, rankMatches: (_p: any, m: any) => m };
-    const service = new TripSearchService(dataSource, { getAppSettings: async () => ({ defaultSearchRadiusMeters: 5000 }) } as any, candidates, behavior as any);
+    const service = new TripSearchService(dataSource, { getAppSettings: async () => ({ defaultSearchRadiusMeters: 5000 }) } as any, candidates);
     const matches = await service.search({ origin: { latitude: 10, longitude: 106 }, destination: { latitude: 10, longitude: 106 }, departureTime: new Date(Date.now()+3600000), seatsNeeded: 1 } as any);
     expect(matches.map(match => match.pickupTripLegId)).toEqual(['free']);
     expect(candidates.findCandidates.mock.calls.map((call: any[]) => call[5])).toEqual([0,100]);

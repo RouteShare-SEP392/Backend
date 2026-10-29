@@ -27,12 +27,4 @@ export class UpdateSystemSettingsInput {
   @ValidateIf((_, v) => v !== undefined)
   @IsNumber({}, numeric)
   maxWaypointDistanceMeters?: number;
-  @Field(() => Int, { nullable: true })
-  @ValidateIf((_, v) => v !== undefined)
-  @IsNumber({}, numeric)
-  behaviorSearchEnabled?: number;
-  @Field(() => Int, { nullable: true })
-  @ValidateIf((_, v) => v !== undefined)
-  @IsNumber({}, numeric)
-  behaviorSearchHistoryLimit?: number;
 }
