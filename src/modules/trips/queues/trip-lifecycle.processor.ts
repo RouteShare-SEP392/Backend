@@ -1,4 +1,4 @@
-import { TripsService } from "../services/trips.service";
+import { TripLifecycleSchedulerService } from "../services/trip-lifecycle-scheduler.service";
 import { TripStop } from "../entities/trip-stop.entity";
 import { OperationEvidenceCleanupService } from "../services/operation-evidence-cleanup.service";
 import {
@@ -33,7 +33,7 @@ export class TripLifecycleProcessor extends WorkerHost {
     private readonly delivery: NotificationDeliveryService,
     private readonly noShow: TripNoShowService,
     @Optional() private readonly evidence?: OperationEvidenceCleanupService,
-    @Optional() private readonly trips?: TripsService,
+    @Optional() private readonly lifecycle?: TripLifecycleSchedulerService,
   ) {
     super();
   }
@@ -48,7 +48,7 @@ export class TripLifecycleProcessor extends WorkerHost {
         return this.handleNoShowCheck(job.data as TripNoShowCheckPayload);
       case JOB_TRIP_LIFECYCLE_RECOVERY:
         await this.noShow.recover();
-        await this.trips?.recoverLifecycleJobs();
+        await this.lifecycle?.recoverLifecycleJobs();
         return this.evidence?.clean();
       default:
         this.logger.warn(`Không nhận diện được job type: ${job.name}`);

@@ -467,35 +467,51 @@ describe('TripsService', () => {
 
 });
 
-describe('lifecycle scheduling with BullMQ option validation', () => {
-  it('enqueues both jobs using IDs accepted by the installed BullMQ', async () => {
-    const { Job } = jest.requireActual('bullmq');
-    const queue = {
-      add: jest.fn(async (name, data, opts) => {
-        const job = new Job(
-          {
-            qualifiedName: 'bull:test',
-            toKey: (key: string) => key,
-            opts: {},
-            createBackend: () => ({}),
-          },
-          name,
-          data,
-          opts,
+
+describe("publication lifecycle dispatch", () => {
+  it.each([false, true])(
+    "dispatches only after commit; transaction failure=%s",
+    async (failed) => {
+      const events: string[] = [];
+      const trip = { id: "published" };
+      const publication = {
+        prepare: jest.fn(async () => ({})),
+        write: jest.fn(async () => trip),
+      };
+      const db = {
+        transaction: async (fn: any) => {
+          if (failed) throw new Error("database failure");
+          const value = await fn({});
+          events.push("committed");
+          return value;
+        },
+      };
+      const lifecycle = {
+        scheduleTripLifecycleJobs: jest.fn(async () => {
+          events.push("scheduled");
+        }),
+      };
+      const service = new TripsService(
+        db as any,
+        publication as any,
+        {} as any,
+        lifecycle as any,
+      );
+      if (failed) {
+        await expect(service.createTrip("driver", {} as any)).rejects.toThrow(
+          "Không thể lưu chuyến đi",
         );
-        job.validateOptions({ data: JSON.stringify(data) });
-        return job;
-      }),
-    };
-    const service = new TripsService({} as any, {} as any, new TripScheduleService(), queue as any);
-    await (service as any).scheduleTripLifecycleJobs(
-      { id: 'trip-123', departureTime: new Date(Date.now() + 3600000) },
-      'driver',
-    );
-    expect(queue.add).toHaveBeenCalledTimes(2);
-    expect(queue.add.mock.calls.map((call) => call[2].jobId)).toEqual([
-      'reminder-trip-123',
-      'no-show-trip-123',
-    ]);
-  });
+        expect(lifecycle.scheduleTripLifecycleJobs).not.toHaveBeenCalled();
+      } else {
+        await expect(service.createTrip("driver", {} as any)).resolves.toBe(
+          trip,
+        );
+        expect(lifecycle.scheduleTripLifecycleJobs).toHaveBeenCalledWith(
+          trip,
+          "driver",
+        );
+        expect(events).toEqual(["committed", "scheduled"]);
+      }
+    },
+  );
 });

@@ -1,3 +1,4 @@
+import { TripLifecycleSchedulerService } from "./services/trip-lifecycle-scheduler.service";
 import { TripChangeItineraryService } from "./services/changes/trip-change-itinerary.service";
 import { TripChangeEffectsService } from "./services/changes/trip-change-effects.service";
 import { TripChangeAuditService } from "./services/trip-change-audit.service";
@@ -89,6 +90,7 @@ import { TripLifecycleProcessor } from "./queues/trip-lifecycle.processor";
     TripRouteCandidatesService,
     TripsResolver,
     TripLifecycleProcessor,
+    TripLifecycleSchedulerService,
     TripNoShowService,
     TripLifecycleRecovery,
   ],

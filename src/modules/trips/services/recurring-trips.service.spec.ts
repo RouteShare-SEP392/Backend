@@ -51,7 +51,7 @@ describe("atomic recurring confirmation", () => {
         id: `trip-${publication.write.mock.calls.length}`,
       })),
     };
-    const trips = {
+    const lifecycle = {
       scheduleTripLifecycleJobs: jest.fn().mockResolvedValue(undefined),
     };
     const db: any = { transaction: jest.fn(async (fn) => fn(manager)) };
@@ -59,7 +59,7 @@ describe("atomic recurring confirmation", () => {
       db,
       publication,
       { lockResources: jest.fn(), assertNoConflict: jest.fn() } as any,
-      trips as any,
+      lifecycle as any,
     );
     const input = {
       templateId: "template",
@@ -67,7 +67,7 @@ describe("atomic recurring confirmation", () => {
       clientRequestId: "key",
       dates: ["2026-11-05", "2026-11-06"],
     };
-    return { service, manager, publication, trips, input, template };
+    return { service, manager, publication, lifecycle, input, template };
   }
   it("does not start writing trips when any selected date has become invalid", async () => {
     const { service, publication, input } = setup();
@@ -82,7 +82,7 @@ describe("atomic recurring confirmation", () => {
     ).toBe(true);
   });
   it("persists every selected occurrence and schedules only after successful transaction", async () => {
-    const { service, manager, publication, trips, input } = setup();
+    const { service, manager, publication, lifecycle, input } = setup();
     const result = await service.publishRecurringBatch("d", input);
     expect(result.tripIds).toHaveLength(2);
     expect(publication.getPolicy).toHaveBeenCalledTimes(1);
@@ -90,7 +90,7 @@ describe("atomic recurring confirmation", () => {
     expect(
       manager.save.mock.calls.filter((c) => c[0] === RecurringTripOccurrence),
     ).toHaveLength(2);
-    expect(trips.scheduleTripLifecycleJobs).toHaveBeenCalledTimes(2);
+    expect(lifecycle.scheduleTripLifecycleJobs).toHaveBeenCalledTimes(2);
   });
   it("checks ownership before returning a cached result", async () => {
     const { service, template, input, publication } = setup({
@@ -117,7 +117,7 @@ describe("atomic recurring confirmation", () => {
       (await ctx.service.publishRecurringBatch("d", ctx.input)).tripIds,
     ).toEqual(["one", "two"]);
     expect(ctx.publication.write).not.toHaveBeenCalled();
-    expect(ctx.trips.scheduleTripLifecycleJobs).not.toHaveBeenCalled();
+    expect(ctx.lifecycle.scheduleTripLifecycleJobs).not.toHaveBeenCalled();
   });
   it("rejects conflicting operation key reuse without writing trips", async () => {
     const ctx = setup({

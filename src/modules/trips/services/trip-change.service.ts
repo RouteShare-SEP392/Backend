@@ -1,3 +1,4 @@
+import { TripLifecycleSchedulerService } from "./trip-lifecycle-scheduler.service";
 import { TripChangeItineraryService } from "./changes/trip-change-itinerary.service";
 import { TripChangeEffectsService } from "./changes/trip-change-effects.service";
 import {
@@ -43,6 +44,7 @@ export class TripChangeService {
     private readonly trips: TripsService,
     private readonly delivery: NotificationDeliveryService,
     private readonly effects: TripChangeEffectsService,
+    private readonly lifecycle: TripLifecycleSchedulerService,
   ) {}
   private digest(value: unknown): string {
     return createHash("sha256").update(JSON.stringify(value)).digest("hex");
@@ -520,7 +522,7 @@ export class TripChangeService {
       await this.delivery.enqueueCreated(outcome.created);
     void this.effects.cleanup(outcome.cleanup);
     if (outcome.schedule)
-      await this.trips.scheduleTripLifecycleJobs(outcome.schedule, ownerId);
+      await this.lifecycle.scheduleTripLifecycleJobs(outcome.schedule, ownerId);
     return outcome.result;
   }
 }

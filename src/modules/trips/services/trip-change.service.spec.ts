@@ -59,6 +59,7 @@ function setup(boarded = false) {
     {} as any,
     delivery,
     effects,
+    { scheduleTripLifecycleJobs: jest.fn() } as any,
   );
   const input = {
     tripId: "t",
@@ -135,7 +136,6 @@ function editable() {
   jest.spyOn(ctx.itinerary, "preparedFromTrip").mockResolvedValue(prepared);
   (ctx.service as any).trips = {
     findTripById: jest.fn(async () => ctx.trip),
-    scheduleTripLifecycleJobs: jest.fn(),
   };
   (ctx.itinerary as any).settings = {
     getAppSettings: jest.fn(async () => policy),

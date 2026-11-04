@@ -1,3 +1,4 @@
+import { TripLifecycleSchedulerService } from "../src/modules/trips/services/trip-lifecycle-scheduler.service";
 import { TripChangeItineraryService } from "../src/modules/trips/services/changes/trip-change-itinerary.service";
 import { TripChangeEffectsService } from "../src/modules/trips/services/changes/trip-change-effects.service";
 jest.mock("@nestjs/bullmq", () => ({ InjectQueue: () => () => {} }));
@@ -210,7 +211,8 @@ beforeAll(async () => {
   delivery = new NotificationDeliveryService({
     enqueueCreated: async () => {},
   } as never);
-  recurring = new RecurringTripsService(db, publication, schedule, trips);
+  const lifecycle = new TripLifecycleSchedulerService(db);
+  recurring = new RecurringTripsService(db, publication, schedule, lifecycle);
   changes = new TripChangeService(
     db,
     schedule,
@@ -221,6 +223,7 @@ beforeAll(async () => {
     new TripChangeEffectsService(delivery, {
       evalStrict: async () => 1,
     } as never),
+    lifecycle,
   );
   await clean();
 }, 30000);

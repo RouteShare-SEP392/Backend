@@ -37,7 +37,7 @@ import {
   TripScheduleService,
   SCHEDULE_CONFLICT_BUFFER_MINUTES,
 } from "./trip-schedule.service";
-import { TripsService } from "./trips.service";
+import { TripLifecycleSchedulerService } from "./trip-lifecycle-scheduler.service";
 import { tripHorizon } from "../utils/trip-horizon";
 import { Trip } from "../entities/trip.entity";
 
@@ -47,7 +47,7 @@ export class RecurringTripsService {
     private readonly db: DataSource,
     private readonly publication: TripPublicationService,
     private readonly schedule: TripScheduleService,
-    private readonly trips: TripsService,
+    private readonly lifecycle: TripLifecycleSchedulerService,
   ) {}
   private view(template: RecurringTripTemplate): RecurringTemplateView {
     return {
@@ -405,7 +405,7 @@ export class RecurringTripsService {
         return this.result(saved);
       });
       for (const trip of generated)
-        await this.trips.scheduleTripLifecycleJobs(trip, ownerId);
+        await this.lifecycle.scheduleTripLifecycleJobs(trip, ownerId);
       return result;
     } catch (error) {
       try {
