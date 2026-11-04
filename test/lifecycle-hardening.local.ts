@@ -62,7 +62,7 @@ async function run() {
     assert.equal((await db.query('SELECT user_id FROM user_push_tokens WHERE token=$1', ['shared-device']))[0].user_id, other);
     await notifications.unregisterToken(other, 'shared-device');
     assert.equal((await db.query('SELECT * FROM user_push_tokens')).length, 0);
-    const service = new TripsService(db, {} as any, {} as any, {} as any, {} as any, {} as any, queue);
+    const service = new TripsService(db, {} as any, {} as any, queue);
     await (service as any).scheduleTripLifecycleJobs({ id: trip, departureTime: new Date(Date.now() + 3600000) }, driver);
     assert.ok(await queue.getJob(`reminder-${trip}`));
     assert.ok(await queue.getJob(`no-show-${trip}`));

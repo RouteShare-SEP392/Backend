@@ -26,6 +26,8 @@ export class BookingDto {
   @Field(() => Int) seatsBooked: number;
   @Field(() => String, { nullable: true }) estimatedTotalAmount: string | null;
   @Field(() => Date) plannedPickupTime: Date;
+  @Field(() => Date, { nullable: true }) originalAcceptedPickupTime?: Date;
+  @Field(() => String, { nullable: true }) replacementTripId?: string;
   @Field(() => Date) plannedDropoffTime: Date;
   @Field(() => String) pickupLabel: string;
   @Field(() => String) dropoffLabel: string;

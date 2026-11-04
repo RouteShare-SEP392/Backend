@@ -32,7 +32,16 @@ Restoring an old backup restores its old business data too, including booking st
 - `driver_profiles`: `no_show_strike_count`, `suspended_until`; `trips`: cancellation metadata and EXPIRED status; `driver_violations`: unique trip/type. These come from the lifecycle migration and are already used by the no-show service.
 - Active delivery persists inbox and push intents with business state, then immediately enqueues BullMQ jobs. `1793155200000-AddNotificationPushOutbox` adds `notification_push_outbox`, per-device `notification_push_devices`, and operator-audited `notification_push_replays`. This is a new schema, distinct from the retired notification_outbox. A 30-second scanner recovers missed enqueue and abandoned 120-second leases; heartbeat renewal protects active sends. Five send attempts per device/generation, a 24-hour deadline and bounded failed Redis retention apply. `1792713600000-RetireNotificationOutbox` removes notification_outbox after its pending work is handled. `1792627200000-RetireBookingRabbitTransport` may retain processed old transport tables for audit; it refuses retirement while unresolved messages remain.
 
-The latest migration currently in this reference is `1793155200000-AddNotificationPushOutbox`, after the active-trip and journey migrations. Apply all pending migrations in TypeORM order, not only this last file.
+The recurring/trip-change writer requires migrations `1793836800000-AddRecurringTripPublication` and `1793836801000-AddPublishedTripChanges`, after settlement and review-history migrations. Apply all pending migrations in TypeORM order, not only the latest file. These instructions do not establish that a cloud/application database has been upgraded.
+
+## Recurring publication and published-trip revisions
+
+- `recurring_trip_templates` persists the owner/version, weekdays/local time and server-validated reusable itinerary. `recurring_trip_batches` keeps owner/request-key fingerprints and committed trip IDs. `recurring_trip_occurrences` is unique by template/date and links the current replacement without deleting originals. `recurring_trip_attempts` preserves blocked/failed outcomes even when a later retry succeeds.
+- `trips` adds positive `revision`, original departure and optional replacement link. `bookings` adds original accepted pickup. Backfill uses stored current times; historical times absent from the backup cannot be reconstructed.
+- `trip_changes` retains owner-scoped idempotency, reason/explanation, before/after evidence, affected bookings, replacement references and applied tolerance. No new wallet, refund or automatic penalty tables are introduced.
+- The tolerance registry default needs no seed row. The existing ADMIN-only settings writer manages overrides.
+- Stop upgraded writers until both migrations are applied. Do not test these features against old tables or use schema synchronization/exported DBML to force an upgrade. Local migration/rollback, real concurrency and native/admin acceptance are separate release checks.
+
 
 ## Read-only verification
 
@@ -82,3 +91,7 @@ SELECT notification_id,generation,actor_id,reason,created_at FROM notification_p
 Use `NotificationPushOutboxService.replayFailed` only from an authenticated admin operation; it verifies the persisted ADMIN role, requires a reason, preserves device outcome history in replay audit, and reopens failed devices only within the original send deadline. It is intentionally not exposed as a public GraphQL mutation or admin UI. Down migration refuses populated outbox tables to protect delivery history.
 
 Isolated integration checks: provision disposable PostgreSQL database `outbox_check` and Redis on loopback, set `OUTBOX_LOCAL_PG_PORT` and `OUTBOX_LOCAL_REDIS_PORT`, then run `npm test -- --runInBand notification-push.integration.spec.ts`. The test uses a unique temporary schema and its own Redis queue. No application `.env` database is loaded. Without those explicit variables, the integration suite is skipped.
+
+## Focused local regression check
+
+`npm run test:recurring:local` checks the two additive migrations up/down, batch idempotency/conflicts/rollback, appointment baselines, replacement/cancellation, and inbox/outbox atomicity. It uses only PostgreSQL/PostGIS at `127.0.0.1:55439`, database `routeshare_test`, with the local fixture credentials defined in the test; it never reads `.env`. Each run creates and removes its own randomly named schema. Map routing, Redis and phone delivery are stubs; native/device delivery acceptance remains separate.

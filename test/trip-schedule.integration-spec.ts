@@ -1,3 +1,5 @@
+import { TripPublicationService } from '../src/modules/trips/services/trip-publication.service';
+import { TripScheduleService } from '../src/modules/trips/services/trip-schedule.service';
 import { AddWaypointDistanceSetting1791763200000 } from '../src/core/database/migrations/1791763200000-AddWaypointDistanceSetting';
 jest.mock('@nestjs/bullmq', () => ({ InjectQueue: () => () => {} }));
 import { DataSource } from 'typeorm';
@@ -95,8 +97,7 @@ beforeAll(async () => {
       },
     ],
   };
-  service = new TripsService(
-    db,
+  const publication = new TripPublicationService(
     {
       findVehicleById: async (id) =>
         db.getRepository(Vehicle).findOne({ where: { id }, relations: ['driverProfile'] }),
@@ -105,7 +106,9 @@ beforeAll(async () => {
     settings,
     {resolve:async()=>({route}),line:()=>({type:"LineString",coordinates:[[106,10],[107,11]]})} as never,
     {validateWaypoints:async()=>{}} as never,
+    new TripScheduleService(),
   );
+  service = new TripsService(db, publication, new TripScheduleService());
 });
 afterAll(async () => {
   if (db?.isInitialized) await db.destroy();

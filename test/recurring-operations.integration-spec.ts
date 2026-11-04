@@ -1,0 +1,487 @@
+jest.mock("@nestjs/bullmq", () => ({ InjectQueue: () => () => {} }));
+import { randomUUID } from "crypto";
+import { join } from "path";
+import { DataSource } from "typeorm";
+import { User } from "../src/modules/users/entities/user.entity";
+import { DriverProfile } from "../src/modules/drivers/entities/driver-profile.entity";
+import { Vehicle } from "../src/modules/vehicles/entities/vehicle.entity";
+import { VerificationStatus } from "../src/common/enums/verification-status.enum";
+import { VehicleType } from "../src/modules/vehicles/enums/vehicle-type.enum";
+import { Trip } from "../src/modules/trips/entities/trip.entity";
+import { TripLeg } from "../src/modules/trips/entities/trip-leg.entity";
+import { Booking } from "../src/modules/bookings/entities/booking.entity";
+import { BookingStatus } from "../src/modules/bookings/enums/booking-status.enum";
+import { TripStatus } from "../src/modules/trips/enums/trip-status.enum";
+import { SettingsService } from "../src/modules/settings/services/settings.service";
+import { SystemSetting } from "../src/modules/settings/entities/system-setting.entity";
+import { TripPublicationService } from "../src/modules/trips/services/trip-publication.service";
+import { TripScheduleService } from "../src/modules/trips/services/trip-schedule.service";
+import { TripsService } from "../src/modules/trips/services/trips.service";
+import { RecurringTripsService } from "../src/modules/trips/services/recurring-trips.service";
+import { TripChangeService } from "../src/modules/trips/services/trip-change.service";
+import { TripChangeAuditService } from "../src/modules/trips/services/trip-change-audit.service";
+import { NotificationDeliveryService } from "../src/modules/notifications/services/notification-delivery.service";
+import { AddRecurringTripPublication1793836800000 } from "../src/core/database/migrations/1793836800000-AddRecurringTripPublication";
+import { AddPublishedTripChanges1793836801000 } from "../src/core/database/migrations/1793836801000-AddPublishedTripChanges";
+import { AddNotificationPushOutbox1793155200000 } from "../src/core/database/migrations/1793155200000-AddNotificationPushOutbox";
+import { UserRole } from "../src/modules/users/enums/user-role.enum";
+import { tripHorizon } from "../src/modules/trips/utils/trip-horizon";
+import { encodePolyline } from "../src/modules/maps/utils/polyline";
+
+// Deliberately isolated fixture: never reads .env or connects to an application database.
+const schema = "recurring_test_" + randomUUID().replace(/-/g, "");
+const bootstrap = new DataSource({
+  type: "postgres",
+  host: "127.0.0.1",
+  port: 55439,
+  username: "postgres",
+  password: "routeshare-local-test",
+  database: "routeshare_test",
+});
+const db = new DataSource({
+  schema,
+  type: "postgres",
+  host: "127.0.0.1",
+  port: 55439,
+  username: "postgres",
+  password: "routeshare-local-test",
+  database: "routeshare_test",
+  entities: [join(process.cwd(), "src/**/*.entity.ts").replace(/\\/g, "/")],
+  synchronize: true,
+  extra: {
+    max: 6,
+    options: `-c statement_timeout=15000 -c search_path=${schema},public`,
+  },
+});
+let delivery: NotificationDeliveryService;
+let driver: User,
+  passenger: User,
+  vehicle: Vehicle,
+  publication: TripPublicationService,
+  trips: TripsService,
+  recurring: RecurringTripsService,
+  changes: TripChangeService;
+const point = (n: number) => ({
+  stopName: `Điểm ${n}`,
+  stopAddress: `Đường ${n}`,
+  latitude: 10.8 + n * 0.01,
+  longitude: 106.8 + n * 0.01,
+});
+const departure = () => new Date(tripHorizon().start + 86400000 + 8 * 3600000);
+const input = () => ({
+  vehicleId: vehicle.id,
+  departureTime: departure(),
+  totalSeatsOffered: 3,
+  isInstantBooking: false,
+  origin: point(0),
+  destination: point(1),
+  costPerKm: 1200,
+});
+async function booking(trip: Trip, status = BookingStatus.CONFIRMED) {
+  const leg = await db
+    .getRepository(TripLeg)
+    .findOneByOrFail({ tripId: trip.id, sequenceOrder: 0 });
+  return db
+    .getRepository(Booking)
+    .save({
+      clientRequestId: randomUUID(),
+      requestFingerprint: "0".repeat(64),
+      bookingCode: randomUUID(),
+      tripId: trip.id,
+      passengerId: passenger.id,
+      pickupTripLegId: leg.id,
+      dropoffTripLegId: leg.id,
+      pickupFraction: "0",
+      dropoffFraction: "1",
+      pickupLocation: { type: "Point", coordinates: [106.8, 10.8] },
+      dropoffLocation: { type: "Point", coordinates: [106.81, 10.81] },
+      pickupLabel: "A",
+      dropoffLabel: "B",
+      plannedPickupTime: trip.departureTime,
+      originalAcceptedPickupTime: trip.departureTime,
+      plannedDropoffTime: trip.estimatedArrivalTime,
+      seatsBooked: 1,
+      status,
+      expiresAt: status === BookingStatus.PENDING ? trip.departureTime : null,
+    });
+}
+async function clean() {
+  await db.query(
+    "TRUNCATE trip_changes,recurring_trip_attempts,recurring_trip_occurrences,recurring_trip_batches,recurring_trip_templates,notifications,bookings,trips CASCADE",
+  );
+}
+beforeAll(async () => {
+  await bootstrap.initialize();
+  await bootstrap.query(`CREATE SCHEMA "${schema}"`);
+  await db.initialize();
+  driver = await db
+    .getRepository(User)
+    .save({
+      phone: "0900000091",
+      passwordHash: "test-only",
+      fullName: "Tài xế local",
+    });
+  passenger = await db
+    .getRepository(User)
+    .save({
+      phone: "0900000092",
+      passwordHash: "test-only",
+      fullName: "Khách local",
+    });
+  const profile = await db
+    .getRepository(DriverProfile)
+    .save({
+      userId: driver.id,
+      verificationStatus: VerificationStatus.APPROVED,
+    });
+  vehicle = await db
+    .getRepository(Vehicle)
+    .save({
+      driverProfileId: profile.id,
+      vehicleType: VehicleType.CAR_4_SEATS,
+      seatCapacity: 4,
+      isActive: true,
+      verificationStatus: VerificationStatus.APPROVED,
+      make: "Test",
+      model: "Local",
+      color: "Trắng",
+      plateNumber: "TEST-091",
+    });
+  const policy = new SettingsService(db.getRepository(SystemSetting), db),
+    schedule = new TripScheduleService();
+  publication = new TripPublicationService(
+    {
+      findVehicleById: (id: string) =>
+        db
+          .getRepository(Vehicle)
+          .findOne({ where: { id }, relations: ["driverProfile"] }),
+    } as never,
+    {
+      computeTripRoute: async (origin, destination, waypoints = []) => {
+        const points = [origin, ...waypoints, destination];
+        return {
+          distanceMeters: (points.length - 1) * 1000,
+          distanceKm: points.length - 1,
+          durationSeconds: (points.length - 1) * 600,
+          durationMinutes: (points.length - 1) * 10,
+          points,
+          polyline: encodePolyline(points),
+          legs: points
+            .slice(1)
+            .map((p, i) => ({
+              sequenceOrder: i,
+              distanceMeters: 1000,
+              durationSeconds: 600,
+              polyline: encodePolyline([points[i], p]),
+              points: [points[i], p],
+            })),
+        };
+      },
+    } as never,
+    policy,
+    {} as never,
+    {} as never,
+    schedule,
+  );
+  trips = new TripsService(db, publication, schedule);
+  const original = await trips.createTrip(driver.id, input()),
+    oldBooking = await booking(original);
+  await db.query(
+    "DROP TABLE trip_changes,recurring_trip_occurrences,recurring_trip_batches,recurring_trip_templates",
+  );
+  await db.query(
+    "ALTER TABLE trips DROP COLUMN revision,DROP COLUMN original_departure_time,DROP COLUMN replacement_trip_id; ALTER TABLE bookings DROP COLUMN original_accepted_pickup_time",
+  );
+  const runner = db.createQueryRunner();
+  await runner.connect();
+  const recurringMigration = new AddRecurringTripPublication1793836800000(),
+    changeMigration = new AddPublishedTripChanges1793836801000();
+  await runner.startTransaction();
+  await recurringMigration.up(runner);
+  await changeMigration.up(runner);
+  await runner.commitTransaction();
+  expect(
+    (await db.getRepository(Trip).findOneByOrFail({ id: original.id }))
+      .originalDepartureTime,
+  ).toEqual(original.departureTime);
+  expect(
+    (await db.getRepository(Booking).findOneByOrFail({ id: oldBooking.id }))
+      .originalAcceptedPickupTime,
+  ).toEqual(oldBooking.plannedPickupTime);
+  await changeMigration.down(runner);
+  await recurringMigration.down(runner);
+  await recurringMigration.up(runner);
+  await changeMigration.up(runner);
+  await db.query(
+    `CREATE TABLE notifications(id uuid PRIMARY KEY,event_id uuid NOT NULL,recipient_id uuid NOT NULL REFERENCES users(id),notification_type text NOT NULL,booking_id uuid,trip_id uuid,aggregate_version int,title text,body text,UNIQUE(event_id,recipient_id,notification_type));CREATE TABLE booking_stop_events(id uuid PRIMARY KEY DEFAULT gen_random_uuid(),booking_id uuid NOT NULL REFERENCES bookings(id),event_type text NOT NULL,occurred_at timestamptz DEFAULT clock_timestamp());`,
+  );
+  await new AddNotificationPushOutbox1793155200000().up(runner);
+  await runner.release();
+  delivery = new NotificationDeliveryService({
+    enqueueCreated: async () => {},
+  } as never);
+  recurring = new RecurringTripsService(db, publication, schedule, trips);
+  changes = new TripChangeService(
+    db,
+    schedule,
+    publication,
+    policy,
+    trips,
+    delivery,
+    { evalStrict: async () => 1 } as never,
+  );
+  await clean();
+}, 30000);
+afterAll(async () => {
+  if (db.isInitialized) await db.destroy();
+  if (bootstrap.isInitialized) {
+    if (!/^recurring_test_[a-f0-9]+$/.test(schema))
+      throw new Error("Unexpected test schema");
+    await bootstrap.query(`DROP SCHEMA "${schema}" CASCADE`);
+    await bootstrap.destroy();
+  }
+});
+afterEach(async () => {
+  jest.restoreAllMocks();
+  if (db.isInitialized) await clean();
+});
+async function batch() {
+  const template = await recurring.save(driver.id, {
+    weekdays: [0, 1, 2, 3, 4, 5, 6],
+    trip: input(),
+  });
+  const preview = await recurring.previewRecurringBatch(driver.id, template.id);
+  return {
+    templateId: template.id,
+    expectedVersion: template.version,
+    clientRequestId: randomUUID(),
+    dates: preview.dates
+      .filter((d) => d.state === "ELIGIBLE")
+      .slice(0, 2)
+      .map((d) => d.localDate),
+  };
+}
+it("upgrades and round-trips the two additive migrations without losing baseline trip/booking times", async () => {
+  expect(
+    (
+      await db.query(
+        "SELECT count(*)::int n FROM information_schema.columns WHERE table_schema=current_schema() AND table_name='trips' AND column_name IN ('revision','original_departure_time','replacement_trip_id')",
+      )
+    )[0].n,
+  ).toBe(3);
+});
+it("serializes concurrent duplicate batch confirmations and replays the same trip IDs", async () => {
+  const request = await batch();
+  const [a, b] = await Promise.all([
+    recurring.publishRecurringBatch(driver.id, request),
+    recurring.publishRecurringBatch(driver.id, request),
+  ]);
+  expect(a.tripIds).toEqual(b.tripIds);
+  expect(a.tripIds).toHaveLength(2);
+  expect(await db.getRepository(Trip).count()).toBe(2);
+});
+it("serializes batches against overlapping one-off publication without partial batches", async () => {
+  const request = await batch();
+  const result = await Promise.allSettled([
+    recurring.publishRecurringBatch(driver.id, request),
+    trips.createTrip(driver.id, input()),
+  ]);
+  const row = result[0];
+  if (row.status === "fulfilled" && row.value.state === "PUBLISHED") {
+    expect(row.value.tripIds).toHaveLength(2);
+    expect(result[1].status).toBe("rejected");
+    expect(await db.getRepository(Trip).count()).toBe(2);
+  } else {
+    expect(result[1].status).toBe("fulfilled");
+    expect(await db.getRepository(Trip).count()).toBe(1);
+  }
+});
+it("rolls back every date when persistence fails on the second generated trip", async () => {
+  const request = await batch(),
+    write = publication.write.bind(publication);
+  let n = 0;
+  jest.spyOn(publication, "write").mockImplementation(async (...args) => {
+    if (++n === 2) throw new Error("injected write failure");
+    return write(...args);
+  });
+  await expect(
+    recurring.publishRecurringBatch(driver.id, request),
+  ).rejects.toThrow();
+  expect(await db.getRepository(Trip).count()).toBe(0);
+  expect(
+    (
+      await db.query("SELECT count(*)::int n FROM recurring_trip_occurrences")
+    )[0].n,
+  ).toBe(0);
+  expect(
+    (await db.query("SELECT state FROM recurring_trip_attempts"))[0].state,
+  ).toBe("FAILED");
+});
+it("retimes appointments and persists real inbox/outbox atomically while preserving booking baselines", async () => {
+  const trip = await trips.createTrip(driver.id, input()),
+    b = await booking(trip);
+  const request = {
+    tripId: trip.id,
+    expectedRevision: 1,
+    departureTime: new Date(trip.departureTime.getTime() + 20 * 60000),
+  };
+  const preview = await changes.previewTripChange(driver.id, request);
+  await changes.changeTrip(driver.id, {
+    ...request,
+    clientRequestId: randomUUID(),
+    previewFingerprint: preview.previewFingerprint,
+  });
+  const saved = await db.getRepository(Booking).findOneByOrFail({ id: b.id });
+  expect(
+    saved.plannedPickupTime.getTime() - b.plannedPickupTime.getTime(),
+  ).toBe(20 * 60000);
+  expect(saved.originalAcceptedPickupTime).toEqual(b.plannedPickupTime);
+  expect(
+    (await db.query("SELECT count(*)::int n FROM notifications"))[0].n,
+  ).toBe(2);
+  expect(
+    (await db.query("SELECT count(*)::int n FROM notification_push_outbox"))[0]
+      .n,
+  ).toBe(2);
+  const audit = await new TripChangeAuditService(db).changes(
+    UserRole.ADMIN,
+    {},
+  );
+  expect(audit.items[0].inboxCount).toBe(2);
+  expect(audit.items[0].currentDepartureTime).toBeInstanceOf(Date);
+});
+it("replacement either rolls back completely or cancels old bookings and links the new trip", async () => {
+  const trip = await trips.createTrip(driver.id, input()),
+    b = await booking(trip);
+  const request = {
+    tripId: trip.id,
+    expectedRevision: 1,
+    departureTime: new Date(trip.departureTime.getTime() + 31 * 60000),
+  };
+  const preview = await changes.previewTripChange(driver.id, request),
+    command = {
+      ...request,
+      clientRequestId: randomUUID(),
+      previewFingerprint: preview.previewFingerprint,
+      confirmReplacement: true,
+    };
+  const spy = jest
+    .spyOn(publication, "write")
+    .mockRejectedValueOnce(new Error("injected replacement failure"));
+  await expect(changes.changeTrip(driver.id, command)).rejects.toThrow();
+  expect(
+    (await db.getRepository(Trip).findOneByOrFail({ id: trip.id })).status,
+  ).toBe(TripStatus.PUBLISHED);
+  expect(
+    (await db.getRepository(Booking).findOneByOrFail({ id: b.id })).status,
+  ).toBe(BookingStatus.CONFIRMED);
+  expect(
+    (await db.query("SELECT count(*)::int n FROM notifications"))[0].n,
+  ).toBe(0);
+  spy.mockRestore();
+  const result = await changes.changeTrip(driver.id, command);
+  expect(result.replacementTripId).toBeTruthy();
+  expect(
+    (await db.getRepository(Booking).findOneByOrFail({ id: b.id }))
+      .cancellationReasonCode,
+  ).toBe("DRIVER_SCHEDULE_CHANGED");
+  expect((await changes.changeTrip(driver.id, command)).operationId).toBe(
+    result.operationId,
+  );
+});
+it("cannot both commit BOARD and ordinary cancellation during a race", async () => {
+  const trip = await trips.createTrip(driver.id, input()),
+    b = await booking(trip);
+  await db
+    .getRepository(Trip)
+    .update(trip.id, { status: TripStatus.IN_PROGRESS });
+  const result = await Promise.allSettled([
+    db.transaction(async (m) => {
+      const locked = await m.findOneOrFail(Trip, {
+        where: { id: trip.id },
+        lock: { mode: "pessimistic_write" },
+      });
+      if (locked.status !== TripStatus.IN_PROGRESS)
+        throw new Error("boarding no longer eligible");
+      await m.query(
+        "INSERT INTO booking_stop_events(booking_id,event_type) VALUES($1,'BOARD')",
+        [b.id],
+      );
+    }),
+    changes.cancelTrip(driver.id, {
+      tripId: trip.id,
+      expectedRevision: 1,
+      clientRequestId: randomUUID(),
+      explanation: "Kiểm tra local",
+    }),
+  ]);
+  expect(result.filter((r) => r.status === "fulfilled")).toHaveLength(1);
+  const saved = await db.getRepository(Trip).findOneByOrFail({ id: trip.id }),
+    events = await db.query(
+      "SELECT id FROM booking_stop_events WHERE booking_id=$1",
+      [b.id],
+    );
+  expect(
+    saved.status === TripStatus.CANCELLED
+      ? events.length === 0
+      : events.length === 1,
+  ).toBe(true);
+});
+
+it("replaces an edited route and leaves pending/confirmed passengers to request afresh", async () => {
+  const trip = await trips.createTrip(driver.id, input()),
+    confirmed = await booking(trip),
+    pending = await booking(trip, BookingStatus.PENDING);
+  const request = {
+    tripId: trip.id,
+    expectedRevision: 1,
+    departureTime: trip.departureTime,
+    route: { ...input(), destination: point(2) },
+  };
+  const preview = await changes.previewTripChange(driver.id, request);
+  expect(preview.reasonCode).toBe("DRIVER_ROUTE_CHANGED");
+  const result = await changes.changeTrip(driver.id, {
+    ...request,
+    clientRequestId: randomUUID(),
+    previewFingerprint: preview.previewFingerprint,
+    confirmReplacement: true,
+  });
+  expect(
+    (await db.getRepository(Booking).findOneByOrFail({ id: confirmed.id }))
+      .cancellationReasonCode,
+  ).toBe("DRIVER_ROUTE_CHANGED");
+  expect(
+    (await db.getRepository(Booking).findOneByOrFail({ id: pending.id }))
+      .status,
+  ).toBe(BookingStatus.CANCELLED);
+  expect(
+    await db
+      .getRepository(Booking)
+      .countBy({ tripId: result.replacementTripId }),
+  ).toBe(0);
+});
+it("rolls back trip and booking cancellation when transactional notification persistence fails", async () => {
+  const trip = await trips.createTrip(driver.id, input()),
+    b = await booking(trip);
+  jest
+    .spyOn(delivery, "persist")
+    .mockRejectedValueOnce(new Error("injected inbox failure"));
+  await expect(
+    changes.cancelTrip(driver.id, {
+      tripId: trip.id,
+      expectedRevision: 1,
+      clientRequestId: randomUUID(),
+      explanation: "Kiểm tra rollback",
+    }),
+  ).rejects.toThrow();
+  expect(
+    (await db.getRepository(Trip).findOneByOrFail({ id: trip.id })).status,
+  ).toBe(TripStatus.PUBLISHED);
+  expect(
+    (await db.getRepository(Booking).findOneByOrFail({ id: b.id })).status,
+  ).toBe(BookingStatus.CONFIRMED);
+  expect(
+    (await db.query("SELECT count(*)::int n FROM notification_push_outbox"))[0]
+      .n,
+  ).toBe(0);
+});

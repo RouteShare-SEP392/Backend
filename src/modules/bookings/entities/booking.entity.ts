@@ -5,6 +5,13 @@ import { BookingRejectionReason } from "../enums/booking-rejection-reason.enum";
 @Entity("bookings")
 @Index(["tripId", "status"])
 export class Booking {
+  @Column({
+    name: "original_accepted_pickup_time",
+    type: "timestamptz",
+    nullable: true,
+  })
+  originalAcceptedPickupTime?: Date;
+
   @Column({ name: "receipt_confirmed_at", type: "timestamptz", nullable: true })
   receiptConfirmedAt?: Date;
   @Column({ name: "receipt_confirmed_by", type: "uuid", nullable: true })

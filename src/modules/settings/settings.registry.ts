@@ -1,5 +1,12 @@
 import { BadRequestException } from "@nestjs/common";
 export const SETTINGS_REGISTRY = {
+  tripScheduleChangeToleranceMinutes: {
+    key: "trip.schedule_change_tolerance_minutes",
+    defaultValue: 30,
+    min: 0,
+    max: 2147483647,
+    integer: true,
+  },
   platformFeePercent: {
     key: "platform_fee_percent",
     defaultValue: 10,

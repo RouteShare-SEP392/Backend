@@ -1,3 +1,5 @@
+import { TripPublicationService } from './trip-publication.service';
+import { TripScheduleService } from './trip-schedule.service';
 import { TripBaselineService } from '../../maps/services/trip-baseline.service';
 import { RouteProximityService } from '../../maps/services/route-proximity.service';
 jest.mock('@nestjs/bullmq', () => ({
@@ -64,6 +66,8 @@ describe('TripsService', () => {
         {provide:TripBaselineService,useValue:{resolve:jest.fn(async()=>({})),line:jest.fn(()=>({type:"LineString",coordinates:[[106,10],[107,11]]}))}},
         {provide:RouteProximityService,useValue:{validateWaypoints:jest.fn(async()=>{})}},
         TripsService,
+        TripPublicationService,
+        TripScheduleService,
         {
           provide: VehiclesService,
           useValue: {
@@ -113,6 +117,7 @@ describe('TripsService', () => {
             return {
               transaction: jest.fn(async (cb) => {
                 const mockEntityManager = {
+                  query: jest.fn().mockResolvedValue([]),
                   findOne: jest.fn(async (entity) =>
                     entity.name === 'DriverProfile'
                       ? {
@@ -482,7 +487,7 @@ describe('lifecycle scheduling with BullMQ option validation', () => {
         return job;
       }),
     };
-    const service = new TripsService({} as any, {} as any, {} as any, {} as any, {} as any, {} as any, queue as any);
+    const service = new TripsService({} as any, {} as any, new TripScheduleService(), queue as any);
     await (service as any).scheduleTripLifecycleJobs(
       { id: 'trip-123', departureTime: new Date(Date.now() + 3600000) },
       'driver',

@@ -19,6 +19,7 @@ Clients use GraphQL fields only. Database keys are internal and administrators c
 | `minCostPerKm` | `min_cost_per_km` | 800 VND/km | finite number, greater than 0, and no greater than `maxCostPerKm` | trip creation price validation |
 | `maxCostPerKm` | `max_cost_per_km` | 2,500 VND/km | finite number, greater than 0, and no less than `minCostPerKm` | trip creation price validation |
 | `defaultSearchRadiusMeters` | `default_search_radius_meters` | 5,000 m | integer from 500 to 5,000 | trip search when the client omits pickup/drop-off radius |
+| `tripScheduleChangeToleranceMinutes` | `trip.schedule_change_tolerance_minutes` | 30 min | nonnegative integer within GraphQL Int range | published-trip cumulative schedule edits and impact previews; admin policy panel |
 | `minDepartureLeadMinutes` | `min_departure_lead_minutes` | 15 min | integer from 1 to 1,440 | trip creation minimum lead time |
 | `maxStopWaitMinutes` | `trip.max_stop_wait_minutes` | 30 min | integer from 1 to 1,440 | trip preview/creation and persisted stop-wait snapshot |
 | `maxWaypointDistanceMeters` | `trip.max_waypoint_distance_meters` | 1,000 m | integer from 100 to 5,000 | baseline waypoint/rest-stop validation and previews |

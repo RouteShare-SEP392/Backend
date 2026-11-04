@@ -1,3 +1,15 @@
+import { TripChangeAuditService } from "./services/trip-change-audit.service";
+import { TripChangeAdminResolver } from "./trip-change-admin.resolver";
+import { TripChange } from "./entities/trip-change.entity";
+import { TripChangeService } from "./services/trip-change.service";
+import { TripChangeResolver } from "./trip-change.resolver";
+import { RecurringTripsResolver } from "./recurring-trips.resolver";
+import { RecurringTripsService } from "./services/recurring-trips.service";
+import { RecurringTripTemplate } from "./entities/recurring-trip-template.entity";
+import { RecurringTripBatch } from "./entities/recurring-trip-batch.entity";
+import { RecurringTripOccurrence } from "./entities/recurring-trip-occurrence.entity";
+import { TripPublicationService } from "./services/trip-publication.service";
+import { TripScheduleService } from "./services/trip-schedule.service";
 import { OperationEvidenceCleanupService } from "./services/operation-evidence-cleanup.service";
 import { ActiveTripsResolver } from "./active-trips.resolver";
 import { TripOperationService } from "./services/trip-operation.service";
@@ -37,6 +49,10 @@ import { TripLifecycleProcessor } from "./queues/trip-lifecycle.processor";
       TripPricing,
       TripRouteLeg,
       TripLeg,
+      TripChange,
+      RecurringTripTemplate,
+      RecurringTripBatch,
+      RecurringTripOccurrence,
     ]),
     BullModule.registerQueue({
       name: TRIP_LIFECYCLE_QUEUE,
@@ -48,6 +64,12 @@ import { TripLifecycleProcessor } from "./queues/trip-lifecycle.processor";
     NotificationsModule,
   ],
   providers: [
+    TripChangeService,
+    TripChangeAuditService,
+    TripChangeAdminResolver,
+    TripChangeResolver,
+    RecurringTripsService,
+    RecurringTripsResolver,
     OperationEvidenceCleanupService,
     ActiveTripsResolver,
     TripOperationService,
@@ -57,6 +79,8 @@ import { TripLifecycleProcessor } from "./queues/trip-lifecycle.processor";
     ActiveItineraryService,
     TripPreviewService,
     TripsService,
+    TripPublicationService,
+    TripScheduleService,
     TripSearchService,
     TripRouteCandidatesService,
     TripsResolver,
