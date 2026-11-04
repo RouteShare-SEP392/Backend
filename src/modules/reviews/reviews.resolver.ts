@@ -1,4 +1,6 @@
-import { Args, ID, Mutation, Query, Resolver } from "@nestjs/graphql";
+import { Args, ID, Int, Mutation, Query, Resolver } from "@nestjs/graphql";
+import { ReviewHistoryPage } from "./dto/review-history.dto";
+import { ReviewHistoryService } from "./services/review-history.service";
 import { UseGuards } from "@nestjs/common";
 import { CurrentUser } from "../../common/decorators/current-user.decorator";
 import { GqlJwtGuard } from "../../common/guards/gql-jwt.guard";
@@ -11,7 +13,19 @@ import { ReviewsService } from "./services/reviews.service";
 @Resolver()
 @UseGuards(GqlJwtGuard)
 export class ReviewsResolver {
-  constructor(private readonly reviews: ReviewsService) {}
+  constructor(
+    private readonly reviews: ReviewsService,
+    private readonly history: ReviewHistoryService,
+  ) {}
+  @Query(() => ReviewHistoryPage)
+  myReviews(
+    @CurrentUser("id") actor: string,
+    @Args("first", { type: () => Int, defaultValue: 20 }) first: number,
+    @Args("after", { nullable: true }) after?: string,
+    @Args("bookingId", { type: () => ID, nullable: true }) bookingId?: string,
+  ) {
+    return this.history.list(actor, first, after, bookingId);
+  }
   @Mutation(() => Boolean) submitPassengerReview(
     @CurrentUser("id") actor: string,
     @Args("input") input: ReviewEntryInput,

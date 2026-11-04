@@ -747,12 +747,13 @@ Table reviews {
   role review_role [not null]
   rating int [not null]
   comment text
+  feedback_codes jsonb [not null, default: '[]']
   driving_safety_score int
   created_at timestamp [default: `now()`]
 
   indexes {
     (booking_id, reviewer_id) [unique]
-    reviewer_id
+    (reviewer_id, created_at, id)
     reviewee_id
   }
 }
@@ -1342,7 +1343,7 @@ The default platform fee is 10% per booking, owned by the typed `platformFeePerc
 
 Operational APIs and mobile controls now cover arrival, Redis-verified BOARD, reported absence without automatic fault, ALIGHT, scheduled rest operations and trip completion. The server orders unresolved service points and supplies allowed actions; PostgreSQL remains authoritative. Passenger tracking is revoked after ALIGHT. Saved route geometry supplies the remaining passenger segment without new Directions requests. Fares use boarded bookings' fixed seat counts and finalized partial intervals; completion does not assert payment.
 
-Reviews/invitations are persistent: passengers may optionally review after ALIGHT, and drivers rate individual booking holders after completion. Explicit stars are required; feedback/comments are optional. Display acknowledgment and session suppression prevent repeat prompts while manual review remains available. Completed-trip history retains its passengers and finalized amount/fee/driver-share breakdown.
+Reviews/invitations are persistent: passengers may optionally review after ALIGHT, and drivers rate individual booking holders after completion. Explicit stars are required; comments are required at 1-2 stars and optional at 3-5 stars. Display acknowledgment and session suppression prevent repeat prompts while manual review remains available. Completed-trip history retains its passengers and finalized amount/fee/driver-share breakdown.
 
 Migration `1793068800000-AddJourneyOperationsAndReviews` is required before dependent mobile rollout. Local server acceptance and focused checks passed; production start remains gated pending native two-emulator acceptance. Application/cloud databases were not migrated by the agent.
 
@@ -1365,3 +1366,8 @@ Migration `1793068800000-AddJourneyOperationsAndReviews` is required before depe
 - Migration `1793232000000-AddBookingFareReceiptsAndCoverage` must precede upgraded writers/mobile. New starts use fare policy version 2; existing already-active versionless journeys retain legacy finalization. Historical finalized records are never inferred as paid. GPS quote/interruption evidence uses the existing 30-day cleanup with dispute hold.
 - Branch implementation includes additive schema, interval allocation, direct receipt, consent/coverage, interruption, authorized projections and mobile surfaces. Focused checks and disposable local PostGIS acceptance have run; final verification is tracked in the plan ledger. Application/cloud DB migration and native two-emulator acceptance have not been performed. No commit/push or user-server restart was authorized.
 - Driver platform-fee remittance, provider integration (MoMo/VNPay are examples only), invoice/reminder/restriction workflows and wallets/escrow are deferred. Future remittance direction: weekly Monday-Sunday in Vietnam time, cutoff Monday 00:00, due by Wednesday end. No overdue publishing block or penalty was approved; this future cadence is not implemented here.
+
+- Rating display: expose reviewCountAsDriver and reviewCountAsPassenger from persisted reviews by reviewee/role (valid 1-5 ratings), batched per GraphQL request without persisted counters or a migration. Show scores only with a positive review count; zero shows "Chưa có đánh giá" and a missing count shows "Chưa tải được đánh giá". Ride totals remain separate. Review submission invalidates related rating views; profile refreshes on focus/foreground without polling. Deploy the additive backend fields before dependent mobile queries.
+
+- Low-rating validation and sent history: both review mutations reject 1-2 stars without a non-blank trimmed comment before database writes; do not rewrite historical reviews. "Đánh giá của tôi" lists only the authenticated reviewer's submitted reviews, newest first with bounded cursor pagination, optional booking filter, stars/tags/comment and journey context. It exposes no other person's private comments and offers no edit/delete action. Open it from Profile or an already-reviewed booking; clear displayed state across account changes, avoid polling and refresh after submission. Public received-review history and mutual-review visibility policies are outside this screen.
+- Sent-review history uses the additive review_sent_timeline index migration (1793750400000) before rollout; it changes no reviews or ratings.
