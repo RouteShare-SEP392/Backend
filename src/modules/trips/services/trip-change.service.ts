@@ -628,7 +628,31 @@ export class TripChangeService {
         created: CreatedNotification[] = [];
       let replacement: Trip | undefined;
       if (preview.requiresReplacement) {
-        throw new ConflictException("Thay đổi này yêu cầu tạo chuyến thay thế.");
+        // Release the old schedule inside this transaction before validating/writing its replacement.
+        trip.status = TripStatus.CANCELLED;
+        await m.save(Trip, trip);
+        replacement = await this.publication.write(
+          m,
+          ownerId,
+          prepared,
+          policy,
+        );
+        created.push(
+          ...(await this.cancelState(
+            m,
+            trip,
+            bookings,
+            preview.reasonCode,
+            input.explanation?.trim(),
+            clock,
+            replacement.id,
+          )),
+        );
+        await m.update(
+          RecurringTripOccurrence,
+          { currentTripId: trip.id },
+          { currentTripId: replacement.id },
+        );
       } else {
         const delta =
           input.departureTime.getTime() - trip.departureTime.getTime();

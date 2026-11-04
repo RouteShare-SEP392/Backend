@@ -343,6 +343,45 @@ it("retimes appointments and persists real inbox/outbox atomically while preserv
       .n,
   ).toBe(2);
 });
+it("replacement either rolls back completely or cancels old bookings and links the new trip", async () => {
+  const trip = await trips.createTrip(driver.id, input()),
+    b = await booking(trip);
+  const request = {
+    tripId: trip.id,
+    expectedRevision: 1,
+    departureTime: new Date(trip.departureTime.getTime() + 31 * 60000),
+  };
+  const preview = await changes.previewTripChange(driver.id, request),
+    command = {
+      ...request,
+      clientRequestId: randomUUID(),
+      previewFingerprint: preview.previewFingerprint,
+      confirmReplacement: true,
+    };
+  const spy = jest
+    .spyOn(publication, "write")
+    .mockRejectedValueOnce(new Error("injected replacement failure"));
+  await expect(changes.changeTrip(driver.id, command)).rejects.toThrow();
+  expect(
+    (await db.getRepository(Trip).findOneByOrFail({ id: trip.id })).status,
+  ).toBe(TripStatus.PUBLISHED);
+  expect(
+    (await db.getRepository(Booking).findOneByOrFail({ id: b.id })).status,
+  ).toBe(BookingStatus.CONFIRMED);
+  expect(
+    (await db.query("SELECT count(*)::int n FROM notifications"))[0].n,
+  ).toBe(0);
+  spy.mockRestore();
+  const result = await changes.changeTrip(driver.id, command);
+  expect(result.replacementTripId).toBeTruthy();
+  expect(
+    (await db.getRepository(Booking).findOneByOrFail({ id: b.id }))
+      .cancellationReasonCode,
+  ).toBe("DRIVER_SCHEDULE_CHANGED");
+  expect((await changes.changeTrip(driver.id, command)).operationId).toBe(
+    result.operationId,
+  );
+});
 it("cannot both commit BOARD and ordinary cancellation during a race", async () => {
   const trip = await trips.createTrip(driver.id, input()),
     b = await booking(trip);
@@ -382,6 +421,38 @@ it("cannot both commit BOARD and ordinary cancellation during a race", async () 
   ).toBe(true);
 });
 
+it("replaces an edited route and leaves pending/confirmed passengers to request afresh", async () => {
+  const trip = await trips.createTrip(driver.id, input()),
+    confirmed = await booking(trip),
+    pending = await booking(trip, BookingStatus.PENDING);
+  const request = {
+    tripId: trip.id,
+    expectedRevision: 1,
+    departureTime: trip.departureTime,
+    route: { ...input(), destination: point(2) },
+  };
+  const preview = await changes.previewTripChange(driver.id, request);
+  expect(preview.reasonCode).toBe("DRIVER_ROUTE_CHANGED");
+  const result = await changes.changeTrip(driver.id, {
+    ...request,
+    clientRequestId: randomUUID(),
+    previewFingerprint: preview.previewFingerprint,
+    confirmReplacement: true,
+  });
+  expect(
+    (await db.getRepository(Booking).findOneByOrFail({ id: confirmed.id }))
+      .cancellationReasonCode,
+  ).toBe("DRIVER_ROUTE_CHANGED");
+  expect(
+    (await db.getRepository(Booking).findOneByOrFail({ id: pending.id }))
+      .status,
+  ).toBe(BookingStatus.CANCELLED);
+  expect(
+    await db
+      .getRepository(Booking)
+      .countBy({ tripId: result.replacementTripId }),
+  ).toBe(0);
+});
 it("rolls back trip and booking cancellation when transactional notification persistence fails", async () => {
   const trip = await trips.createTrip(driver.id, input()),
     b = await booking(trip);

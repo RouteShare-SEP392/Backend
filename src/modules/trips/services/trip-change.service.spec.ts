@@ -185,3 +185,29 @@ test("retiming confirmed bookings keeps their own baseline and changes current a
     "2026-11-05T01:08:00.000Z",
   );
 });
+test("over-tolerance requires explicit replacement consent and then cancels old bookings", async () => {
+  const ctx = editable();
+  const change = {
+    tripId: "t",
+    expectedRevision: 1,
+    departureTime: new Date("2026-11-05T01:31:00Z"),
+  };
+  const preview = await ctx.service.previewTripChange("d", change);
+  expect(preview.requiresReplacement).toBe(true);
+  await expect(
+    ctx.service.changeTrip("d", {
+      ...change,
+      clientRequestId: "k2",
+      previewFingerprint: preview.previewFingerprint,
+    }),
+  ).rejects.toThrow();
+  expect(ctx.booking.status).toBe(BookingStatus.CONFIRMED);
+  const result = await ctx.service.changeTrip("d", {
+    ...change,
+    clientRequestId: "k2",
+    previewFingerprint: preview.previewFingerprint,
+    confirmReplacement: true,
+  });
+  expect(result.replacementTripId).toBe("new");
+  expect(ctx.booking.cancellationReasonCode).toBe("DRIVER_SCHEDULE_CHANGED");
+});
