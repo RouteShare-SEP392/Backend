@@ -75,10 +75,14 @@ export class ReviewsService {
       i.rating < 1 ||
       i.rating > 5 ||
       typeof i.bookingId !== "string" ||
-      (i.comment !== undefined && typeof i.comment !== "string")
+      (i.comment != null && typeof i.comment !== "string")
     )
       throw new BadRequestException("Vui lòng chọn từ 1 đến 5 sao.");
     const comment = i.comment?.trim() ?? "";
+    if (i.rating <= 2 && !comment)
+      throw new BadRequestException(
+        "Vui lòng nhập lý do khi đánh giá từ 2 sao trở xuống.",
+      );
     const codes = [...new Set(i.feedbackCodes ?? [])].sort();
     if (comment.length > 500 || codes.some((c) => !allowed.includes(c)))
       throw new BadRequestException("Nội dung đánh giá không hợp lệ.");
