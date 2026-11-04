@@ -98,3 +98,18 @@ it("validates schedule tolerance as a server-owned nonnegative whole minute valu
       ]),
     ).toThrow();
 });
+
+it("defaults and validates the separate trip edit cutoff", () => {
+  expect(resolveSettings([])).toHaveProperty("tripEditCutoffMinutes", 30);
+  expect(
+    resolveSettings([
+      { settingKey: "trip.edit_cutoff_minutes", settingValue: "45" },
+    ]),
+  ).toHaveProperty("tripEditCutoffMinutes", 45);
+  for (const settingValue of ["-1", "1.5", "2147483648", "bad"])
+    expect(() =>
+      resolveSettings([
+        { settingKey: "trip.edit_cutoff_minutes", settingValue },
+      ]),
+    ).toThrow();
+});

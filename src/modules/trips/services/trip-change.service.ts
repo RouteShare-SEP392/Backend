@@ -119,6 +119,21 @@ export class TripChangeService {
         "Chuyến đi đã thay đổi. Vui lòng tải lại trước khi xác nhận.",
       );
   }
+  private async assertEditWindow(
+    manager: EntityManager,
+    trip: Trip,
+    proposedDeparture: Date,
+    cutoffMinutes: number,
+  ): Promise<void> {
+    const now = await this.clock(manager);
+    const deadline =
+      Math.min(trip.departureTime.getTime(), proposedDeparture.getTime()) -
+      cutoffMinutes * 60000;
+    if (now.getTime() >= deadline)
+      throw new ConflictException(
+        `Chuyến đã đến hạn chỉnh sửa (${cutoffMinutes} phút trước giờ khởi hành hiện tại hoặc giờ mới). Nếu không thể thực hiện chuyến, bạn có thể hủy chuyến và thông báo cho khách.`,
+      );
+  }
   private snapshot(trip: Trip): Record<string, unknown> {
     return {
       status: trip.status,
@@ -523,6 +538,12 @@ export class TripChangeService {
         prepared,
         trip.id,
       );
+      await this.assertEditWindow(
+        m,
+        trip,
+        input.departureTime,
+        policy.tripEditCutoffMinutes,
+      );
       return this.previewValue(
         trip,
         input,
@@ -607,6 +628,12 @@ export class TripChangeService {
         trip.id,
       );
       const bookings = await this.activeBookings(m, trip.id);
+      await this.assertEditWindow(
+        m,
+        trip,
+        input.departureTime,
+        policy.tripEditCutoffMinutes,
+      );
       const preview = this.previewValue(
         trip,
         input,

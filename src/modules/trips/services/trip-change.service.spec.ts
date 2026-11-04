@@ -100,7 +100,15 @@ function editable() {
   ctx.trip.totalSeatsOffered = 3;
   ctx.trip.isInstantBooking = false;
   ctx.booking.plannedDropoffTime = new Date("2026-11-05T01:50:00Z");
-  const policy = { tripScheduleChangeToleranceMinutes: 30 };
+  const policy = {
+    tripScheduleChangeToleranceMinutes: 30,
+    tripEditCutoffMinutes: 30,
+  };
+  let now = new Date("2026-11-05T00:00:00Z");
+  const query = ctx.manager.query.getMockImplementation();
+  ctx.manager.query.mockImplementation(async (sql, ...args) =>
+    sql.includes("clock_timestamp") ? [{ now }] : query(sql, ...args),
+  );
   const prepared: any = {
     ownerId: "d",
     input: {
@@ -139,12 +147,18 @@ function editable() {
   };
   ctx.db.getRepository = () => ({ findOne: jest.fn(async () => null) });
   ctx.manager.update = jest.fn();
-  return ctx;
+  return {
+    ...ctx,
+    policy,
+    setNow: (value: string) => {
+      now = new Date(value);
+    },
+  };
 }
 test("retiming preserves accepted appointment and expires already-due pending requests", async () => {
   const ctx = editable();
   ctx.booking.status = BookingStatus.PENDING;
-  ctx.booking.expiresAt = new Date("2026-11-05T01:00:00Z");
+  ctx.booking.expiresAt = new Date("2026-11-05T00:00:00Z");
   const change = {
     tripId: "t",
     expectedRevision: 1,
@@ -210,4 +224,90 @@ test("over-tolerance requires explicit replacement consent and then cancels old 
   });
   expect(result.replacementTripId).toBe("new");
   expect(ctx.booking.cancellationReasonCode).toBe("DRIVER_SCHEDULE_CHANGED");
+});
+
+test.each(["2026-11-05T00:30:00Z", "2026-11-05T00:30:00.001Z"])(
+  "blocks preview at/after the edit cutoff without bookings: %s",
+  async (now) => {
+    const ctx = editable();
+    ctx.setNow(now);
+    ctx.manager.find.mockResolvedValue([]);
+    await expect(
+      ctx.service.previewTripChange("d", {
+        tripId: "t",
+        expectedRevision: 1,
+        departureTime: new Date("2026-11-05T01:20:00Z"),
+      }),
+    ).rejects.toThrow("hạn chỉnh sửa");
+    expect(ctx.manager.save).not.toHaveBeenCalled();
+    expect(ctx.delivery.persist).not.toHaveBeenCalled();
+  },
+);
+test("allows preview one millisecond before the configured cutoff", async () => {
+  const ctx = editable();
+  ctx.policy.tripEditCutoffMinutes = 45;
+  ctx.setNow("2026-11-05T00:14:59.999Z");
+  await expect(
+    ctx.service.previewTripChange("d", {
+      tripId: "t",
+      expectedRevision: 1,
+      departureTime: new Date("2026-11-05T01:20:00Z"),
+    }),
+  ).resolves.toBeDefined();
+});
+test("does not move the departure into the cutoff window", async () => {
+  const ctx = editable();
+  await expect(
+    ctx.service.previewTripChange("d", {
+      tripId: "t",
+      expectedRevision: 1,
+      departureTime: new Date("2026-11-05T00:30:00Z"),
+    }),
+  ).rejects.toThrow("hạn chỉnh sửa");
+});
+test("rechecks the edit deadline when confirming an earlier valid preview", async () => {
+  const ctx = editable();
+  const input = {
+    tripId: "t",
+    expectedRevision: 1,
+    departureTime: new Date("2026-11-05T01:20:00Z"),
+  };
+  const preview = await ctx.service.previewTripChange("d", input);
+  ctx.setNow("2026-11-05T00:30:00Z");
+  await expect(
+    ctx.service.changeTrip("d", {
+      ...input,
+      clientRequestId: "late",
+      previewFingerprint: preview.previewFingerprint,
+    }),
+  ).rejects.toThrow("hạn chỉnh sửa");
+  expect(ctx.manager.save).not.toHaveBeenCalled();
+  expect(ctx.delivery.persist).not.toHaveBeenCalled();
+  expect(ctx.delivery.enqueueCreated).not.toHaveBeenCalled();
+});
+
+test("returns a committed idempotent change after the edit deadline without new notices", async () => {
+  const ctx = editable();
+  const input = {
+    tripId: "t",
+    expectedRevision: 1,
+    departureTime: new Date("2026-11-05T01:20:00Z"),
+  };
+  const preview = await ctx.service.previewTripChange("d", input);
+  const command = {
+    ...input,
+    clientRequestId: "retry",
+    previewFingerprint: preview.previewFingerprint,
+  };
+  const result = await ctx.service.changeTrip("d", command);
+  const record = ctx.manager.save.mock.calls.find(
+    (c) => c[0] === TripChange,
+  )[1];
+  ctx.db.getRepository = () => ({
+    findOne: jest.fn(async () => ({ id: "operation", ...record })),
+  });
+  ctx.setNow("2026-11-05T01:00:00Z");
+  ctx.delivery.persist.mockClear();
+  await expect(ctx.service.changeTrip("d", command)).resolves.toEqual(result);
+  expect(ctx.delivery.persist).not.toHaveBeenCalled();
 });

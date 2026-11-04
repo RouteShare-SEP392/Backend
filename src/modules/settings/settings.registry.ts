@@ -1,5 +1,12 @@
 import { BadRequestException } from "@nestjs/common";
 export const SETTINGS_REGISTRY = {
+  tripEditCutoffMinutes: {
+    key: "trip.edit_cutoff_minutes",
+    defaultValue: 30,
+    min: 0,
+    max: 2147483647,
+    integer: true,
+  },
   tripScheduleChangeToleranceMinutes: {
     key: "trip.schedule_change_tolerance_minutes",
     defaultValue: 30,

@@ -1410,6 +1410,9 @@ Migration `1793068800000-AddJourneyOperationsAndReviews` is required before depe
 
 ### Recurring publication and trip-change runtime contract
 
+- Published route/time edits close at or within `tripEditCutoffMinutes` (default 30) before either the current or proposed departure, even without bookings. Recheck with database time under the trip lock; successful idempotent replays remain valid. Closing editing never cancels a trip; cancellation retains its separate reason/confirmation and historical BOARD guard.
+- The setting key is `trip.edit_cutoff_minutes`, a nonnegative integer with default 30. At exactly the cutoff editing is closed. Mobile uses a local deadline timer and foreground refresh without polling; API database time remains authoritative. Show the closed-edit explanation and retain an explicit cancellation path with the existing reason/confirmation. New departure time must also remain strictly outside the cutoff.
+
 - `TripPublicationService` prepares validated routes outside transactions and writes stops, route/reservation legs and pricing inside the caller transaction. One-off and batch publication share deterministic schedule locks and the existing inclusive 30-minute conflict buffer.
 - `trips.revision` protects published-trip edits; `original_departure_time` remains the cumulative tolerance baseline. `bookings.original_accepted_pickup_time` is initialized from that booking's accepted preview and never overwritten by revisions. Legacy backfill uses the persisted appointment; it cannot reconstruct unavailable older history.
 - `trip_changes` records actor/idempotency key, revision, before/after schedules, original booking appointments/statuses, affected bookings, typed cause, applied tolerance, recurring references and replacement links. Notification IDs support accurate persisted/provider-accepted/failure inspection.
