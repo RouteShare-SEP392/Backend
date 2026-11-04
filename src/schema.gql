@@ -972,6 +972,8 @@ type User {
   phone: String
   ratingAsDriver: Float!
   ratingAsPassenger: Float!
+  reviewCountAsDriver: Int!
+  reviewCountAsPassenger: Int!
   role: UserRole!
   status: UserStatus!
   totalRidesAsDriver: Int!
