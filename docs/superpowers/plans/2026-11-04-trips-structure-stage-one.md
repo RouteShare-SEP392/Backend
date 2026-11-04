@@ -4,7 +4,7 @@
 
 ## Design
 
-Keep a single TripsModule. TripsModule owns and exports TripRouteCandidatesService; BookingsModule consumes that instance. Journey completion/breakdown orchestration remains owned by BookingsModule and lives with its services under services/journey/. Pure GPS/progress/ETA/action engines and their tests live in trips/engines/. Deterministic lifecycle notification IDs belong to notifications/utils/; the active vehicle Redis key belongs to trips/utils/. Keep serialized IDs, Redis keys, public GraphQL contracts, transaction bodies and lock ordering unchanged. No schema or runtime dependency changes. TripChangeService decomposition and broad service regrouping are deferred.
+Keep a single TripsModule. TripsModule owns and exports TripRouteCandidatesService; BookingsModule consumes that instance. Journey completion/breakdown orchestration remains owned by BookingsModule and lives with its services under services/journey/. Pure GPS/progress/ETA/action engines and their tests live in trips/engines/. Deterministic lifecycle notification IDs belong to notifications/utils/; the active vehicle Redis key belongs to trips/utils/. Keep serialized IDs, Redis keys, public GraphQL contracts, transaction bodies and lock ordering unchanged. No schema or runtime dependency changes.
 
 ## Tasks
 

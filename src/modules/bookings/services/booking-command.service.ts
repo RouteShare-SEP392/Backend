@@ -1,5 +1,5 @@
 import { BoardingCodeService } from "./boarding-code.service";
-import { TripPositionService } from "../../trips/services/trip-position.service";
+import { TripPositionService } from "../../trips/services/active/trip-position.service";
 import {
   BadRequestException,
   ConflictException,

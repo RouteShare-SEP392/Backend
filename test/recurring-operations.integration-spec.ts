@@ -1,4 +1,4 @@
-import { TripLifecycleSchedulerService } from "../src/modules/trips/services/trip-lifecycle-scheduler.service";
+import { TripLifecycleSchedulerService } from "../src/modules/trips/services/lifecycle/trip-lifecycle-scheduler.service";
 import { TripChangeItineraryService } from "../src/modules/trips/services/changes/trip-change-itinerary.service";
 import { TripChangeEffectsService } from "../src/modules/trips/services/changes/trip-change-effects.service";
 jest.mock("@nestjs/bullmq", () => ({ InjectQueue: () => () => {} }));
@@ -17,12 +17,12 @@ import { BookingStatus } from "../src/modules/bookings/enums/booking-status.enum
 import { TripStatus } from "../src/modules/trips/enums/trip-status.enum";
 import { SettingsService } from "../src/modules/settings/services/settings.service";
 import { SystemSetting } from "../src/modules/settings/entities/system-setting.entity";
-import { TripPublicationService } from "../src/modules/trips/services/trip-publication.service";
-import { TripScheduleService } from "../src/modules/trips/services/trip-schedule.service";
+import { TripPublicationService } from "../src/modules/trips/services/publication/trip-publication.service";
+import { TripScheduleService } from "../src/modules/trips/services/publication/trip-schedule.service";
 import { TripsService } from "../src/modules/trips/services/trips.service";
-import { RecurringTripsService } from "../src/modules/trips/services/recurring-trips.service";
-import { TripChangeService } from "../src/modules/trips/services/trip-change.service";
-import { TripChangeAuditService } from "../src/modules/trips/services/trip-change-audit.service";
+import { RecurringTripsService } from "../src/modules/trips/services/recurring/recurring-trips.service";
+import { TripChangeService } from "../src/modules/trips/services/changes/trip-change.service";
+import { TripChangeAuditService } from "../src/modules/trips/services/changes/trip-change-audit.service";
 import { NotificationDeliveryService } from "../src/modules/notifications/services/notification-delivery.service";
 import { AddRecurringTripPublication1793836800000 } from "../src/core/database/migrations/1793836800000-AddRecurringTripPublication";
 import { AddPublishedTripChanges1793836801000 } from "../src/core/database/migrations/1793836801000-AddPublishedTripChanges";

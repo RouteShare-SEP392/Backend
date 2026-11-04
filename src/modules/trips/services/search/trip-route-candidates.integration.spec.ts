@@ -1,5 +1,5 @@
 import { DataSource } from 'typeorm';
-import { CreateBookingFoundation1792454400000 } from '../../../core/database/migrations/1792454400000-CreateBookingFoundation';
+import { CreateBookingFoundation1792454400000 } from '../../../../core/database/migrations/1792454400000-CreateBookingFoundation';
 import { TripRouteCandidatesService } from './trip-route-candidates.service';
 
 const url = process.env.BOOKING_TEST_DATABASE_URL;

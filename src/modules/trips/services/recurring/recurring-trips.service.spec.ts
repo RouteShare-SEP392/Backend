@@ -1,9 +1,9 @@
 import { createHash } from "crypto";
 jest.mock("@nestjs/bullmq", () => ({ InjectQueue: () => () => {} }));
 import { RecurringTripsService } from "./recurring-trips.service";
-import { RecurringTripTemplate } from "../entities/recurring-trip-template.entity";
-import { RecurringTripBatch } from "../entities/recurring-trip-batch.entity";
-import { RecurringTripOccurrence } from "../entities/recurring-trip-occurrence.entity";
+import { RecurringTripTemplate } from "../../entities/recurring-trip-template.entity";
+import { RecurringTripBatch } from "../../entities/recurring-trip-batch.entity";
+import { RecurringTripOccurrence } from "../../entities/recurring-trip-occurrence.entity";
 
 describe("atomic recurring confirmation", () => {
   const now = Date.parse("2026-11-04T02:00:00Z");

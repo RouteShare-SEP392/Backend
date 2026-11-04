@@ -1,21 +1,21 @@
-import { lifecycleNotificationId } from "../../notifications/utils/lifecycle-notification-id";
-import { compactLabel, segmentSummary, vietnamNotificationTime } from '../../notifications/services/notification-content';
-import { VerificationStatus } from '../../../common/enums/verification-status.enum';
+import { lifecycleNotificationId } from "../../../notifications/utils/lifecycle-notification-id";
+import { compactLabel, segmentSummary, vietnamNotificationTime } from '../../../notifications/services/notification-content';
+import { VerificationStatus } from '../../../../common/enums/verification-status.enum';
 import { Injectable, Logger } from '@nestjs/common';
 import { DataSource, In } from 'typeorm';
-import { Trip } from '../entities/trip.entity';
-import { TripStatus } from '../enums/trip-status.enum';
-import { Booking } from '../../bookings/entities/booking.entity';
-import { BookingStatus } from '../../bookings/enums/booking-status.enum';
-import { BOOKING_EVENTS } from '../../bookings/events/booking-event.constants';
-import { DriverViolationService } from '../../drivers/services/driver-violation.service';
+import { Trip } from '../../entities/trip.entity';
+import { TripStatus } from '../../enums/trip-status.enum';
+import { Booking } from '../../../bookings/entities/booking.entity';
+import { BookingStatus } from '../../../bookings/enums/booking-status.enum';
+import { BOOKING_EVENTS } from '../../../bookings/events/booking-event.constants';
+import { DriverViolationService } from '../../../drivers/services/driver-violation.service';
 import {
   NotificationDeliveryService,
   CreatedNotification,
-} from '../../notifications/services/notification-delivery.service';
-import { TripExpiredEvent } from '../events/trip-expired.event';
-import { TripNoShowDetectedEvent } from '../events/trip-no-show.event';
-import { TRIP_NO_SHOW_GRACE_MS } from '../queues/trip-lifecycle.constants';
+} from '../../../notifications/services/notification-delivery.service';
+import { TripExpiredEvent } from '../../events/trip-expired.event';
+import { TripNoShowDetectedEvent } from '../../events/trip-no-show.event';
+import { TRIP_NO_SHOW_GRACE_MS } from '../../queues/trip-lifecycle.constants';
 
 
 @Injectable()

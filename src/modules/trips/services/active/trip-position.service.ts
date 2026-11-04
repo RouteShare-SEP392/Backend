@@ -5,25 +5,25 @@ import {
   ServiceUnavailableException,
 } from "@nestjs/common";
 import { DataSource, EntityManager } from "typeorm";
-import { RedisService } from "../../../core/redis/redis.service";
-import { SettingsService } from "../../settings/services/settings.service";
-import { DriverPositionInput } from "../dto/active-trip.dto";
+import { RedisService } from "../../../../core/redis/redis.service";
+import { SettingsService } from "../../../settings/services/settings.service";
+import { DriverPositionInput } from "../../dto/active-trip.dto";
 import { ActiveItineraryService } from "./active-itinerary.service";
 import {
   hasPassed,
   isUsable,
   projectProgress,
   RouteProgress,
-} from "../engines/route-progress.engine";
-import { positionKey } from "../utils/trip-position-key";
+} from "../../engines/route-progress.engine";
+import { positionKey } from "../../utils/trip-position-key";
 import {
   NotificationDeliveryService,
   CreatedNotification,
-} from "../../notifications/services/notification-delivery.service";
-import { lifecycleNotificationId } from "../../notifications/utils/lifecycle-notification-id";
-import { BOOKING_EVENTS } from "../../bookings/events/booking-event.constants";
-import { estimateMilestones } from "../engines/active-trip-eta.engine";
-import { segmentSummary } from "../../notifications/services/notification-content";
+} from "../../../notifications/services/notification-delivery.service";
+import { lifecycleNotificationId } from "../../../notifications/utils/lifecycle-notification-id";
+import { BOOKING_EVENTS } from "../../../bookings/events/booking-event.constants";
+import { estimateMilestones } from "../../engines/active-trip-eta.engine";
+import { segmentSummary } from "../../../notifications/services/notification-content";
 @Injectable()
 export class TripPositionService {
   constructor(

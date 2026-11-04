@@ -5,7 +5,7 @@ import {
 } from "@nestjs/common";
 import { DataSource } from "typeorm";
 import { BookingOperationContextService } from "../booking-operation-context.service";
-import { ActiveItineraryService } from "../../../trips/services/active-itinerary.service";
+import { ActiveItineraryService } from "../../../trips/services/active/active-itinerary.service";
 import { FinalizedFareService } from "../finalized-fare.service";
 import {
   NotificationDeliveryService,

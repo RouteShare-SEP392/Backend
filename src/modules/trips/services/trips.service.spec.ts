@@ -1,5 +1,5 @@
-import { TripPublicationService } from './trip-publication.service';
-import { TripScheduleService } from './trip-schedule.service';
+import { TripPublicationService } from './publication/trip-publication.service';
+import { TripScheduleService } from './publication/trip-schedule.service';
 import { TripBaselineService } from '../../maps/services/trip-baseline.service';
 import { RouteProximityService } from '../../maps/services/route-proximity.service';
 jest.mock('@nestjs/bullmq', () => ({

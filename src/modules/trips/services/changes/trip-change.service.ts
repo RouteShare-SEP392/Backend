@@ -1,6 +1,6 @@
-import { TripLifecycleSchedulerService } from "./trip-lifecycle-scheduler.service";
-import { TripChangeItineraryService } from "./changes/trip-change-itinerary.service";
-import { TripChangeEffectsService } from "./changes/trip-change-effects.service";
+import { TripLifecycleSchedulerService } from "../lifecycle/trip-lifecycle-scheduler.service";
+import { TripChangeItineraryService } from "./trip-change-itinerary.service";
+import { TripChangeEffectsService } from "./trip-change-effects.service";
 import {
   BadRequestException,
   ConflictException,
@@ -9,30 +9,30 @@ import {
 } from "@nestjs/common";
 import { createHash } from "crypto";
 import { DataSource, EntityManager, In } from "typeorm";
-import { Trip } from "../entities/trip.entity";
-import { TripChange } from "../entities/trip-change.entity";
-import { RecurringTripOccurrence } from "../entities/recurring-trip-occurrence.entity";
-import { TripStatus } from "../enums/trip-status.enum";
-import { Booking } from "../../bookings/entities/booking.entity";
-import { BookingStatus } from "../../bookings/enums/booking-status.enum";
+import { Trip } from "../../entities/trip.entity";
+import { TripChange } from "../../entities/trip-change.entity";
+import { RecurringTripOccurrence } from "../../entities/recurring-trip-occurrence.entity";
+import { TripStatus } from "../../enums/trip-status.enum";
+import { Booking } from "../../../bookings/entities/booking.entity";
+import { BookingStatus } from "../../../bookings/enums/booking-status.enum";
 import {
   CreatedNotification,
   NotificationDeliveryService,
-} from "../../notifications/services/notification-delivery.service";
-import { TripScheduleService } from "./trip-schedule.service";
+} from "../../../notifications/services/notification-delivery.service";
+import { TripScheduleService } from "../publication/trip-schedule.service";
 import {
   PreparedTrip,
   TripPublicationService,
-} from "./trip-publication.service";
-import { TripsService } from "./trips.service";
+} from "../publication/trip-publication.service";
+import { TripsService } from "../trips.service";
 import {
   CancelDriverTripInput,
   ChangeTripInput,
   PreviewTripChangeInput,
-} from "../dto/trip-change.input";
-import { TripChangePreview, TripChangeResult } from "../dto/trip-change.dto";
-import { classifyTripChange } from "../engines/trip-change.engine";
-import { rebasePreparedTrip } from "../engines/recurring-trip.engine";
+} from "../../dto/trip-change.input";
+import { TripChangePreview, TripChangeResult } from "../../dto/trip-change.dto";
+import { classifyTripChange } from "../../engines/trip-change.engine";
+import { rebasePreparedTrip } from "../../engines/recurring-trip.engine";
 
 @Injectable()
 export class TripChangeService {

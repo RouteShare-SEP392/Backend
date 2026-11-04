@@ -1,5 +1,5 @@
 import { TripOperationService } from "./trip-operation.service";
-import { TripStatus } from "../enums/trip-status.enum";
+import { TripStatus } from "../../enums/trip-status.enum";
 function setup(now = "2026-10-23T02:45:00Z") {
   const trip = {
     id: "trip",

@@ -1,4 +1,4 @@
-import { resolveSettings } from "../../settings/settings.registry";
+import { resolveSettings } from "../../../settings/settings.registry";
 it("supplies coherent active GPS settings and rejects stale-window contradictions", () => {
   expect(resolveSettings([])).toMatchObject({
     activeGpsMaxAgeSeconds: 30,

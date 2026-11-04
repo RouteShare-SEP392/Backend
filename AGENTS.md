@@ -119,3 +119,4 @@
 - TripsModule owns and exports route-candidate queries. Booking-owned journey/breakdown orchestration lives in bookings/services/journey; pure trip engines live in trips/engines. Shared notification ID and trip-position key helpers must not be imported from injectable services.
 - Trip change helpers must use the caller EntityManager; TripChangeService owns transactions, cutoff/lock checks and post-commit delivery/scheduling.
 - TripLifecycleSchedulerService owns lifecycle enqueue/recovery; callers dispatch only after state commits.
+- Trip services and adjacent tests are grouped under publication/, changes/, recurring/, active/, lifecycle/ and search/; only TripsService and its tests stay at the services root. Keep resolvers and TripsModule at the module root.

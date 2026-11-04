@@ -2,7 +2,7 @@ import { Args, Mutation, Query, Resolver } from "@nestjs/graphql";
 import { UseGuards } from "@nestjs/common";
 import { CurrentUser } from "../../common/decorators/current-user.decorator";
 import { GqlJwtGuard } from "../../common/guards/gql-jwt.guard";
-import { TripChangeService } from "./services/trip-change.service";
+import { TripChangeService } from "./services/changes/trip-change.service";
 import {
   CancelDriverTripInput,
   ChangeTripInput,

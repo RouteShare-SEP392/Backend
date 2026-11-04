@@ -7,7 +7,7 @@ import {
 import { DataSource, EntityManager } from "typeorm";
 import { RedisService } from "../../../core/redis/redis.service";
 import { SettingsService } from "../../settings/services/settings.service";
-import { ActiveItineraryService } from "../../trips/services/active-itinerary.service";
+import { ActiveItineraryService } from "../../trips/services/active/active-itinerary.service";
 import { positionKey } from "../../trips/utils/trip-position-key";
 import {
   distanceMeters,

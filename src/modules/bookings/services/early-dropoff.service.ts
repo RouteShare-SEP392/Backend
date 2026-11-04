@@ -12,7 +12,7 @@ import {
 } from "./booking-operation-context.service";
 import { JourneyFareService } from "./journey-fare.service";
 import { BoardingCodeService } from "./boarding-code.service";
-import { ActiveItineraryService } from "../../trips/services/active-itinerary.service";
+import { ActiveItineraryService } from "../../trips/services/active/active-itinerary.service";
 import {
   NotificationDeliveryService,
   CreatedNotification,

@@ -1,5 +1,5 @@
 import { TripChangeAuditService } from "./trip-change-audit.service";
-import { UserRole } from "../../users/enums/user-role.enum";
+import { UserRole } from "../../../users/enums/user-role.enum";
 test("denies non-admin before querying change or batch history", async () => {
   const db = { query: jest.fn() };
   const service = new TripChangeAuditService(db as never);

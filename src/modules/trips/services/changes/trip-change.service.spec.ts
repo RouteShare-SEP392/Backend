@@ -1,11 +1,11 @@
-import { TripChangeItineraryService } from "./changes/trip-change-itinerary.service";
-import { TripChangeEffectsService } from "./changes/trip-change-effects.service";
+import { TripChangeItineraryService } from "./trip-change-itinerary.service";
+import { TripChangeEffectsService } from "./trip-change-effects.service";
 import { TripChangeService } from "./trip-change.service";
-import { Trip } from "../entities/trip.entity";
-import { TripChange } from "../entities/trip-change.entity";
-import { Booking } from "../../bookings/entities/booking.entity";
-import { BookingStatus } from "../../bookings/enums/booking-status.enum";
-import { TripStatus } from "../enums/trip-status.enum";
+import { Trip } from "../../entities/trip.entity";
+import { TripChange } from "../../entities/trip-change.entity";
+import { Booking } from "../../../bookings/entities/booking.entity";
+import { BookingStatus } from "../../../bookings/enums/booking-status.enum";
+import { TripStatus } from "../../enums/trip-status.enum";
 jest.mock("@nestjs/bullmq", () => ({ InjectQueue: () => () => {} }));
 function setup(boarded = false) {
   const trip: any = {

@@ -2,14 +2,14 @@ import { Injectable, Logger, Optional } from "@nestjs/common";
 import { InjectQueue } from "@nestjs/bullmq";
 import { Queue } from "bullmq";
 import { DataSource } from "typeorm";
-import { Trip } from "../entities/trip.entity";
-import { TripStatus } from "../enums/trip-status.enum";
+import { Trip } from "../../entities/trip.entity";
+import { TripStatus } from "../../enums/trip-status.enum";
 import {
   TRIP_LIFECYCLE_QUEUE,
   JOB_TRIP_DEPARTURE_REMINDER,
   JOB_TRIP_NO_SHOW_CHECK,
   TRIP_NO_SHOW_GRACE_MS,
-} from "../queues/trip-lifecycle.constants";
+} from "../../queues/trip-lifecycle.constants";
 
 @Injectable()
 export class TripLifecycleSchedulerService {

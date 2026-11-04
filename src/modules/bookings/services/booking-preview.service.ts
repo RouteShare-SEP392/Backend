@@ -1,6 +1,6 @@
 import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import { DataSource } from 'typeorm';
-import { TripRouteCandidatesService } from '../../trips/services/trip-route-candidates.service';
+import { TripRouteCandidatesService } from '../../trips/services/search/trip-route-candidates.service';
 import { SettingsService } from '../../settings/services/settings.service';
 import { BookingPreviewInput } from '../dto/booking-preview.input';
 import { BookingPreviewDto } from '../dto/booking-preview.dto';

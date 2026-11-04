@@ -4,14 +4,14 @@ import {
   NotFoundException,
 } from "@nestjs/common";
 import { DataSource } from "typeorm";
-import { Trip } from "../entities/trip.entity";
-import { TripStatus } from "../enums/trip-status.enum";
-import { NotificationDeliveryService } from "../../notifications/services/notification-delivery.service";
-import { lifecycleNotificationId } from "../../notifications/utils/lifecycle-notification-id";
+import { Trip } from "../../entities/trip.entity";
+import { TripStatus } from "../../enums/trip-status.enum";
+import { NotificationDeliveryService } from "../../../notifications/services/notification-delivery.service";
+import { lifecycleNotificationId } from "../../../notifications/utils/lifecycle-notification-id";
 import {
   segmentSummary,
   vietnamNotificationTime,
-} from "../../notifications/services/notification-content";
+} from "../../../notifications/services/notification-content";
 @Injectable()
 export class TripOperationService {
   constructor(

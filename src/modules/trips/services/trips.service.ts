@@ -1,4 +1,4 @@
-import { TripLifecycleSchedulerService } from "./trip-lifecycle-scheduler.service";
+import { TripLifecycleSchedulerService } from "./lifecycle/trip-lifecycle-scheduler.service";
 import {
   Injectable,
   NotFoundException,
@@ -11,9 +11,9 @@ import { CreateTripInput } from "../dto/create-trip.input";
 import { Trip } from "../entities/trip.entity";
 import { TripStatus } from "../enums/trip-status.enum";
 
-import { TripPublicationService } from "./trip-publication.service";
-import { TripScheduleService } from "./trip-schedule.service";
-export { SCHEDULE_CONFLICT_BUFFER_MINUTES } from "./trip-schedule.service";
+import { TripPublicationService } from "./publication/trip-publication.service";
+import { TripScheduleService } from "./publication/trip-schedule.service";
+export { SCHEDULE_CONFLICT_BUFFER_MINUTES } from "./publication/trip-schedule.service";
 @Injectable()
 export class TripsService {
   constructor(

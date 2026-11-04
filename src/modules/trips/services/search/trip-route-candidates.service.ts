@@ -1,9 +1,9 @@
 import { Injectable } from '@nestjs/common';
 import { DataSource } from 'typeorm';
-import { SearchTripsInput } from '../dto/search-trips.input';
-import { RoutePosition } from '../../bookings/engines/seat-capacity.engine';
-import { LatLngInput } from '../../maps/dto/lat-lng.input';
-import { tripHorizon } from '../utils/trip-horizon';
+import { SearchTripsInput } from '../../dto/search-trips.input';
+import { RoutePosition } from '../../../bookings/engines/seat-capacity.engine';
+import { LatLngInput } from '../../../maps/dto/lat-lng.input';
+import { tripHorizon } from '../../utils/trip-horizon';
 
 export interface RouteCandidatePosition extends RoutePosition {
   latitude: number; longitude: number; distanceMeters: number; plannedAt: Date;

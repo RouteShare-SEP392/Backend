@@ -5,7 +5,7 @@ import { RolesGuard } from "../../common/guards/roles.guard";
 import { Roles } from "../../common/decorators/roles.decorator";
 import { CurrentUser } from "../../common/decorators/current-user.decorator";
 import { UserRole } from "../users/enums/user-role.enum";
-import { TripChangeAuditService } from "./services/trip-change-audit.service";
+import { TripChangeAuditService } from "./services/changes/trip-change-audit.service";
 import {
   TripAuditFilter,
   TripChangeAuditPage,

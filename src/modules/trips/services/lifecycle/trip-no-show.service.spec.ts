@@ -1,8 +1,8 @@
 import { TripNoShowService } from './trip-no-show.service';
-import { Trip } from '../entities/trip.entity';
-import { Booking } from '../../bookings/entities/booking.entity';
-import { TripStatus } from '../enums/trip-status.enum';
-import { BookingStatus } from '../../bookings/enums/booking-status.enum';
+import { Trip } from '../../entities/trip.entity';
+import { Booking } from '../../../bookings/entities/booking.entity';
+import { TripStatus } from '../../enums/trip-status.enum';
+import { BookingStatus } from '../../../bookings/enums/booking-status.enum';
 
 const deadline = new Date('2026-10-21T15:45:00Z');
 function setup(status = TripStatus.PUBLISHED, clock = deadline) {

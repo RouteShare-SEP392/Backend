@@ -1,5 +1,5 @@
 import { BadRequestException } from "@nestjs/common";
-import type { PreparedTrip } from "../services/trip-publication.service";
+import type { PreparedTrip } from "../services/publication/trip-publication.service";
 import { tripHorizon } from "../utils/trip-horizon";
 const DAY = 86400000;
 export function recurringDates(

@@ -1,14 +1,14 @@
 import { Injectable } from '@nestjs/common';
 import { DataSource, In } from 'typeorm';
-import { SearchTripsInput } from '../dto/search-trips.input';
-import { TripSearchMatch } from '../dto/trip-search-match.dto';
-import { Trip } from '../entities/trip.entity';
-import { TripLeg } from '../entities/trip-leg.entity';
-import { SettingsService } from '../../settings/services/settings.service';
-import { assertTripHorizon, tripHorizon } from '../utils/trip-horizon';
-import { buildLegSpans, minimumAvailableSeats } from '../../bookings/engines/seat-capacity.engine';
+import { SearchTripsInput } from '../../dto/search-trips.input';
+import { TripSearchMatch } from '../../dto/trip-search-match.dto';
+import { Trip } from '../../entities/trip.entity';
+import { TripLeg } from '../../entities/trip-leg.entity';
+import { SettingsService } from '../../../settings/services/settings.service';
+import { assertTripHorizon, tripHorizon } from '../../utils/trip-horizon';
+import { buildLegSpans, minimumAvailableSeats } from '../../../bookings/engines/seat-capacity.engine';
 import { TripRouteCandidatesService } from './trip-route-candidates.service';
-import { TripStatus } from '../enums/trip-status.enum';
+import { TripStatus } from '../../enums/trip-status.enum';
 
 @Injectable()
 export class TripSearchService {

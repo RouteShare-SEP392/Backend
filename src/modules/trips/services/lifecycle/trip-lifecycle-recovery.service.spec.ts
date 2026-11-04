@@ -1,7 +1,7 @@
 jest.mock('@nestjs/bullmq', () => ({ InjectQueue: () => () => {} }));
 import { TripLifecycleRecovery } from './trip-lifecycle-recovery.service';
 import { TripNoShowService } from './trip-no-show.service';
-import { JOB_TRIP_LIFECYCLE_RECOVERY } from '../queues/trip-lifecycle.constants';
+import { JOB_TRIP_LIFECYCLE_RECOVERY } from '../../queues/trip-lifecycle.constants';
 it('registers one persistent scheduler every minute with bounded retention and retry', async () => {
   const queue = { upsertJobScheduler: jest.fn() };
   await new TripLifecycleRecovery(queue as never).onModuleInit();

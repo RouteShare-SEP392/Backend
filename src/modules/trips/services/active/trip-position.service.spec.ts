@@ -24,7 +24,7 @@ it("denies a stranger before reading or publishing GPS", async () => {
   expect(redis.setJsonStrict).not.toHaveBeenCalled();
 });
 
-import { resolveSettings } from "../../settings/settings.registry";
+import { resolveSettings } from "../../../settings/settings.registry";
 const fixed = Date.parse("2026-10-23T03:00:00Z");
 function fixture() {
   const old = {

@@ -1,5 +1,5 @@
 import { TripSearchService } from './trip-search.service';
-import { TripStatus } from '../enums/trip-status.enum';
+import { TripStatus } from '../../enums/trip-status.enum';
 
 describe('TripSearchService interval availability', () => {
   it('returns the best available pair once per trip, including across candidate pages', async () => {

@@ -4,9 +4,9 @@ import { GqlJwtGuard } from "../../common/guards/gql-jwt.guard";
 import { CurrentUser } from "../../common/decorators/current-user.decorator";
 import { Trip } from "./entities/trip.entity";
 import { ActiveTripView, DriverPositionInput } from "./dto/active-trip.dto";
-import { TripOperationService } from "./services/trip-operation.service";
-import { TripPositionService } from "./services/trip-position.service";
-import { ActiveTripQueryService } from "./services/active-trip-query.service";
+import { TripOperationService } from "./services/active/trip-operation.service";
+import { TripPositionService } from "./services/active/trip-position.service";
+import { ActiveTripQueryService } from "./services/active/active-trip-query.service";
 @Resolver()
 @UseGuards(GqlJwtGuard)
 export class ActiveTripsResolver {

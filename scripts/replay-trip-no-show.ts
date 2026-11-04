@@ -3,7 +3,7 @@ import * as dotenv from "dotenv";
 import { join } from "path";
 import { DataSource } from "typeorm";
 import { Queue } from "bullmq";
-import { TripNoShowService } from "../src/modules/trips/services/trip-no-show.service";
+import { TripNoShowService } from "../src/modules/trips/services/lifecycle/trip-no-show.service";
 import { DriverViolationService } from "../src/modules/drivers/services/driver-violation.service";
 import { NotificationDeliveryService } from "../src/modules/notifications/services/notification-delivery.service";
 import { NotificationPushDispatcher } from "../src/modules/notifications/services/notification-push-dispatcher.service";

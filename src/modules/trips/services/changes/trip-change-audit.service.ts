@@ -4,13 +4,13 @@ import {
   Injectable,
 } from "@nestjs/common";
 import { DataSource } from "typeorm";
-import { UserRole } from "../../users/enums/user-role.enum";
+import { UserRole } from "../../../users/enums/user-role.enum";
 import {
   TripAuditFilter,
   TripChangeAuditPage,
   RecurringBatchAuditPage,
   RecurringTemplateAuditPage,
-} from "../dto/trip-change-audit.dto";
+} from "../../dto/trip-change-audit.dto";
 @Injectable()
 export class TripChangeAuditService {
   constructor(private readonly db: DataSource) {}

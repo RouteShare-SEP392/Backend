@@ -1,4 +1,4 @@
-import { TripLifecycleSchedulerService } from "../src/modules/trips/services/trip-lifecycle-scheduler.service";
+import { TripLifecycleSchedulerService } from "../src/modules/trips/services/lifecycle/trip-lifecycle-scheduler.service";
 // Isolated local verification only. No .env is loaded and all endpoints are fixed to loopback.
 import 'reflect-metadata';
 import { strict as assert } from 'assert';

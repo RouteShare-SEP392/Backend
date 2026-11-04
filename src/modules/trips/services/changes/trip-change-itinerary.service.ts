@@ -4,7 +4,7 @@ import { Trip } from "../../entities/trip.entity";
 import { TripRouteLeg } from "../../entities/trip-route-leg.entity";
 import { TripStop } from "../../entities/trip-stop.entity";
 import { PreviewTripChangeInput } from "../../dto/trip-change.input";
-import { PreparedTrip } from "../trip-publication.service";
+import { PreparedTrip } from "../publication/trip-publication.service";
 import { TripsService } from "../trips.service";
 import { SettingsService } from "../../../settings/services/settings.service";
 

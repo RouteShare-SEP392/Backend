@@ -4,7 +4,7 @@ import { Queue } from 'bullmq';
 import {
   JOB_TRIP_LIFECYCLE_RECOVERY,
   TRIP_LIFECYCLE_QUEUE,
-} from '../queues/trip-lifecycle.constants';
+} from '../../queues/trip-lifecycle.constants';
 
 @Injectable()
 export class TripLifecycleRecovery implements OnModuleInit {

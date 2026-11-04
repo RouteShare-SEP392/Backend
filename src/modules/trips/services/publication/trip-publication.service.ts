@@ -1,5 +1,5 @@
-import { TripBaselineService } from "../../maps/services/trip-baseline.service";
-import { RouteProximityService } from "../../maps/services/route-proximity.service";
+import { TripBaselineService } from "../../../maps/services/trip-baseline.service";
+import { RouteProximityService } from "../../../maps/services/route-proximity.service";
 import {
   Injectable,
   BadRequestException,
@@ -7,28 +7,28 @@ import {
   NotFoundException,
 } from "@nestjs/common";
 import { EntityManager } from "typeorm";
-import { CreateTripInput } from "../dto/create-trip.input";
-import { Trip } from "../entities/trip.entity";
-import { TripStop } from "../entities/trip-stop.entity";
-import { TripPricing } from "../entities/trip-pricing.entity";
-import { StopType } from "../enums/stop-type.enum";
-import { TripStatus } from "../enums/trip-status.enum";
-import { LuggageCapacity } from "../enums/luggage-capacity.enum";
-import { VehicleType } from "../../vehicles/enums/vehicle-type.enum";
-import { VehiclesService } from "../../vehicles/services/vehicles.service";
-import { TripRoutingService } from "../../maps/services/trip-routing.service";
-import { SettingsService } from "../../settings/services/settings.service";
-import { buildTripSchedule } from "../engines/trip-schedule.engine";
-import { TripRouteLeg } from "../entities/trip-route-leg.entity";
-import { TripLeg } from "../entities/trip-leg.entity";
-import { DriverProfile } from "../../drivers/entities/driver-profile.entity";
-import { driverSuspensionMessage } from "../../drivers/driver-suspension";
-import { Vehicle } from "../../vehicles/entities/vehicle.entity";
-import { VerificationStatus } from "../../../common/enums/verification-status.enum";
-import { assertTripHorizon } from "../utils/trip-horizon";
-import { ComputedTripRoute } from "../../maps/dto/route-result.dto";
-import { AppSettings } from "../../settings/dto/app-settings.dto";
-import { TripScheduleResult } from "../engines/trip-schedule.engine";
+import { CreateTripInput } from "../../dto/create-trip.input";
+import { Trip } from "../../entities/trip.entity";
+import { TripStop } from "../../entities/trip-stop.entity";
+import { TripPricing } from "../../entities/trip-pricing.entity";
+import { StopType } from "../../enums/stop-type.enum";
+import { TripStatus } from "../../enums/trip-status.enum";
+import { LuggageCapacity } from "../../enums/luggage-capacity.enum";
+import { VehicleType } from "../../../vehicles/enums/vehicle-type.enum";
+import { VehiclesService } from "../../../vehicles/services/vehicles.service";
+import { TripRoutingService } from "../../../maps/services/trip-routing.service";
+import { SettingsService } from "../../../settings/services/settings.service";
+import { buildTripSchedule } from "../../engines/trip-schedule.engine";
+import { TripRouteLeg } from "../../entities/trip-route-leg.entity";
+import { TripLeg } from "../../entities/trip-leg.entity";
+import { DriverProfile } from "../../../drivers/entities/driver-profile.entity";
+import { driverSuspensionMessage } from "../../../drivers/driver-suspension";
+import { Vehicle } from "../../../vehicles/entities/vehicle.entity";
+import { VerificationStatus } from "../../../../common/enums/verification-status.enum";
+import { assertTripHorizon } from "../../utils/trip-horizon";
+import { ComputedTripRoute } from "../../../maps/dto/route-result.dto";
+import { AppSettings } from "../../../settings/dto/app-settings.dto";
+import { TripScheduleResult } from "../../engines/trip-schedule.engine";
 import { TripScheduleService } from "./trip-schedule.service";
 export interface PreparedTrip {
   ownerId: string;

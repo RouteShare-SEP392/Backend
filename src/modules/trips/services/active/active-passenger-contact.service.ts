@@ -1,6 +1,6 @@
 import { Injectable } from "@nestjs/common";
 import { DataSource } from "typeorm";
-import { StorageService } from "../../../core/storage/storage.service";
+import { StorageService } from "../../../../core/storage/storage.service";
 
 interface ContactRow {
   bookingId: string;

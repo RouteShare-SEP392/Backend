@@ -1,7 +1,7 @@
 import { BadRequestException, Injectable } from "@nestjs/common";
 import { DataSource, EntityManager } from "typeorm";
-import { Trip } from "../entities/trip.entity";
-import { TripStatus } from "../enums/trip-status.enum";
+import { Trip } from "../../entities/trip.entity";
+import { TripStatus } from "../../enums/trip-status.enum";
 export const SCHEDULE_CONFLICT_BUFFER_MINUTES = 30;
 export interface TripScheduleWindow {
   driverId: string;
