@@ -61,6 +61,7 @@ export class ActiveUncollectedBooking {
 }
 @ObjectType()
 export class ActiveTripView {
+  @Field({ nullable: true }) canCancelBeforeBoarding?: boolean;
   @Field({ nullable: true }) supportsDropoffSettlement?: boolean;
   @Field(() => [ActiveUncollectedBooking], { nullable: true })
   uncollectedBookings?: ActiveUncollectedBooking[];

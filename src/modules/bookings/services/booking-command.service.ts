@@ -166,6 +166,7 @@ export class BookingCommandService {
           },
           pickupLabel: input.pickupLabel.trim(),
           plannedPickupTime: input.acceptedPickupTime,
+          originalAcceptedPickupTime: input.acceptedPickupTime,
           dropoffTripLegId: route.dropoff.tripLegId,
           dropoffFraction: route.dropoff.fraction,
           dropoffLocation: {

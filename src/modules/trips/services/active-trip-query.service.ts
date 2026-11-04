@@ -37,6 +37,7 @@ export class ActiveTripQueryService {
     // Authorize before fetching Redis; never leak location through a cached view.
     const [trip] = await this.db.query(
       `SELECT clock_timestamp() AS server_now,t.id,t.driver_id,t.status,t.actual_started_at,t.route_polyline,t.journey_fare_policy_version,b.id AS booking_id,
+   CASE WHEN t.driver_id=$2 THEN NOT EXISTS(SELECT 1 FROM booking_stop_events e JOIN bookings boarded ON boarded.id=e.booking_id WHERE boarded.trip_id=t.id AND e.event_type='BOARD') ELSE false END AS can_cancel_before_boarding,
    b.pickup_trip_leg_id,b.pickup_fraction,b.dropoff_trip_leg_id,b.dropoff_fraction,
    (SELECT e.occurred_at FROM booking_stop_events e WHERE e.booking_id=b.id AND e.event_type='BOARD') AS boarded_at
    FROM trips t LEFT JOIN bookings b ON b.trip_id=t.id AND b.passenger_id=$2 AND b.status='CONFIRMED' AND NOT EXISTS(SELECT 1 FROM booking_stop_events e WHERE e.booking_id=b.id AND e.event_type='ALIGHT') AND ($3::uuid IS NULL OR b.id=$3)
@@ -176,6 +177,8 @@ export class ActiveTripQueryService {
       tripId,
       viewerId: actorId,
       role: driver ? "DRIVER" : "PASSENGER",
+      canCancelBeforeBoarding:
+        driver && trip.can_cancel_before_boarding === true,
       bookingId: driver ? undefined : trip.booking_id,
       boardedAt: driver ? undefined : trip.boarded_at,
       status: trip.status,

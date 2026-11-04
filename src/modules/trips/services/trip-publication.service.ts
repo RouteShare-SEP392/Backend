@@ -212,6 +212,8 @@ export class TripPublicationService {
       driverId,
       vehicleId: input.vehicleId,
       departureTime: departureDate,
+      originalDepartureTime: departureDate,
+      revision: 1,
       estimatedArrivalTime: arrivalDate,
       totalSeatsOffered: input.totalSeatsOffered,
       availableSeats: input.totalSeatsOffered,

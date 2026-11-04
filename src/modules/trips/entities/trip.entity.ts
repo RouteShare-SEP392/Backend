@@ -21,6 +21,18 @@ import { TripPricing } from "./trip-pricing.entity";
 @ObjectType()
 @Entity("trips")
 export class Trip {
+  @Field(() => Int) @Column({ type: "integer", default: 1 }) revision: number;
+  @Field(() => Date, { nullable: true })
+  @Column({
+    name: "original_departure_time",
+    type: "timestamptz",
+    nullable: true,
+  })
+  originalDepartureTime?: Date;
+  @Field(() => ID, { nullable: true })
+  @Column({ name: "replacement_trip_id", type: "uuid", nullable: true })
+  replacementTripId?: string;
+
   @Column({
     name: "journey_fare_policy_version",
     type: "smallint",
