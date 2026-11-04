@@ -1,3 +1,5 @@
+import { TripChangeItineraryService } from "./services/changes/trip-change-itinerary.service";
+import { TripChangeEffectsService } from "./services/changes/trip-change-effects.service";
 import { TripChangeAuditService } from "./services/trip-change-audit.service";
 import { TripChangeAdminResolver } from "./trip-change-admin.resolver";
 import { TripChange } from "./entities/trip-change.entity";
@@ -65,6 +67,8 @@ import { TripLifecycleProcessor } from "./queues/trip-lifecycle.processor";
   ],
   providers: [
     TripChangeService,
+    TripChangeItineraryService,
+    TripChangeEffectsService,
     TripChangeAuditService,
     TripChangeAdminResolver,
     TripChangeResolver,

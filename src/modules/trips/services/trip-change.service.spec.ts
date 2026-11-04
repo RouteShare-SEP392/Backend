@@ -1,3 +1,5 @@
+import { TripChangeItineraryService } from "./changes/trip-change-itinerary.service";
+import { TripChangeEffectsService } from "./changes/trip-change-effects.service";
 import { TripChangeService } from "./trip-change.service";
 import { Trip } from "../entities/trip.entity";
 import { TripChange } from "../entities/trip-change.entity";
@@ -45,14 +47,18 @@ function setup(boarded = false) {
     enqueueCreated: jest.fn().mockResolvedValue(undefined),
   };
   const db: any = { transaction: jest.fn(async (fn) => fn(manager)) };
+  const itinerary = new TripChangeItineraryService(db, {} as any, {} as any);
+  const effects = new TripChangeEffectsService(delivery, {
+    evalStrict: jest.fn(),
+  } as any);
   const service = new TripChangeService(
     db,
     { lockResources: jest.fn() } as any,
     {} as any,
-    {} as any,
+    itinerary,
     {} as any,
     delivery,
-    { evalStrict: jest.fn() } as any,
+    effects,
   );
   const input = {
     tripId: "t",
@@ -60,7 +66,7 @@ function setup(boarded = false) {
     clientRequestId: "key",
     explanation: "Tài xế có việc đột xuất",
   };
-  return { service, input, manager, trip, booking, delivery, db };
+  return { service, input, manager, trip, booking, delivery, db, itinerary };
 }
 test("cancels an active trip before BOARD and notifies both participants atomically", async () => {
   const { service, input, manager, trip, booking, delivery } = setup();
@@ -126,14 +132,12 @@ function editable() {
       estimatedArrivalTime: ctx.trip.estimatedArrivalTime,
     },
   };
-  jest
-    .spyOn(ctx.service as any, "preparedFromTrip")
-    .mockResolvedValue(prepared);
+  jest.spyOn(ctx.itinerary, "preparedFromTrip").mockResolvedValue(prepared);
   (ctx.service as any).trips = {
     findTripById: jest.fn(async () => ctx.trip),
     scheduleTripLifecycleJobs: jest.fn(),
   };
-  (ctx.service as any).settings = {
+  (ctx.itinerary as any).settings = {
     getAppSettings: jest.fn(async () => policy),
   };
   (ctx.service as any).publication = {

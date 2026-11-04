@@ -1,3 +1,5 @@
+import { TripChangeItineraryService } from "../src/modules/trips/services/changes/trip-change-itinerary.service";
+import { TripChangeEffectsService } from "../src/modules/trips/services/changes/trip-change-effects.service";
 jest.mock("@nestjs/bullmq", () => ({ InjectQueue: () => () => {} }));
 import { randomUUID } from "crypto";
 import { join } from "path";
@@ -81,29 +83,27 @@ async function booking(trip: Trip, status = BookingStatus.CONFIRMED) {
   const leg = await db
     .getRepository(TripLeg)
     .findOneByOrFail({ tripId: trip.id, sequenceOrder: 0 });
-  return db
-    .getRepository(Booking)
-    .save({
-      clientRequestId: randomUUID(),
-      requestFingerprint: "0".repeat(64),
-      bookingCode: randomUUID(),
-      tripId: trip.id,
-      passengerId: passenger.id,
-      pickupTripLegId: leg.id,
-      dropoffTripLegId: leg.id,
-      pickupFraction: "0",
-      dropoffFraction: "1",
-      pickupLocation: { type: "Point", coordinates: [106.8, 10.8] },
-      dropoffLocation: { type: "Point", coordinates: [106.81, 10.81] },
-      pickupLabel: "A",
-      dropoffLabel: "B",
-      plannedPickupTime: trip.departureTime,
-      originalAcceptedPickupTime: trip.departureTime,
-      plannedDropoffTime: trip.estimatedArrivalTime,
-      seatsBooked: 1,
-      status,
-      expiresAt: status === BookingStatus.PENDING ? trip.departureTime : null,
-    });
+  return db.getRepository(Booking).save({
+    clientRequestId: randomUUID(),
+    requestFingerprint: "0".repeat(64),
+    bookingCode: randomUUID(),
+    tripId: trip.id,
+    passengerId: passenger.id,
+    pickupTripLegId: leg.id,
+    dropoffTripLegId: leg.id,
+    pickupFraction: "0",
+    dropoffFraction: "1",
+    pickupLocation: { type: "Point", coordinates: [106.8, 10.8] },
+    dropoffLocation: { type: "Point", coordinates: [106.81, 10.81] },
+    pickupLabel: "A",
+    dropoffLabel: "B",
+    plannedPickupTime: trip.departureTime,
+    originalAcceptedPickupTime: trip.departureTime,
+    plannedDropoffTime: trip.estimatedArrivalTime,
+    seatsBooked: 1,
+    status,
+    expiresAt: status === BookingStatus.PENDING ? trip.departureTime : null,
+  });
 }
 async function clean() {
   await db.query(
@@ -114,39 +114,31 @@ beforeAll(async () => {
   await bootstrap.initialize();
   await bootstrap.query(`CREATE SCHEMA "${schema}"`);
   await db.initialize();
-  driver = await db
-    .getRepository(User)
-    .save({
-      phone: "0900000091",
-      passwordHash: "test-only",
-      fullName: "Tài xế local",
-    });
-  passenger = await db
-    .getRepository(User)
-    .save({
-      phone: "0900000092",
-      passwordHash: "test-only",
-      fullName: "Khách local",
-    });
-  const profile = await db
-    .getRepository(DriverProfile)
-    .save({
-      userId: driver.id,
-      verificationStatus: VerificationStatus.APPROVED,
-    });
-  vehicle = await db
-    .getRepository(Vehicle)
-    .save({
-      driverProfileId: profile.id,
-      vehicleType: VehicleType.CAR_4_SEATS,
-      seatCapacity: 4,
-      isActive: true,
-      verificationStatus: VerificationStatus.APPROVED,
-      make: "Test",
-      model: "Local",
-      color: "Trắng",
-      plateNumber: "TEST-091",
-    });
+  driver = await db.getRepository(User).save({
+    phone: "0900000091",
+    passwordHash: "test-only",
+    fullName: "Tài xế local",
+  });
+  passenger = await db.getRepository(User).save({
+    phone: "0900000092",
+    passwordHash: "test-only",
+    fullName: "Khách local",
+  });
+  const profile = await db.getRepository(DriverProfile).save({
+    userId: driver.id,
+    verificationStatus: VerificationStatus.APPROVED,
+  });
+  vehicle = await db.getRepository(Vehicle).save({
+    driverProfileId: profile.id,
+    vehicleType: VehicleType.CAR_4_SEATS,
+    seatCapacity: 4,
+    isActive: true,
+    verificationStatus: VerificationStatus.APPROVED,
+    make: "Test",
+    model: "Local",
+    color: "Trắng",
+    plateNumber: "TEST-091",
+  });
   const policy = new SettingsService(db.getRepository(SystemSetting), db),
     schedule = new TripScheduleService();
   publication = new TripPublicationService(
@@ -166,15 +158,13 @@ beforeAll(async () => {
           durationMinutes: (points.length - 1) * 10,
           points,
           polyline: encodePolyline(points),
-          legs: points
-            .slice(1)
-            .map((p, i) => ({
-              sequenceOrder: i,
-              distanceMeters: 1000,
-              durationSeconds: 600,
-              polyline: encodePolyline([points[i], p]),
-              points: [points[i], p],
-            })),
+          legs: points.slice(1).map((p, i) => ({
+            sequenceOrder: i,
+            distanceMeters: 1000,
+            durationSeconds: 600,
+            polyline: encodePolyline([points[i], p]),
+            points: [points[i], p],
+          })),
         };
       },
     } as never,
@@ -225,10 +215,12 @@ beforeAll(async () => {
     db,
     schedule,
     publication,
-    policy,
+    new TripChangeItineraryService(db, policy, trips),
     trips,
     delivery,
-    { evalStrict: async () => 1 } as never,
+    new TripChangeEffectsService(delivery, {
+      evalStrict: async () => 1,
+    } as never),
   );
   await clean();
 }, 30000);
