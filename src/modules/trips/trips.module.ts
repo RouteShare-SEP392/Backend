@@ -1,3 +1,5 @@
+import { TripPublicationService } from "./services/trip-publication.service";
+import { TripScheduleService } from "./services/trip-schedule.service";
 import { OperationEvidenceCleanupService } from "./services/operation-evidence-cleanup.service";
 import { ActiveTripsResolver } from "./active-trips.resolver";
 import { TripOperationService } from "./services/trip-operation.service";
@@ -48,6 +50,8 @@ import { TripLifecycleProcessor } from "./queues/trip-lifecycle.processor";
     NotificationsModule,
   ],
   providers: [
+    TripPublicationService,
+    TripScheduleService,
     OperationEvidenceCleanupService,
     ActiveTripsResolver,
     TripOperationService,

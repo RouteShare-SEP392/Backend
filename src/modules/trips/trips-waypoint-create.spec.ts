@@ -1,3 +1,5 @@
+import { TripPublicationService } from './services/trip-publication.service';
+import { TripScheduleService } from './services/trip-schedule.service';
 jest.mock('@nestjs/bullmq', () => ({ InjectQueue: () => () => {} }));
 import { TripsService } from './services/trips.service';
 import { Trip } from './entities/trip.entity';
@@ -26,6 +28,7 @@ function setup() {
   };
   const saved: { entity: Function; data: unknown }[] = [];
   const manager = {
+    query: jest.fn().mockResolvedValue([]),
     findOne: jest.fn(async (entity) =>
       entity.name === 'DriverProfile'
         ? { id: 'profile', userId: 'driver', verificationStatus: 'APPROVED' }
@@ -71,14 +74,15 @@ function setup() {
   const settings = {
     getAppSettings: jest.fn().mockResolvedValue(resolveSettings([])),
   };
-  const service = new TripsService(
-    db as never,
+  const publication = new TripPublicationService(
     { findVehicleById: jest.fn().mockResolvedValue(vehicle) } as never,
     routing as never,
     settings as never,
     {resolve:jest.fn().mockResolvedValue({route}),line:jest.fn(()=>({type:"LineString",coordinates:[[106,10],[107,11]]}))} as never,
     {validateWaypoints:jest.fn().mockResolvedValue(undefined)} as never,
+    new TripScheduleService(),
   );
+  const service = new TripsService(db as never, publication, new TripScheduleService());
   const input = {
     vehicleId: 'vehicle',
     baselineRouteId: 'id',

@@ -4,7 +4,7 @@ import {
   ServiceUnavailableException,
 } from "@nestjs/common";
 import { InjectRepository } from "@nestjs/typeorm";
-import { DataSource, In, Repository } from "typeorm";
+import { DataSource, EntityManager, In, Repository } from "typeorm";
 import { SystemSetting } from "../entities/system-setting.entity";
 import {
   SETTING_FIELDS,
@@ -19,10 +19,12 @@ export class SettingsService {
     private readonly repository: Repository<SystemSetting>,
     private readonly dataSource: DataSource,
   ) {}
-  async getAppSettings() {
+  async getAppSettings(manager?: EntityManager) {
     try {
       return resolveSettings(
-        await this.repository.find({
+        await (
+          manager ? manager.getRepository(SystemSetting) : this.repository
+        ).find({
           where: {
             settingKey: In(SETTING_FIELDS.map((f) => SETTINGS_REGISTRY[f].key)),
           },

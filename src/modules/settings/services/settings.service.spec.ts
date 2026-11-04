@@ -90,3 +90,11 @@ it("round trips a valid finite decimal price through its canonical numeric text"
     service.updateSettings("admin", { minCostPerKm: 1e-7 }),
   ).resolves.toMatchObject({ minCostPerKm: 1e-7 });
 });
+it("reads policy on the caller transaction connection instead of opening another pool checkout", async () => {
+  const { service, repo } = setup();
+  const transactionRepo = { find: jest.fn().mockResolvedValue([]) };
+  const manager = { getRepository: jest.fn(() => transactionRepo) };
+  await service.getAppSettings(manager as never);
+  expect(transactionRepo.find).toHaveBeenCalledTimes(1);
+  expect(repo.find).not.toHaveBeenCalled();
+});
