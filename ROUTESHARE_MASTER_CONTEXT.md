@@ -1075,11 +1075,12 @@ Ref: system_settings.updated_by > users.id
 - **Post-Trip Settlement**: After the trip finishes and the final fare is calculated, passengers pay via **VietQR, MoMo, or Cash**.
 - RouteShare does not implement an internal wallet or escrow. \`payments.status\` records external provider state (\`PENDING\`, \`PAID\`, \`REFUNDED\`).
 
-### 5.5 Recurring Trips Engine
-- Publishing and search allow today plus the next seven calendar days: today through today + 7, inclusive, in `Asia/Ho_Chi_Minh` (eight calendar dates). The upper bound is the end of today + 7, not 168 hours from now; existing minimum departure lead-time rules still apply.
-- Future recurring generation covers the next seven calendar days, tomorrow through today + 7, and creates concrete trips only on the driver's selected weekdays. A seven-day window does not require a trip on every day. Example: on 17/10/2026, publishing/search allow departures through 24/10/2026, while recurring generation covers matching dates from 18/10 through 24/10. Recurring generation is planned, not implemented.
-- \`recurring_trip_series\` acts as a template for recurring weekly schedules.
-- A scheduled cron job (NestJS \`@Cron\` + BullMQ/Redis) runs nightly to generate concrete \`trips\` for the next seven Vietnam calendar days (tomorrow through today + 7).
+### 5.5 Recurring publication
+
+- Runtime publication uses `recurring_trip_templates`, `recurring_trip_batches`, `recurring_trip_occurrences` and immutable `recurring_trip_attempts`; the older recurring-series DBML is a design diagram, not an executable runtime schema.
+- Drivers preview and explicitly confirm selected weekdays/dates from tomorrow through today + 7 in Asia/Ho_Chi_Minh. A single synchronous transaction writes the whole batch, using saved route metadata and shared driver/vehicle schedule locks. No per-date generator, nightly publication or automatic extension is used.
+- Owner-scoped request fingerprints and unique template/date occurrences prevent duplicate publication. Template schedule edits affect unpublished dates only. An omitted date is not a cancellation; a canceled occurrence remains associated with its date and is not regenerated.
+- Lifecycle and notification recovery remain asynchronous. Apply additive migrations before upgraded writers; database concurrency and native acceptance are release gates.
 
 ### 5.6 Phone Verification & Soft Gate Architecture (SpeedSMS.vn)
 - **SpeedSMS.vn Gateway**: Send real SMS OTP messages through SpeedSMS (`sms_type: 2` - OTP using a fixed customer-service sender).
@@ -1371,3 +1372,49 @@ Migration `1793068800000-AddJourneyOperationsAndReviews` is required before depe
 
 - Low-rating validation and sent history: both review mutations reject 1-2 stars without a non-blank trimmed comment before database writes; do not rewrite historical reviews. "Đánh giá của tôi" lists only the authenticated reviewer's submitted reviews, newest first with bounded cursor pagination, optional booking filter, stars/tags/comment and journey context. It exposes no other person's private comments and offers no edit/delete action. Open it from Profile or an already-reviewed booking; clear displayed state across account changes, avoid polling and refresh after submission. Public received-review history and mutual-review visibility policies are outside this screen.
 - Sent-review history uses the additive review_sent_timeline index migration (1793750400000) before rollout; it changes no reviews or ratings.
+
+### Published-trip editing policy (planned implementation)
+
+- Vehicle, offered seat count and the published per-km sharing rate cannot be edited after publication. Changing the sharing rate requires cancellation and a new publication, with notifications to affected passengers.
+- A route change cancels the old trip and its active PENDING/CONFIRMED bookings and creates a linked replacement trip. Assign DRIVER_ROUTE_CHANGED automatically; allow an additional driver explanation. Passengers receive the cause and a link to review the replacement and submit a new request themselves.
+- Schedule tolerance is the absolute difference from the original published departure time, for both earlier and later changes; intermediate edits never reset that baseline. A schedule change within the server-owned tolerance (default 30 minutes) retains the trip/bookings and notifies PENDING/CONFIRMED passengers of old and new times. Affected CONFIRMED passengers may cancel without automatic fault. A change beyond the tolerance requires explicit driver confirmation to cancel the old trip/bookings and create a replacement, using DRIVER_SCHEDULE_CHANGED.
+- Ordinary driver cancellation uses DRIVER_CANCELLED plus the selected/written explanation. Persist actor, time, before/after values, applied policy threshold, affected bookings and old/replacement trip links for admin inspection; these records do not automatically establish a violation.
+- This scope does not add cancellation for an onboard party. Retiming/replacement writers require the additive schema upgrade and local database/native acceptance before release.
+- Recurring template edits affect only occurrences not yet generated. Already-published occurrences retain their saved data and bookings; changing one requires an explicit per-trip operation under the published-trip editing policy.
+
+### Recurring publication and calendar visibility (development acceptance)
+
+- Before publishing a recurring batch, the driver must review and explicitly confirm the actual trips/dates in tomorrow through today + 7, inclusive, in Asia/Ho_Chi_Minh, on selected weekdays. Display the actual start/end dates and conflicts before confirmation; enabling a template alone does not publish this batch. Seven calendar days do not imply seven trips.
+- Show a per-date outcome identifying published trips or the reason a date could not be published. Recheck driver eligibility, vehicle eligibility and driver/vehicle schedule conflicts, including the existing 30-minute buffer, before each publication; never silently shift a departure.
+- When a date conflicts, notify the driver with the affected date/time and an authorized conflict reference or busy interval; expose only trip details they are allowed to view. Retain the generation result/reason for admin inspection. Failed/skipped publication is distinct from cancellation or driver no-show.
+
+- Canceling a dated recurring occurrence suppresses automatic regeneration for that template/date; other dates remain unchanged. This does not prohibit a separate explicit one-off publication.
+
+- Every subsequent seven-day batch requires a fresh driver preview and confirmation. Do not automatically extend publication into unconfirmed dates; existing published trips and their bookings remain valid when the next batch is not confirmed.
+- The driver may deselect individual dates in a seven-day preview without changing the recurring template weekdays. Omitted dates are not published and are recorded as driver-omitted for that batch, not as canceled trips; later batches still default to the template weekdays.
+
+### Published schedule revision presentation (development acceptance)
+
+- A permitted departure-time edit shifts the entire saved itinerary by the same delta: stop arrivals/departures and passenger pickup/dropoff appointments. Preserve travel metadata, geometry and rest durations; revalidate existing departure and schedule-conflict rules before committing the change.
+- Passenger detail highlights the revised pickup appointment and shows a smaller earlier/later minute annotation relative to that booking's original accepted pickup appointment. This per-booking baseline is fixed at booking creation, including bookings created after an earlier trip edit; it is not search time, the previous revision or the trip's original departure. Per-change notifications still show the immediate before/after times. Retain original and prior schedule values for audit. Keep the appointment distinct from live GPS ETA; GPS never overwrites it.
+- Notify affected PENDING/CONFIRMED passengers of the appointment change and preserve the agreed fault-free cancellation right. Appointment changes are persisted separately from search preferences and live GPS ETA; release acceptance remains required.
+
+### Admin oversight of recurring and published-trip changes (development acceptance)
+
+- Eligible driver edits/cancellations take effect under server policy without per-action admin pre-approval. Admin inspects the resulting evidence and handles reports afterward; an edit/cancellation or attention flag does not automatically establish a violation or impose a penalty.
+- Retain actor, operation time, reason code/explanation, before/after schedule/route, the applied policy threshold, affected bookings, template/date/batch references and original/replacement trip links. Expose actionable change history and repeated-change/cancellation patterns to authorized admins.
+- Show notification persistence/delivery outcomes accurately: inbox persistence and push-provider acceptance are not proof of phone delivery or reading. No arbitrary cancellation-frequency or near-departure penalty threshold is introduced by this policy.
+- One driver confirmation submits the selected seven-day dates in a single API request and creates the concrete trips immediately, returning their results to the driver. Do not use per-date BullMQ generation jobs or defer publication to a nightly generator. Existing lifecycle/notification background processing remains separate.
+- Confirming a seven-day batch is all-or-nothing: revalidate every selected date under schedule locks before publication. If any selected date conflicts or is invalid, create no trips and return the dated issues for correction/reconfirmation. A retry after timeout must return the original committed batch rather than publish duplicates.
+
+
+### Recurring publication and trip-change runtime contract
+
+- `TripPublicationService` prepares validated routes outside transactions and writes stops, route/reservation legs and pricing inside the caller transaction. One-off and batch publication share deterministic schedule locks and the existing inclusive 30-minute conflict buffer.
+- `trips.revision` protects published-trip edits; `original_departure_time` remains the cumulative tolerance baseline. `bookings.original_accepted_pickup_time` is initialized from that booking's accepted preview and never overwritten by revisions. Legacy backfill uses the persisted appointment; it cannot reconstruct unavailable older history.
+- `trip_changes` records actor/idempotency key, revision, before/after schedules, original booking appointments/statuses, affected bookings, typed cause, applied tolerance, recurring references and replacement links. Notification IDs support accurate persisted/provider-accepted/failure inspection.
+- `tripScheduleChangeToleranceMinutes` uses `trip.schedule_change_tolerance_minutes`, default 30, a nonnegative integer. Exactly the tolerance keeps bookings; greater changes or actual route/rest changes atomically cancel and replace. Vehicle, seats, rate and approval mode remain fixed. Unchanged route submissions reuse the saved itinerary and do not force replacement.
+- Before shifting appointments, expire PENDING requests already due at their old authoritative deadline. Terminal booking times remain unchanged. Revision-aware reminder jobs ignore stale schedules; existing deadline checks and bounded lifecycle recovery cover missed enqueue.
+- Driver cancellation requires a reason and no historical BOARD, even on an active trip. Both parties' inbox and push outbox commit with booking/trip state. Post-commit Redis cleanup is best effort; canceled state immediately revokes GPS/code access. Cancellation and editing do not automatically assign fault.
+- Mobile supports recurring preview/publication, template weekday/time editing, impact confirmation, booking appointment deltas and replacement links. Replacement bookings require a fresh capacity/appointment preview and new request key. Admin oversight is read-only; mock SOS/emergency contacts and deferred onboard cancellation remain outside this change.
+- Runtime schema comes from Backend migrations `1793836800000-AddRecurringTripPublication` and `1793836801000-AddPublishedTripChanges`, not exported DBML. Applying migrations to an application/cloud database and successful two-device acceptance must be verified separately; implementation alone does not establish either.
