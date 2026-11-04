@@ -19,6 +19,7 @@ import { TripScheduleService } from "../src/modules/trips/services/trip-schedule
 import { TripsService } from "../src/modules/trips/services/trips.service";
 import { RecurringTripsService } from "../src/modules/trips/services/recurring-trips.service";
 import { TripChangeService } from "../src/modules/trips/services/trip-change.service";
+import { TripChangeAuditService } from "../src/modules/trips/services/trip-change-audit.service";
 import { NotificationDeliveryService } from "../src/modules/notifications/services/notification-delivery.service";
 import { AddRecurringTripPublication1793836800000 } from "../src/core/database/migrations/1793836800000-AddRecurringTripPublication";
 import { AddPublishedTripChanges1793836801000 } from "../src/core/database/migrations/1793836801000-AddPublishedTripChanges";
@@ -342,6 +343,12 @@ it("retimes appointments and persists real inbox/outbox atomically while preserv
     (await db.query("SELECT count(*)::int n FROM notification_push_outbox"))[0]
       .n,
   ).toBe(2);
+  const audit = await new TripChangeAuditService(db).changes(
+    UserRole.ADMIN,
+    {},
+  );
+  expect(audit.items[0].inboxCount).toBe(2);
+  expect(audit.items[0].currentDepartureTime).toBeInstanceOf(Date);
 });
 it("replacement either rolls back completely or cancels old bookings and links the new trip", async () => {
   const trip = await trips.createTrip(driver.id, input()),
