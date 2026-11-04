@@ -14,15 +14,15 @@ import {
   isUsable,
   projectProgress,
   RouteProgress,
-} from "./route-progress.engine";
-import { positionKey } from "./active-trip-query.service";
+} from "../engines/route-progress.engine";
+import { positionKey } from "../utils/trip-position-key";
 import {
   NotificationDeliveryService,
   CreatedNotification,
 } from "../../notifications/services/notification-delivery.service";
-import { lifecycleNotificationId } from "./trip-no-show.service";
+import { lifecycleNotificationId } from "../../notifications/utils/lifecycle-notification-id";
 import { BOOKING_EVENTS } from "../../bookings/events/booking-event.constants";
-import { estimateMilestones } from "./active-trip-eta.engine";
+import { estimateMilestones } from "../engines/active-trip-eta.engine";
 import { segmentSummary } from "../../notifications/services/notification-content";
 @Injectable()
 export class TripPositionService {

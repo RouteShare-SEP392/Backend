@@ -19,10 +19,8 @@ import {
 } from "./trip-lifecycle.constants";
 import { Trip } from "../entities/trip.entity";
 import { TripStatus } from "../enums/trip-status.enum";
-import {
-  TripNoShowService,
-  lifecycleNotificationId,
-} from "../services/trip-no-show.service";
+import { TripNoShowService } from "../services/trip-no-show.service";
+import { lifecycleNotificationId } from "../../notifications/utils/lifecycle-notification-id";
 import { NotificationDeliveryService } from "../../notifications/services/notification-delivery.service";
 
 @Processor(TRIP_LIFECYCLE_QUEUE)

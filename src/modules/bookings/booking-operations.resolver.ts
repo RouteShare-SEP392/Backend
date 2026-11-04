@@ -3,14 +3,14 @@ import { UseGuards } from "@nestjs/common";
 import { CurrentUser } from "../../common/decorators/current-user.decorator";
 import { GqlJwtGuard } from "../../common/guards/gql-jwt.guard";
 import { BookingOperationService } from "./services/booking-operation.service";
-import { TripJourneyOperationService } from "../trips/services/trip-journey-operation.service";
+import { TripJourneyOperationService } from "./services/journey/trip-journey-operation.service";
 import { BookingReceiptService } from "./services/booking-receipt.service";
 import {
   BookingSettlementDto,
   EarlyDropoffQuoteDto,
 } from "./dto/booking-settlement.dto";
 import { EarlyDropoffService } from "./services/early-dropoff.service";
-import { TripInterruptionService } from "../trips/services/trip-interruption.service";
+import { TripInterruptionService } from "./services/journey/trip-interruption.service";
 @Resolver()
 @UseGuards(GqlJwtGuard)
 export class BookingOperationsResolver {

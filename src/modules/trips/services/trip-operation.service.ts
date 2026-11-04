@@ -7,7 +7,7 @@ import { DataSource } from "typeorm";
 import { Trip } from "../entities/trip.entity";
 import { TripStatus } from "../enums/trip-status.enum";
 import { NotificationDeliveryService } from "../../notifications/services/notification-delivery.service";
-import { lifecycleNotificationId } from "./trip-no-show.service";
+import { lifecycleNotificationId } from "../../notifications/utils/lifecycle-notification-id";
 import {
   segmentSummary,
   vietnamNotificationTime,

@@ -31,7 +31,7 @@ import {
   TripPublicationService,
 } from "./trip-publication.service";
 import { TripsService } from "./trips.service";
-import { lifecycleNotificationId } from "./trip-no-show.service";
+import { lifecycleNotificationId } from "../../notifications/utils/lifecycle-notification-id";
 import {
   CancelDriverTripInput,
   ChangeTripInput,

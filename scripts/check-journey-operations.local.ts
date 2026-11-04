@@ -1,3 +1,4 @@
+import { positionKey } from "../src/modules/trips/utils/trip-position-key";
 /** Isolated local acceptance only. Never reads .env or application DB settings. */
 import "reflect-metadata";
 import assert = require("node:assert/strict");
@@ -7,15 +8,12 @@ import { DataSource } from "typeorm";
 import Redis from "ioredis";
 import { AddJourneyOperationsAndReviews1793068800000 } from "../src/core/database/migrations/1793068800000-AddJourneyOperationsAndReviews";
 import { ActiveItineraryService } from "../src/modules/trips/services/active-itinerary.service";
-import {
-  ActiveTripQueryService,
-  positionKey,
-} from "../src/modules/trips/services/active-trip-query.service";
+import { ActiveTripQueryService } from "../src/modules/trips/services/active-trip-query.service";
 import { BookingOperationContextService } from "../src/modules/bookings/services/booking-operation-context.service";
 import { BookingOperationService } from "../src/modules/bookings/services/booking-operation.service";
 import { BoardingCodeService } from "../src/modules/bookings/services/boarding-code.service";
 import { FinalizedFareService } from "../src/modules/bookings/services/finalized-fare.service";
-import { TripJourneyOperationService } from "../src/modules/trips/services/trip-journey-operation.service";
+import { TripJourneyOperationService } from "../src/modules/bookings/services/journey/trip-journey-operation.service";
 import { OperationEvidenceCleanupService } from "../src/modules/trips/services/operation-evidence-cleanup.service";
 import { ReviewsService } from "../src/modules/reviews/services/reviews.service";
 import { NotificationDeliveryService } from "../src/modules/notifications/services/notification-delivery.service";

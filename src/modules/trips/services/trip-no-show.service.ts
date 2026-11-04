@@ -1,7 +1,7 @@
+import { lifecycleNotificationId } from "../../notifications/utils/lifecycle-notification-id";
 import { compactLabel, segmentSummary, vietnamNotificationTime } from '../../notifications/services/notification-content';
 import { VerificationStatus } from '../../../common/enums/verification-status.enum';
 import { Injectable, Logger } from '@nestjs/common';
-import { createHash } from 'crypto';
 import { DataSource, In } from 'typeorm';
 import { Trip } from '../entities/trip.entity';
 import { TripStatus } from '../enums/trip-status.enum';
@@ -17,10 +17,6 @@ import { TripExpiredEvent } from '../events/trip-expired.event';
 import { TripNoShowDetectedEvent } from '../events/trip-no-show.event';
 import { TRIP_NO_SHOW_GRACE_MS } from '../queues/trip-lifecycle.constants';
 
-export function lifecycleNotificationId(type: string, key: string): string {
-  const hex = createHash('sha256').update(`${type}:${key}`).digest('hex');
-  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20, 32)}`;
-}
 
 @Injectable()
 export class TripNoShowService {

@@ -5,18 +5,18 @@ import {
   NotFoundException,
 } from "@nestjs/common";
 import { DataSource } from "typeorm";
-import { RedisService } from "../../../core/redis/redis.service";
-import { BoardingCodeService } from "../../bookings/services/boarding-code.service";
+import { RedisService } from "../../../../core/redis/redis.service";
+import { BoardingCodeService } from "../boarding-code.service";
 import {
   NotificationDeliveryService,
   CreatedNotification,
-} from "../../notifications/services/notification-delivery.service";
-import { segmentSummary } from "../../notifications/services/notification-content";
-import { lifecycleNotificationId } from "./trip-no-show.service";
-import { positionKey } from "./active-trip-query.service";
-import { isUsable, RouteProgress } from "./route-progress.engine";
-import { SettingsService } from "../../settings/services/settings.service";
-import { BOOKING_EVENTS } from "../../bookings/events/booking-event.constants";
+} from "../../../notifications/services/notification-delivery.service";
+import { segmentSummary } from "../../../notifications/services/notification-content";
+import { lifecycleNotificationId } from "../../../notifications/utils/lifecycle-notification-id";
+import { positionKey } from "../../../trips/utils/trip-position-key";
+import { isUsable, RouteProgress } from "../../../trips/engines/route-progress.engine";
+import { SettingsService } from "../../../settings/services/settings.service";
+import { BOOKING_EVENTS } from "../../events/booking-event.constants";
 
 @Injectable()
 export class TripInterruptionService {

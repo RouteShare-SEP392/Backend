@@ -116,3 +116,4 @@
 
 - Planned recurring and published-trip changes are audited for post-action admin oversight, not pre-approval or automatic fault/penalty; see the master context for required change and notification evidence.
 - Published route/time edits close at or within `tripEditCutoffMinutes` (default 30) before either the current or proposed departure, even without bookings. Recheck with database time under the trip lock; successful idempotent replays remain valid. Closing editing never cancels a trip; cancellation retains its separate reason/confirmation and historical BOARD guard.
+- TripsModule owns and exports route-candidate queries. Booking-owned journey/breakdown orchestration lives in bookings/services/journey; pure trip engines live in trips/engines. Shared notification ID and trip-position key helpers must not be imported from injectable services.

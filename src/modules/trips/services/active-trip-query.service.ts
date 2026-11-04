@@ -1,4 +1,5 @@
-import { journeyActionPolicy } from "./journey-action-policy.engine";
+import { positionKey } from "../utils/trip-position-key";
+import { journeyActionPolicy } from "../engines/journey-action-policy.engine";
 import { ActivePassengerContactService } from "./active-passenger-contact.service";
 import { Injectable, NotFoundException } from "@nestjs/common";
 import { DataSource } from "typeorm";
@@ -6,9 +7,8 @@ import { RedisService } from "../../../core/redis/redis.service";
 import { SettingsService } from "../../settings/services/settings.service";
 import { ActiveItineraryService } from "./active-itinerary.service";
 import { ActiveTripView } from "../dto/active-trip.dto";
-import { isUsable, RouteProgress } from "./route-progress.engine";
-import { estimateMilestones } from "./active-trip-eta.engine";
-export const positionKey = (tripId: string) => `active-trip:position:${tripId}`;
+import { isUsable, RouteProgress } from "../engines/route-progress.engine";
+import { estimateMilestones } from "../engines/active-trip-eta.engine";
 @Injectable()
 export class ActiveTripQueryService {
   constructor(

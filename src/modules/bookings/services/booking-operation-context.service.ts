@@ -8,12 +8,12 @@ import { DataSource, EntityManager } from "typeorm";
 import { RedisService } from "../../../core/redis/redis.service";
 import { SettingsService } from "../../settings/services/settings.service";
 import { ActiveItineraryService } from "../../trips/services/active-itinerary.service";
-import { positionKey } from "../../trips/services/active-trip-query.service";
+import { positionKey } from "../../trips/utils/trip-position-key";
 import {
   distanceMeters,
   isUsable,
   RouteProgress,
-} from "../../trips/services/route-progress.engine";
+} from "../../trips/engines/route-progress.engine";
 export interface OperationBooking {
   id: string;
   trip_id: string;

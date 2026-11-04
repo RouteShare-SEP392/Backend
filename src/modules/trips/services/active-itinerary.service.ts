@@ -1,6 +1,6 @@
 import { Injectable } from "@nestjs/common";
 import { DataSource, EntityManager } from "typeorm";
-import { RouteLegData } from "./route-progress.engine";
+import { RouteLegData } from "../engines/route-progress.engine";
 import { ActiveMilestone } from "../dto/active-trip.dto";
 @Injectable()
 export class ActiveItineraryService {

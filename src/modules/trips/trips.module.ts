@@ -89,6 +89,7 @@ import { TripLifecycleProcessor } from "./queues/trip-lifecycle.processor";
     TripLifecycleRecovery,
   ],
   exports: [
+    TripRouteCandidatesService,
     TripsService,
     BullModule,
     TripPositionService,

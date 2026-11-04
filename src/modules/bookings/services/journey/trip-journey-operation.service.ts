@@ -4,17 +4,17 @@ import {
   NotFoundException,
 } from "@nestjs/common";
 import { DataSource } from "typeorm";
-import { BookingOperationContextService } from "../../bookings/services/booking-operation-context.service";
-import { ActiveItineraryService } from "./active-itinerary.service";
-import { FinalizedFareService } from "../../bookings/services/finalized-fare.service";
+import { BookingOperationContextService } from "../booking-operation-context.service";
+import { ActiveItineraryService } from "../../../trips/services/active-itinerary.service";
+import { FinalizedFareService } from "../finalized-fare.service";
 import {
   NotificationDeliveryService,
   CreatedNotification,
-} from "../../notifications/services/notification-delivery.service";
-import { lifecycleNotificationId } from "./trip-no-show.service";
-import { BOOKING_EVENTS } from "../../bookings/events/booking-event.constants";
-import { segmentSummary } from "../../notifications/services/notification-content";
-import { BoardingCodeService } from "../../bookings/services/boarding-code.service";
+} from "../../../notifications/services/notification-delivery.service";
+import { lifecycleNotificationId } from "../../../notifications/utils/lifecycle-notification-id";
+import { BOOKING_EVENTS } from "../../events/booking-event.constants";
+import { segmentSummary } from "../../../notifications/services/notification-content";
+import { BoardingCodeService } from "../boarding-code.service";
 @Injectable()
 export class TripJourneyOperationService {
   constructor(

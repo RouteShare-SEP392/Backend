@@ -17,7 +17,7 @@ import {
   NotificationDeliveryService,
   CreatedNotification,
 } from "../../notifications/services/notification-delivery.service";
-import { lifecycleNotificationId } from "../../trips/services/trip-no-show.service";
+import { lifecycleNotificationId } from "../../notifications/utils/lifecycle-notification-id";
 import { segmentSummary } from "../../notifications/services/notification-content";
 import { EarlyDropoffQuoteDto } from "../dto/booking-settlement.dto";
 import { moneyCents, moneyText } from "../engines/finalized-fare.engine";
