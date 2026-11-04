@@ -5,13 +5,14 @@ import { DriverProfile } from '../drivers/entities/driver-profile.entity';
 import { UsersService } from './services/users.service';
 import { UsersResolver } from './users.resolver';
 import { DriversModule } from '../drivers/drivers.module';
+import { UserReviewCountsService } from './services/user-review-counts.service';
 
 @Module({
   imports: [
     TypeOrmModule.forFeature([User, DriverProfile]),
     forwardRef(() => DriversModule),
   ],
-  providers: [UsersService, UsersResolver],
+  providers: [UsersService, UsersResolver, UserReviewCountsService],
   exports: [UsersService, TypeOrmModule],
 })
 export class UsersModule {}

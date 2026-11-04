@@ -631,6 +631,7 @@ type Query {
   """Danh sách chuyến đi của tài xế hiện tại"""
   myPublishedTrips(status: TripStatus): [Trip!]!
   myReviewInvitations: [ReviewOpportunity!]!
+  myReviews(after: String, bookingId: ID, first: Int! = 20): ReviewHistoryPage!
   myTripPendingBookingCounts: [TripPendingBookingCount!]!
   myUpcomingBookings: [BookingDto!]!
 
@@ -972,6 +973,8 @@ type User {
   phone: String
   ratingAsDriver: Float!
   ratingAsPassenger: Float!
+  reviewCountAsDriver: Int!
+  reviewCountAsPassenger: Int!
   role: UserRole!
   status: UserStatus!
   totalRidesAsDriver: Int!
@@ -1052,4 +1055,24 @@ type VerifyOtpResponse {
   message: String
   resetToken: String
   success: Boolean!
+}
+type ReviewHistoryItem {
+  id: ID!
+  bookingId: ID!
+  tripId: ID!
+  role: String!
+  revieweeName: String!
+  rating: Int!
+  feedbackCodes: [String!]!
+  comment: String
+  createdAt: DateTime!
+  plannedPickupTime: DateTime!
+  pickupLabel: String!
+  dropoffLabel: String!
+  seats: Int!
+}
+type ReviewHistoryPage {
+  items: [ReviewHistoryItem!]!
+  hasNextPage: Boolean!
+  endCursor: String
 }

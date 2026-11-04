@@ -95,6 +95,12 @@ export class User {
   ratingAsPassenger: number;
 
   @Field(() => Int)
+  reviewCountAsDriver: number;
+
+  @Field(() => Int)
+  reviewCountAsPassenger: number;
+
+  @Field(() => Int)
   @Column({ name: 'total_rides_as_driver', default: 0 })
   totalRidesAsDriver: number;
 

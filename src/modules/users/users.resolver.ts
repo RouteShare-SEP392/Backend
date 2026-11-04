@@ -1,4 +1,17 @@
-import { Resolver, Query, Mutation, Args, ResolveField, Parent } from '@nestjs/graphql';
+import {
+  Resolver,
+  Query,
+  Mutation,
+  Args,
+  ResolveField,
+  Parent,
+  Context,
+  Int,
+} from '@nestjs/graphql';
+import {
+  UserReviewCountsService,
+  ReviewCountsContext,
+} from './services/user-review-counts.service';
 import { UseGuards } from '@nestjs/common';
 import { UsersService } from './services/users.service';
 import { User } from './entities/user.entity';
@@ -16,7 +29,28 @@ export class UsersResolver {
     private readonly usersService: UsersService,
     private readonly driversService: DriversService,
     private readonly storageService: StorageService,
+    private readonly reviewCounts: UserReviewCountsService,
   ) {}
+
+  @ResolveField(() => Int)
+  async reviewCountAsDriver(
+    @Parent() user: User,
+    @Context() context: ReviewCountsContext,
+  ): Promise<number> {
+    const load = (context.userReviewCounts ??=
+      this.reviewCounts.createLoader());
+    return (await load(user.id)).driver;
+  }
+
+  @ResolveField(() => Int)
+  async reviewCountAsPassenger(
+    @Parent() user: User,
+    @Context() context: ReviewCountsContext,
+  ): Promise<number> {
+    const load = (context.userReviewCounts ??=
+      this.reviewCounts.createLoader());
+    return (await load(user.id)).passenger;
+  }
 
   @Query(() => User, {
     description: 'Lấy thông tin tài khoản người dùng hiện tại',
