@@ -1,3 +1,5 @@
+import { TripsService } from "../services/trips.service";
+import { TripStop } from "../entities/trip-stop.entity";
 import { OperationEvidenceCleanupService } from "../services/operation-evidence-cleanup.service";
 import {
   compactLabel,
@@ -33,6 +35,7 @@ export class TripLifecycleProcessor extends WorkerHost {
     private readonly delivery: NotificationDeliveryService,
     private readonly noShow: TripNoShowService,
     @Optional() private readonly evidence?: OperationEvidenceCleanupService,
+    @Optional() private readonly trips?: TripsService,
   ) {
     super();
   }
@@ -47,6 +50,7 @@ export class TripLifecycleProcessor extends WorkerHost {
         return this.handleNoShowCheck(job.data as TripNoShowCheckPayload);
       case JOB_TRIP_LIFECYCLE_RECOVERY:
         await this.noShow.recover();
+        await this.trips?.recoverLifecycleJobs();
         return this.evidence?.clean();
       default:
         this.logger.warn(`Không nhận diện được job type: ${job.name}`);
@@ -57,33 +61,35 @@ export class TripLifecycleProcessor extends WorkerHost {
   async handleDepartureReminder(
     data: TripDepartureReminderPayload,
   ): Promise<void> {
-    const { tripId } = data;
-    const trip = await this.dataSource.getRepository(Trip).findOne({
-      where: { id: tripId },
-      relations: ["stops"],
-    });
-
-    if (
-      !trip ||
-      trip.status !== TripStatus.PUBLISHED ||
-      trip.departureTime.getTime() <= Date.now()
-    ) {
-      return;
-    }
-
-    this.logger.log(
-      `Gửi nhắc nhở xuất phát trước 15 phút cho chuyến xe ${tripId}`,
-    );
-    const stops = [...(trip.stops ?? [])].sort(
-      (a, b) => a.sequenceOrder - b.sequenceOrder,
-    );
-    const route = `${compactLabel(stops[0]?.stopName, "Điểm xuất phát")} → ${compactLabel(stops.at(-1)?.stopName, "Điểm đến")}`;
-    const created = await this.dataSource.transaction((manager) =>
-      this.delivery.persist(manager, {
-        eventId: lifecycleNotificationId("trip.departure.reminder", trip.id),
+    const created = await this.dataSource.transaction(async (manager) => {
+      const trip = await manager.findOne(Trip, {
+        where: { id: data.tripId },
+        lock: { mode: "pessimistic_write" },
+      });
+      const revision = trip?.revision ?? 1;
+      if (
+        !trip ||
+        trip.status !== TripStatus.PUBLISHED ||
+        revision !== (data.revision ?? 1) ||
+        (data.departureTime &&
+          trip.departureTime.toISOString() !== data.departureTime) ||
+        trip.departureTime.getTime() <= Date.now() ||
+        trip.departureTime.getTime() > Date.now() + 15 * 60000
+      )
+        return [];
+      const stops = await manager.find(TripStop, {
+        where: { tripId: trip.id },
+        order: { sequenceOrder: "ASC" },
+      });
+      const route = `${compactLabel(stops[0]?.stopName, "Điểm xuất phát")} → ${compactLabel(stops.at(-1)?.stopName, "Điểm đến")}`;
+      return this.delivery.persist(manager, {
+        eventId: lifecycleNotificationId(
+          "trip.departure.reminder",
+          revision === 1 ? trip.id : `${trip.id}:v${revision}`,
+        ),
         type: "trip.departure.reminder",
         tripId: trip.id,
-        aggregateVersion: 1,
+        aggregateVersion: revision,
         messages: [
           {
             recipientId: trip.driverId,
@@ -91,8 +97,8 @@ export class TripLifecycleProcessor extends WorkerHost {
             body: `${route} · Khởi hành ${vietnamNotificationTime(trip.departureTime)}. Vui lòng chuẩn bị đón khách đúng giờ.`,
           },
         ],
-      }),
-    );
+      });
+    });
     await this.delivery.enqueueCreated(created);
   }
 

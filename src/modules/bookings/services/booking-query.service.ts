@@ -17,7 +17,6 @@ const FIELDS = `CASE WHEN b.fare_status<>'FINALIZED' THEN 'UNFINALIZED' WHEN b.n
  (SELECT occurred_at FROM booking_stop_events e WHERE e.booking_id=b.id AND event_type='BOARD') AS "boardedAt",
  (SELECT occurred_at FROM booking_stop_events e WHERE e.booking_id=b.id AND event_type='ALIGHT') AS "alightedAt",b.id,b.booking_code AS "bookingCode",b.trip_id AS "tripId",b.status,
   b.seats_booked AS "seatsBooked",b.estimated_total_amount AS "estimatedTotalAmount",
-  b.planned_pickup_time AS "plannedPickupTime",b.planned_dropoff_time AS "plannedDropoffTime",
   b.pickup_label AS "pickupLabel",b.dropoff_label AS "dropoffLabel",
   b.expires_at AS "expiresAt",b.requested_at AS "requestedAt",
   b.rejection_reason_code AS "rejectionReasonCode",

@@ -19,3 +19,28 @@ export class CancelDriverTripInput {
   @Field(() => ID) @IsUUID("4") clientRequestId: string;
   @Field() @IsString() @MaxLength(200) explanation: string;
 }
+@InputType()
+export class PreviewTripChangeInput {
+  @Field(() => ID) @IsUUID("4") tripId: string;
+  @Field(() => Int) @IsInt() @Min(1) expectedRevision: number;
+  @Field(() => Date) @Type(() => Date) @IsDate() departureTime: Date;
+  @Field(() => CreateTripInput, { nullable: true })
+  @IsOptional()
+  @ValidateNested()
+  @Type(() => CreateTripInput)
+  route?: CreateTripInput;
+}
+@InputType()
+export class ChangeTripInput extends PreviewTripChangeInput {
+  @Field(() => ID) @IsUUID("4") clientRequestId: string;
+  @Field() @IsString() previewFingerprint: string;
+  @Field({ nullable: true })
+  @IsOptional()
+  @IsBoolean()
+  confirmReplacement?: boolean;
+  @Field({ nullable: true })
+  @IsOptional()
+  @IsString()
+  @MaxLength(200)
+  explanation?: string;
+}

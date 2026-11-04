@@ -1,4 +1,5 @@
 export const BOOKING_EVENTS = {
+  SCHEDULE_CHANGED: "booking.schedule_changed",
   REQUESTED: "booking.requested",
   CONFIRMED: "booking.confirmed",
   REJECTED: "booking.rejected",

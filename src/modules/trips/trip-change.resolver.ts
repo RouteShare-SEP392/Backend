@@ -5,8 +5,10 @@ import { GqlJwtGuard } from "../../common/guards/gql-jwt.guard";
 import { TripChangeService } from "./services/trip-change.service";
 import {
   CancelDriverTripInput,
+  ChangeTripInput,
+  PreviewTripChangeInput,
 } from "./dto/trip-change.input";
-import { TripChangeResult } from "./dto/trip-change.dto";
+import { TripChangePreview, TripChangeResult } from "./dto/trip-change.dto";
 @Resolver()
 @UseGuards(GqlJwtGuard)
 export class TripChangeResolver {
@@ -16,5 +18,17 @@ export class TripChangeResolver {
     @Args("input") input: CancelDriverTripInput,
   ) {
     return this.service.cancelTrip(owner, input);
+  }
+  @Query(() => TripChangePreview) previewTripChange(
+    @CurrentUser("id") owner: string,
+    @Args("input") input: PreviewTripChangeInput,
+  ) {
+    return this.service.previewTripChange(owner, input);
+  }
+  @Mutation(() => TripChangeResult) changeDriverTrip(
+    @CurrentUser("id") owner: string,
+    @Args("input") input: ChangeTripInput,
+  ) {
+    return this.service.changeTrip(owner, input);
   }
 }

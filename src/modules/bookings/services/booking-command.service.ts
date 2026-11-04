@@ -469,9 +469,13 @@ export class BookingCommandService {
         booking.cancellationExplanation = explanation || undefined;
         booking.cancellationReasonCode =
           actorId === booking.passengerId
-            ? booking.lateCancellationEligibleAt
-              ? "PICKUP_DELAYED"
-              : "PASSENGER_CANCELLED"
+            ? booking.originalAcceptedPickupTime &&
+              booking.originalAcceptedPickupTime.getTime() !==
+                booking.plannedPickupTime.getTime()
+              ? "DRIVER_SCHEDULE_CHANGED"
+              : booking.lateCancellationEligibleAt
+                ? "PICKUP_DELAYED"
+                : "PASSENGER_CANCELLED"
             : "DRIVER_CANCELLED";
         booking.cancellationReason = explanation || null;
         const work = await this.applyTransition(

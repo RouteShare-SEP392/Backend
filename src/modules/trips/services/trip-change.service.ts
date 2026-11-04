@@ -9,6 +9,7 @@ import { DataSource, EntityManager, In } from "typeorm";
 import { RedisService } from "../../../core/redis/redis.service";
 import { Trip } from "../entities/trip.entity";
 import { TripChange } from "../entities/trip-change.entity";
+import { TripRouteLeg } from "../entities/trip-route-leg.entity";
 import { TripStop } from "../entities/trip-stop.entity";
 import { RecurringTripOccurrence } from "../entities/recurring-trip-occurrence.entity";
 import { TripStatus } from "../enums/trip-status.enum";
@@ -26,14 +27,19 @@ import {
 } from "../../notifications/services/notification-content";
 import { TripScheduleService } from "./trip-schedule.service";
 import {
+  PreparedTrip,
   TripPublicationService,
 } from "./trip-publication.service";
 import { TripsService } from "./trips.service";
 import { lifecycleNotificationId } from "./trip-no-show.service";
 import {
   CancelDriverTripInput,
+  ChangeTripInput,
+  PreviewTripChangeInput,
 } from "../dto/trip-change.input";
-import { TripChangeResult } from "../dto/trip-change.dto";
+import { TripChangePreview, TripChangeResult } from "../dto/trip-change.dto";
+import { classifyTripChange } from "../engines/trip-change.engine";
+import { rebasePreparedTrip } from "../engines/recurring-trip.engine";
 
 @Injectable()
 export class TripChangeService {
@@ -317,6 +323,404 @@ export class TripChangeService {
     if (outcome.created.length)
       await this.delivery.enqueueCreated(outcome.created);
     void this.cleanup(outcome.bookings);
+    return outcome.result;
+  }
+  private async preparedFromTrip(trip: Trip): Promise<PreparedTrip> {
+    const saved = await this.trips.findTripById(trip.id);
+    const legs = await this.db
+      .getRepository(TripRouteLeg)
+      .find({ where: { tripId: trip.id }, order: { sequenceOrder: "ASC" } });
+    const stops = [...saved.stops].sort(
+      (a, b) => a.sequenceOrder - b.sequenceOrder,
+    );
+    if (!saved.pricing || stops.length < 2 || legs.length !== stops.length - 1)
+      throw new BadRequestException(
+        "Thiếu dữ liệu lịch trình đã lưu. Không thể đổi giờ.",
+      );
+    const point = (s: TripStop) => ({
+      stopName: s.stopName,
+      stopAddress: s.stopAddress,
+      latitude: Number(s.latitude),
+      longitude: Number(s.longitude),
+    });
+    const policy = await this.settings.getAppSettings();
+    return {
+      ownerId: trip.driverId,
+      input: {
+        vehicleId: trip.vehicleId,
+        departureTime: trip.departureTime,
+        totalSeatsOffered: trip.totalSeatsOffered,
+        luggageAllowed: trip.luggageAllowed,
+        isInstantBooking: trip.isInstantBooking,
+        driverNotes: trip.driverNotes,
+        origin: point(stops[0]),
+        destination: point(stops.at(-1)!),
+        waypoints: stops.slice(1, -1).map((s) => ({
+          ...point(s),
+          plannedDepartureTime: s.plannedDepartureTime,
+        })),
+        costPerKm: Number(saved.pricing.baseCostPerKm),
+      },
+      vehicle: saved.vehicle!,
+      settings: policy,
+      departureDate: trip.departureTime,
+      arrivalDate: trip.estimatedArrivalTime,
+      totalEstimatedFare: Number(saved.pricing.totalEstimatedFare),
+      route: {
+        distanceKm: Number(trip.totalDistanceKm),
+        distanceMeters: Math.round(Number(trip.totalDistanceKm) * 1000),
+        durationMinutes: trip.totalDurationMinutes,
+        durationSeconds: legs.reduce((n, l) => n + l.durationSeconds, 0),
+        polyline: trip.routePolyline,
+        points: trip.routeGeometry.coordinates.map(([longitude, latitude]) => ({
+          latitude,
+          longitude,
+        })),
+        legs: legs.map((l) => ({
+          sequenceOrder: l.sequenceOrder,
+          distanceMeters: l.distanceMeters,
+          durationSeconds: l.durationSeconds,
+          polyline: "",
+          points: l.geometry.coordinates.map(([longitude, latitude]) => ({
+            latitude,
+            longitude,
+          })),
+        })),
+      },
+      schedule: {
+        totalDurationMinutes: trip.totalDurationMinutes,
+        estimatedArrivalTime: trip.estimatedArrivalTime,
+        stops: stops.map((s) => ({
+          sequenceOrder: s.sequenceOrder,
+          plannedArrivalTime: s.plannedArrivalTime,
+          plannedDepartureTime: s.plannedDepartureTime,
+        })),
+      },
+    };
+  }
+  private assertFrozen(trip: Trip, prepared: PreparedTrip): void {
+    const input = prepared.input;
+    if (
+      input.vehicleId !== trip.vehicleId ||
+      input.totalSeatsOffered !== trip.totalSeatsOffered ||
+      input.isInstantBooking !== trip.isInstantBooking ||
+      input.costPerKm !== Number(trip.pricing?.baseCostPerKm)
+    )
+      throw new BadRequestException(
+        "Không được đổi xe, số ghế, đơn giá hoặc chế độ duyệt sau khi đăng.",
+      );
+  }
+  private routeChanged(
+    trip: Trip,
+    input?: PreviewTripChangeInput["route"],
+  ): boolean {
+    if (!input) return false;
+    const stops = [...trip.stops].sort(
+      (a, b) => a.sequenceOrder - b.sequenceOrder,
+    );
+    const chosen = [
+      input.origin,
+      ...(input.waypoints ?? []),
+      input.destination,
+    ];
+    if (stops.length !== chosen.length) return true;
+    return stops.some((stop, index) => {
+      const point = chosen[index];
+      if (
+        Number(stop.latitude) !== point.latitude ||
+        Number(stop.longitude) !== point.longitude
+      )
+        return true;
+      if (index === 0 || index === stops.length - 1) return false;
+      const departure = input.waypoints?.[index - 1].plannedDepartureTime;
+      const proposed = departure
+        ? new Date(departure).getTime() -
+          new Date(input.departureTime).getTime()
+        : stop.plannedArrivalTime.getTime() - trip.departureTime.getTime();
+      return (
+        proposed !==
+        stop.plannedDepartureTime.getTime() - trip.departureTime.getTime()
+      );
+    });
+  }
+  private previewValue(
+    trip: Trip,
+    input: PreviewTripChangeInput,
+    bookings: Booking[],
+    tolerance: number,
+    routeDigest: string,
+    routeChanged: boolean,
+  ): TripChangePreview {
+    const reasonCode = classifyTripChange(
+      trip.originalDepartureTime ?? trip.departureTime,
+      input.departureTime,
+      tolerance,
+      routeChanged,
+    );
+    const previewFingerprint = this.digest([
+      trip.id,
+      trip.revision ?? 1,
+      trip.departureTime.toISOString(),
+      input.departureTime.toISOString(),
+      tolerance,
+      routeDigest,
+      bookings.map((b) => [b.id, b.status, b.transitionVersion]),
+    ]);
+    return {
+      tripId: trip.id,
+      revision: trip.revision ?? 1,
+      originalDepartureTime: trip.originalDepartureTime ?? trip.departureTime,
+      previousDepartureTime: trip.departureTime,
+      proposedDepartureTime: input.departureTime,
+      toleranceMinutes: tolerance,
+      pendingCount: bookings.filter((b) => b.status === BookingStatus.PENDING)
+        .length,
+      confirmedCount: bookings.filter(
+        (b) => b.status === BookingStatus.CONFIRMED,
+      ).length,
+      requiresReplacement: reasonCode !== "RETIME",
+      reasonCode,
+      previewFingerprint,
+    };
+  }
+  async previewTripChange(
+    ownerId: string,
+    input: PreviewTripChangeInput,
+  ): Promise<TripChangePreview> {
+    const reference = await this.trips.findTripById(input.tripId);
+    if (reference.driverId !== ownerId)
+      throw new NotFoundException("Không tìm thấy chuyến đi.");
+    if (input.route)
+      this.assertFrozen(reference, { input: input.route } as PreparedTrip);
+    const routeChanged = this.routeChanged(
+      reference,
+      input.route
+        ? { ...input.route, departureTime: input.departureTime }
+        : undefined,
+    );
+    const prepared =
+      input.route && routeChanged
+        ? await this.publication.prepare(ownerId, {
+            ...input.route,
+            departureTime: input.departureTime,
+          })
+        : rebasePreparedTrip(
+            await this.preparedFromTrip(reference),
+            input.departureTime,
+          );
+    return this.db.transaction(async (m) => {
+      const trip = await this.locked(m, ownerId, input.tripId);
+      this.checkRevision(trip, input.expectedRevision);
+      if (trip.status !== TripStatus.PUBLISHED)
+        throw new ConflictException(
+          "Chỉ sửa lộ trình hoặc giờ trước khi bắt đầu chuyến.",
+        );
+      trip.pricing = reference.pricing;
+      this.assertFrozen(trip, prepared);
+      const policy = await this.publication.assertReady(
+        m,
+        ownerId,
+        prepared,
+        trip.id,
+      );
+      return this.previewValue(
+        trip,
+        input,
+        await this.activeBookings(m, trip.id),
+        policy.tripScheduleChangeToleranceMinutes,
+        this.digest(prepared.input),
+        routeChanged,
+      );
+    });
+  }
+  async changeTrip(
+    ownerId: string,
+    input: ChangeTripInput,
+  ): Promise<TripChangeResult> {
+    const fingerprint = this.digest([
+      input.tripId,
+      input.expectedRevision,
+      input.departureTime.toISOString(),
+      input.route ?? null,
+      input.previewFingerprint,
+      Boolean(input.confirmReplacement),
+      input.explanation?.trim() ?? "",
+    ]);
+    // Replay before Directions/eligibility work, including after the old trip is canceled.
+    const previous = await this.db.getRepository(TripChange).findOne({
+      where: { actorId: ownerId, clientRequestId: input.clientRequestId },
+    });
+    if (previous) {
+      if (previous.fingerprint !== fingerprint)
+        throw new ConflictException(
+          "Mã yêu cầu đã được dùng cho thay đổi khác.",
+        );
+      return this.result(previous);
+    }
+    const reference = await this.trips.findTripById(input.tripId);
+    if (reference.driverId !== ownerId)
+      throw new NotFoundException("Không tìm thấy chuyến đi.");
+    if (input.route)
+      this.assertFrozen(reference, { input: input.route } as PreparedTrip);
+    const routeChanged = this.routeChanged(
+      reference,
+      input.route
+        ? { ...input.route, departureTime: input.departureTime }
+        : undefined,
+    );
+    const prepared =
+      input.route && routeChanged
+        ? await this.publication.prepare(ownerId, {
+            ...input.route,
+            departureTime: input.departureTime,
+          })
+        : rebasePreparedTrip(
+            await this.preparedFromTrip(reference),
+            input.departureTime,
+          );
+    const outcome = await this.db.transaction(async (m) => {
+      const prior = await this.prior(
+        m,
+        ownerId,
+        input.clientRequestId,
+        fingerprint,
+      );
+      if (prior)
+        return {
+          result: this.result(prior),
+          created: [],
+          cleanup: [],
+          schedule: undefined,
+        };
+      const trip = await this.locked(m, ownerId, input.tripId);
+      this.checkRevision(trip, input.expectedRevision);
+      if (trip.status !== TripStatus.PUBLISHED)
+        throw new ConflictException(
+          "Chỉ sửa lộ trình hoặc giờ trước khi bắt đầu chuyến.",
+        );
+      trip.pricing = reference.pricing;
+      this.assertFrozen(trip, prepared);
+      const policy = await this.publication.assertReady(
+        m,
+        ownerId,
+        prepared,
+        trip.id,
+      );
+      const bookings = await this.activeBookings(m, trip.id);
+      const preview = this.previewValue(
+        trip,
+        input,
+        bookings,
+        policy.tripScheduleChangeToleranceMinutes,
+        this.digest(prepared.input),
+        routeChanged,
+      );
+      if (preview.previewFingerprint !== input.previewFingerprint)
+        throw new ConflictException(
+          "Lịch hoặc đặt chỗ đã thay đổi. Vui lòng xem lại trước khi xác nhận.",
+        );
+      if (preview.requiresReplacement && !input.confirmReplacement)
+        throw new BadRequestException(
+          "Cần xác nhận hủy các đặt chỗ và tạo chuyến thay thế.",
+        );
+      const before = await this.auditBefore(m, trip, bookings),
+        clock = await this.clock(m),
+        created: CreatedNotification[] = [];
+      let replacement: Trip | undefined;
+      if (preview.requiresReplacement) {
+        throw new ConflictException("Thay đổi này yêu cầu tạo chuyến thay thế.");
+      } else {
+        const delta =
+          input.departureTime.getTime() - trip.departureTime.getTime();
+        if (!delta)
+          throw new BadRequestException("Giờ khởi hành không thay đổi.");
+        trip.originalDepartureTime ??= trip.departureTime;
+        trip.departureTime = new Date(input.departureTime);
+        trip.estimatedArrivalTime = new Date(
+          trip.estimatedArrivalTime.getTime() + delta,
+        );
+        trip.revision = (trip.revision ?? 1) + 1;
+        await m.save(Trip, trip);
+        await m.query(
+          "UPDATE trip_stops SET planned_arrival_time=planned_arrival_time+$2::double precision*interval '1 millisecond',planned_departure_time=planned_departure_time+$2::double precision*interval '1 millisecond' WHERE trip_id=$1",
+          [trip.id, delta],
+        );
+        for (const b of bookings) {
+          if (
+            b.status === BookingStatus.PENDING &&
+            b.expiresAt &&
+            b.expiresAt.getTime() <= clock.getTime()
+          ) {
+            b.status = BookingStatus.EXPIRED;
+            b.transitionVersion += 1;
+            await m.save(Booking, b);
+            created.push(
+              ...(await this.bookingNotice(
+                m,
+                trip,
+                b,
+                BOOKING_EVENTS.EXPIRED,
+                "Yêu cầu đặt chỗ đã hết hạn",
+                "Yêu cầu đã hết hạn trước khi tài xế đổi giờ.",
+              )),
+            );
+            continue;
+          }
+          const old = b.plannedPickupTime;
+          b.originalAcceptedPickupTime ??= old;
+          b.plannedPickupTime = new Date(old.getTime() + delta);
+          b.plannedDropoffTime = new Date(
+            b.plannedDropoffTime.getTime() + delta,
+          );
+          if (b.expiresAt)
+            b.expiresAt = new Date(b.expiresAt.getTime() + delta);
+          b.transitionVersion += 1;
+          await m.save(Booking, b);
+          created.push(
+            ...(await this.bookingNotice(
+              m,
+              trip,
+              b,
+              BOOKING_EVENTS.SCHEDULE_CHANGED,
+              "Giờ đón đã thay đổi",
+              `Giờ cũ ${vietnamNotificationTime(old)} → ${vietnamNotificationTime(b.plannedPickupTime)}. Bạn có thể hủy trước khi lên xe nếu không phù hợp.`,
+            )),
+          );
+        }
+      }
+      const change = await m.save(
+        TripChange,
+        m.create(TripChange, {
+          tripId: trip.id,
+          actorId: ownerId,
+          clientRequestId: input.clientRequestId,
+          fingerprint,
+          revision: trip.revision,
+          reasonCode: preview.reasonCode,
+          explanation: input.explanation?.trim(),
+          beforeValues: before,
+          afterValues: {
+            ...this.snapshot(replacement ?? trip),
+            replacementTripId: replacement?.id,
+            notificationIds: created.map((n) => n.id),
+          },
+          affectedBookingIds: bookings.map((b) => b.id),
+          replacementTripId: replacement?.id,
+          toleranceMinutes: policy.tripScheduleChangeToleranceMinutes,
+        }),
+      );
+      return {
+        result: this.result(change),
+        created,
+        cleanup: replacement ? bookings : [],
+        schedule: replacement ?? trip,
+      };
+    });
+    if (outcome.created.length)
+      await this.delivery.enqueueCreated(outcome.created);
+    void this.cleanup(outcome.cleanup);
+    if (outcome.schedule)
+      await this.trips.scheduleTripLifecycleJobs(outcome.schedule, ownerId);
     return outcome.result;
   }
 }

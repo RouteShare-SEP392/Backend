@@ -2,6 +2,7 @@ import { resolveSettings, SETTINGS_REGISTRY } from "./settings.registry";
 describe("typed effective settings", () => {
   it("defaults each missing row, including the stop limit", () => {
     expect(resolveSettings([])).toMatchObject({
+      tripScheduleChangeToleranceMinutes: 30,
       minCostPerKm: 800,
       maxCostPerKm: 2500,
       defaultSearchRadiusMeters: 5000,
@@ -78,5 +79,22 @@ it("validates the per-booking platform fee default and precision", () => {
   for (const settingValue of ["-1", "101", "10.001"])
     expect(() =>
       resolveSettings([{ settingKey: "platform_fee_percent", settingValue }]),
+    ).toThrow();
+});
+
+it("validates schedule tolerance as a server-owned nonnegative whole minute value", () => {
+  expect(
+    resolveSettings([
+      {
+        settingKey: "trip.schedule_change_tolerance_minutes",
+        settingValue: "0",
+      },
+    ]).tripScheduleChangeToleranceMinutes,
+  ).toBe(0);
+  for (const settingValue of ["-1", "1.5", "NaN"])
+    expect(() =>
+      resolveSettings([
+        { settingKey: "trip.schedule_change_tolerance_minutes", settingValue },
+      ]),
     ).toThrow();
 });

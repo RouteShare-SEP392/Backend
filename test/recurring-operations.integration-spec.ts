@@ -316,6 +316,33 @@ it("rolls back every date when persistence fails on the second generated trip", 
     (await db.query("SELECT state FROM recurring_trip_attempts"))[0].state,
   ).toBe("FAILED");
 });
+it("retimes appointments and persists real inbox/outbox atomically while preserving booking baselines", async () => {
+  const trip = await trips.createTrip(driver.id, input()),
+    b = await booking(trip);
+  const request = {
+    tripId: trip.id,
+    expectedRevision: 1,
+    departureTime: new Date(trip.departureTime.getTime() + 20 * 60000),
+  };
+  const preview = await changes.previewTripChange(driver.id, request);
+  await changes.changeTrip(driver.id, {
+    ...request,
+    clientRequestId: randomUUID(),
+    previewFingerprint: preview.previewFingerprint,
+  });
+  const saved = await db.getRepository(Booking).findOneByOrFail({ id: b.id });
+  expect(
+    saved.plannedPickupTime.getTime() - b.plannedPickupTime.getTime(),
+  ).toBe(20 * 60000);
+  expect(saved.originalAcceptedPickupTime).toEqual(b.plannedPickupTime);
+  expect(
+    (await db.query("SELECT count(*)::int n FROM notifications"))[0].n,
+  ).toBe(2);
+  expect(
+    (await db.query("SELECT count(*)::int n FROM notification_push_outbox"))[0]
+      .n,
+  ).toBe(2);
+});
 it("cannot both commit BOARD and ordinary cancellation during a race", async () => {
   const trip = await trips.createTrip(driver.id, input()),
     b = await booking(trip);

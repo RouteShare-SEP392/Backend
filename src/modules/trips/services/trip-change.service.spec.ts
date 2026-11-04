@@ -91,3 +91,97 @@ test("wrong owner or stale revision cannot cancel", async () => {
   expect(b.manager.save).not.toHaveBeenCalled();
 });
 
+function editable() {
+  const ctx = setup();
+  ctx.trip.status = TripStatus.PUBLISHED;
+  ctx.trip.originalDepartureTime = new Date(ctx.trip.departureTime);
+  ctx.trip.estimatedArrivalTime = new Date("2026-11-05T02:00:00Z");
+  ctx.trip.pricing = { baseCostPerKm: 1200 };
+  ctx.trip.totalSeatsOffered = 3;
+  ctx.trip.isInstantBooking = false;
+  ctx.booking.plannedDropoffTime = new Date("2026-11-05T01:50:00Z");
+  const policy = { tripScheduleChangeToleranceMinutes: 30 };
+  const prepared: any = {
+    ownerId: "d",
+    input: {
+      vehicleId: "v",
+      totalSeatsOffered: 3,
+      costPerKm: 1200,
+      isInstantBooking: false,
+      departureTime: ctx.trip.departureTime,
+    },
+    departureDate: ctx.trip.departureTime,
+    arrivalDate: ctx.trip.estimatedArrivalTime,
+    route: {},
+    schedule: {
+      stops: [],
+      estimatedArrivalTime: ctx.trip.estimatedArrivalTime,
+    },
+  };
+  jest
+    .spyOn(ctx.service as any, "preparedFromTrip")
+    .mockResolvedValue(prepared);
+  (ctx.service as any).trips = {
+    findTripById: jest.fn(async () => ctx.trip),
+    scheduleTripLifecycleJobs: jest.fn(),
+  };
+  (ctx.service as any).settings = {
+    getAppSettings: jest.fn(async () => policy),
+  };
+  (ctx.service as any).publication = {
+    assertReady: jest.fn(async () => policy),
+    write: jest.fn(async () => ({
+      ...ctx.trip,
+      id: "new",
+      revision: 1,
+      status: TripStatus.PUBLISHED,
+    })),
+  };
+  ctx.db.getRepository = () => ({ findOne: jest.fn(async () => null) });
+  ctx.manager.update = jest.fn();
+  return ctx;
+}
+test("retiming preserves accepted appointment and expires already-due pending requests", async () => {
+  const ctx = editable();
+  ctx.booking.status = BookingStatus.PENDING;
+  ctx.booking.expiresAt = new Date("2026-11-05T01:00:00Z");
+  const change = {
+    tripId: "t",
+    expectedRevision: 1,
+    departureTime: new Date("2026-11-05T01:20:00Z"),
+  };
+  const preview = await ctx.service.previewTripChange("d", change);
+  await ctx.service.changeTrip("d", {
+    ...change,
+    clientRequestId: "k2",
+    previewFingerprint: preview.previewFingerprint,
+  });
+  expect(ctx.booking.status).toBe(BookingStatus.EXPIRED);
+  expect(ctx.booking.plannedPickupTime.toISOString()).toBe(
+    "2026-11-05T01:10:00.000Z",
+  );
+  expect(ctx.trip.originalDepartureTime.toISOString()).toBe(
+    "2026-11-05T01:00:00.000Z",
+  );
+});
+test("retiming confirmed bookings keeps their own baseline and changes current appointment", async () => {
+  const ctx = editable();
+  ctx.booking.originalAcceptedPickupTime = new Date("2026-11-05T01:08:00Z");
+  const change = {
+    tripId: "t",
+    expectedRevision: 1,
+    departureTime: new Date("2026-11-05T01:20:00Z"),
+  };
+  const preview = await ctx.service.previewTripChange("d", change);
+  await ctx.service.changeTrip("d", {
+    ...change,
+    clientRequestId: "k2",
+    previewFingerprint: preview.previewFingerprint,
+  });
+  expect(ctx.booking.plannedPickupTime.toISOString()).toBe(
+    "2026-11-05T01:30:00.000Z",
+  );
+  expect(ctx.booking.originalAcceptedPickupTime.toISOString()).toBe(
+    "2026-11-05T01:08:00.000Z",
+  );
+});
