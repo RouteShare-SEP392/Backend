@@ -1,5 +1,10 @@
 import { TripPublicationService } from "./services/trip-publication.service";
 import { TripScheduleService } from "./services/trip-schedule.service";
+import { RecurringTripsService } from "./services/recurring-trips.service";
+import { RecurringTripsResolver } from "./recurring-trips.resolver";
+import { RecurringTripTemplate } from "./entities/recurring-trip-template.entity";
+import { RecurringTripBatch } from "./entities/recurring-trip-batch.entity";
+import { RecurringTripOccurrence } from "./entities/recurring-trip-occurrence.entity";
 import { OperationEvidenceCleanupService } from "./services/operation-evidence-cleanup.service";
 import { ActiveTripsResolver } from "./active-trips.resolver";
 import { TripOperationService } from "./services/trip-operation.service";
@@ -39,6 +44,9 @@ import { TripLifecycleProcessor } from "./queues/trip-lifecycle.processor";
       TripPricing,
       TripRouteLeg,
       TripLeg,
+      RecurringTripTemplate,
+      RecurringTripBatch,
+      RecurringTripOccurrence,
     ]),
     BullModule.registerQueue({
       name: TRIP_LIFECYCLE_QUEUE,
@@ -52,6 +60,8 @@ import { TripLifecycleProcessor } from "./queues/trip-lifecycle.processor";
   providers: [
     TripPublicationService,
     TripScheduleService,
+    RecurringTripsService,
+    RecurringTripsResolver,
     OperationEvidenceCleanupService,
     ActiveTripsResolver,
     TripOperationService,
