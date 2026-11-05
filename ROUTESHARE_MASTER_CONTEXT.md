@@ -20,6 +20,10 @@ Commit convention (confirmed 29/10/2026): use natural English Conventional Commi
 
 ## 2. SYSTEM ARCHITECTURE & TECH STACK
 
+- Runtime UI and services must not fabricate trips, bookings, messages, personal places/contacts, balances, fares, upload URLs or successful provider actions. Use real API/user-entered data or explicit unavailable/empty states. Approved exceptions: retain local frequent-route presets and prefilled search endpoints; these are not published trips or bookings. Unit-test doubles belong only to tests. SOS currently offers dialer assistance only; no simulated SMS, recording or admin alert. Unconfigured storage rejects upload/read requests instead of returning mock URLs.
+
+- Recurring batches select exactly one nearest occurrence per chosen weekday in Vietnam time: include today only if its departure meets the configured minimum lead; otherwise use the same weekday next week. Never include both dates for one weekday or roll schedule conflicts forward. Server previews and transactional publication revalidate selected dates; expired previews require review, not silent substitution.
+
 ### 2.1 Backend Architecture
 - **KYC review**: Driver and vehicle verification submission, automatic approval, and admin approval/rejection use synchronous services. Verification status changes do not emit domain events; validation and related profile/vehicle updates belong to the review services.
 - **Event ownership**: Business statuses live in the owning module's `enums/`; notification work types live in its `events/`. Booking uses `BookingStatus` and `BOOKING_EVENTS`.
@@ -1081,7 +1085,7 @@ Ref: system_settings.updated_by > users.id
 ### 5.5 Recurring publication
 
 - Runtime publication uses `recurring_trip_templates`, `recurring_trip_batches`, `recurring_trip_occurrences` and immutable `recurring_trip_attempts`; the older recurring-series DBML is a design diagram, not an executable runtime schema.
-- Drivers preview and explicitly confirm selected weekdays/dates from tomorrow through today + 7 in Asia/Ho_Chi_Minh. A single synchronous transaction writes the whole batch, using saved route metadata and shared driver/vehicle schedule locks. No per-date generator, nightly publication or automatic extension is used.
+- Drivers preview and explicitly confirm selected weekdays/dates using one nearest eligible occurrence per chosen weekday in Asia/Ho_Chi_Minh. A single synchronous transaction writes the whole batch, using saved route metadata and shared driver/vehicle schedule locks. No per-date generator, nightly publication or automatic extension is used.
 - Owner-scoped request fingerprints and unique template/date occurrences prevent duplicate publication. Template schedule edits affect unpublished dates only. An omitted date is not a cancellation; a canceled occurrence remains associated with its date and is not regenerated.
 - Lifecycle and notification recovery remain asynchronous. Apply additive migrations before upgraded writers; database concurrency and native acceptance are release gates.
 
@@ -1387,7 +1391,7 @@ Migration `1793068800000-AddJourneyOperationsAndReviews` is required before depe
 
 ### Recurring publication and calendar visibility (development acceptance)
 
-- Before publishing a recurring batch, the driver must review and explicitly confirm the actual trips/dates in tomorrow through today + 7, inclusive, in Asia/Ho_Chi_Minh, on selected weekdays. Display the actual start/end dates and conflicts before confirmation; enabling a template alone does not publish this batch. Seven calendar days do not imply seven trips.
+- Before publishing a recurring batch, the driver must review and explicitly confirm the actual trips/dates for one nearest eligible occurrence per chosen weekday in Asia/Ho_Chi_Minh, on selected weekdays. Display the actual start/end dates and conflicts before confirmation; enabling a template alone does not publish this batch. Seven calendar days do not imply seven trips.
 - Show a per-date outcome identifying published trips or the reason a date could not be published. Recheck driver eligibility, vehicle eligibility and driver/vehicle schedule conflicts, including the existing 30-minute buffer, before each publication; never silently shift a departure.
 - When a date conflicts, notify the driver with the affected date/time and an authorized conflict reference or busy interval; expose only trip details they are allowed to view. Retain the generation result/reason for admin inspection. Failed/skipped publication is distinct from cancellation or driver no-show.
 
@@ -1422,5 +1426,5 @@ Migration `1793068800000-AddJourneyOperationsAndReviews` is required before depe
 - `tripScheduleChangeToleranceMinutes` uses `trip.schedule_change_tolerance_minutes`, default 30, a nonnegative integer. Exactly the tolerance keeps bookings; greater changes or actual route/rest changes atomically cancel and replace. Vehicle, seats, rate and approval mode remain fixed. Unchanged route submissions reuse the saved itinerary and do not force replacement.
 - Before shifting appointments, expire PENDING requests already due at their old authoritative deadline. Terminal booking times remain unchanged. Revision-aware reminder jobs ignore stale schedules; existing deadline checks and bounded lifecycle recovery cover missed enqueue.
 - Driver cancellation requires a reason and no historical BOARD, even on an active trip. Both parties' inbox and push outbox commit with booking/trip state. Post-commit Redis cleanup is best effort; canceled state immediately revokes GPS/code access. Cancellation and editing do not automatically assign fault.
-- Mobile supports recurring preview/publication, template weekday/time editing, impact confirmation, booking appointment deltas and replacement links. Replacement bookings require a fresh capacity/appointment preview and new request key. Admin oversight is read-only; mock SOS/emergency contacts and deferred onboard cancellation remain outside this change.
+- Mobile supports recurring preview/publication, template weekday/time editing, impact confirmation, booking appointment deltas and replacement links. Replacement bookings require a fresh capacity/appointment preview and new request key. Admin oversight is read-only. SOS provides dialer assistance only; emergency contacts are user-entered and session-local. Onboard cancellation remains deferred.
 - Runtime schema comes from Backend migrations `1793836800000-AddRecurringTripPublication` and `1793836801000-AddPublishedTripChanges`, not exported DBML. Applying migrations to an application/cloud database and successful two-device acceptance must be verified separately; implementation alone does not establish either.

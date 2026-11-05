@@ -10,6 +10,8 @@
 
 ## Working agreement
 
+- Runtime UI and services must not fabricate trips, bookings, messages, personal places/contacts, balances, fares, upload URLs or successful provider actions. Use real API/user-entered data or explicit unavailable/empty states. Approved exceptions: retain local frequent-route presets and prefilled search endpoints; these are not published trips or bookings. Unit-test doubles belong only to tests. SOS currently offers dialer assistance only; no simulated SMS, recording or admin alert. Unconfigured storage rejects upload/read requests instead of returning mock URLs.
+
 - Work inline; do not spawn subagents for normal interactive tasks. Read only the files and context relevant to the request.
 - Use YAGNI, DRY, and KISS. Explain meaningful benefits, costs, alternatives, and delivery risks.
 - Preserve unrelated work. Use feat/* branches for planned features and natural English Conventional Commit messages. Split commits by verifiable feature, including its focused tests; do not bundle fare finalization, receipt collection, early dropoff and breakdown into one feature commit. Explain dependencies/merge order.
@@ -63,7 +65,9 @@
 
 ## Configuration and itinerary contracts
 
-- Publishing/search allow today plus the next seven Vietnam calendar days (through today + 7); confirmed recurring publication covers tomorrow through today + 7 on selected weekdays. See the master context.
+- Recurring batches select exactly one nearest occurrence per chosen weekday in Vietnam time: include today only if its departure meets the configured minimum lead; otherwise use the same weekday next week. Never include both dates for one weekday or roll schedule conflicts forward. Server previews and transactional publication revalidate selected dates; expired previews require review, not silent substitution.
+
+- Publishing/search allow today plus the next seven Vietnam calendar days (through today + 7); recurring publication selects one nearest eligible date per chosen weekday, including today when its time meets the configured lead. See the master context.
 - BE owns typed GraphQL configuration fields, internal setting keys, defaults, and validation. Missing rows use defaults; invalid values/database errors fail visibly. Admin writes require authorization and a transaction; new policy never rewrites posted prices/schedules.
 - Maintain `docs/system-settings-catalog.md` as the handoff checklist for implemented and planned server-owned configuration; update it when a feature introduces or consumes a setting.
 - Rest stops are optional itinerary milestones, not an exclusive pickup/dropoff list. Automatic approval applies to every otherwise-eligible booking; manual approval lets the driver preview and decide. Drivers remain responsible for safe/legal stopping.
@@ -112,7 +116,7 @@
 
 - Planned published-trip editing keeps vehicle, offered seats and the published per-km sharing rate fixed. Route changes or schedule changes beyond the configurable tolerance replace the trip and cancel affected bookings with typed reasons; see the master context before implementing.
 
-- Planned recurring publication uses one immediate, all-or-nothing API submission to create all selected dates in each driver-confirmed seven-day batch, from tomorrow through today + 7 in Vietnam time; do not enqueue separate trip-generation jobs. Show per-date outcomes and conflicts without shifting departure times; canceled occurrences must not regenerate automatically for that template/date.
+- Planned recurring publication uses one immediate, all-or-nothing API submission to create all selected dates in each driver-confirmed seven-day batch, using one nearest occurrence per weekday in Vietnam time; do not enqueue separate trip-generation jobs. Show per-date outcomes and conflicts without shifting departure times; canceled occurrences must not regenerate automatically for that template/date.
 
 - Planned recurring and published-trip changes are audited for post-action admin oversight, not pre-approval or automatic fault/penalty; see the master context for required change and notification evidence.
 - Published route/time edits close at or within `tripEditCutoffMinutes` (default 30) before either the current or proposed departure, even without bookings. Recheck with database time under the trip lock; successful idempotent replays remain valid. Closing editing never cancels a trip; cancellation retains its separate reason/confirmation and historical BOARD guard.
