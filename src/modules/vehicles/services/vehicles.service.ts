@@ -124,8 +124,12 @@ export class VehiclesService {
         this.logger.warn(`⚠️ [AUTO_APPROVE_KYC] Vehicle ${vehicle.id} pending: Driver lacks compatible approved license.`);
       }
     } else {
-      if (vehicle.verificationStatus === VerificationStatus.NOT_SUBMITTED) {
+      if (
+        vehicle.verificationStatus === VerificationStatus.NOT_SUBMITTED ||
+        vehicle.verificationStatus === VerificationStatus.REJECTED
+      ) {
         vehicle.verificationStatus = VerificationStatus.PENDING;
+        vehicle.rejectReason = null;
         await this.vehicleRepo.save(vehicle);
       }
     }

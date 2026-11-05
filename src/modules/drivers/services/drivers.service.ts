@@ -101,11 +101,18 @@ export class DriversService {
       this.logger.log(`⚡ [AUTO_APPROVE_KYC] Auto-approved driver verification ${verification.id} for user ${userId}`);
       await this.checkAndPromoteDriverProfile(profile.id);
     } else {
-      if (profile.verificationStatus === VerificationStatus.NOT_SUBMITTED) {
+      if (
+        profile.verificationStatus === VerificationStatus.NOT_SUBMITTED ||
+        profile.verificationStatus === VerificationStatus.REJECTED
+      ) {
         // Not save(profile): its loaded `verifications` doesn't include the row just
         // created, so TypeORM would orphan it (driver_profile_id = NULL → not-null error).
-        await this.driverProfileRepo.update(profile.id, { verificationStatus: VerificationStatus.PENDING });
+        await this.driverProfileRepo.update(profile.id, {
+          verificationStatus: VerificationStatus.PENDING,
+          rejectionReason: null,
+        });
         profile.verificationStatus = VerificationStatus.PENDING;
+        profile.rejectionReason = null;
       }
     }
 
@@ -139,6 +146,15 @@ export class DriversService {
 
     if (input.status === VerificationStatus.APPROVED) {
       await this.checkAndPromoteDriverProfile(verification.driverProfileId);
+    } else if (input.status === VerificationStatus.REJECTED) {
+      await this.driverProfileRepo.update(verification.driverProfileId, {
+        verificationStatus: VerificationStatus.REJECTED,
+        rejectionReason: input.rejectionReason,
+      });
+      if (saved.driverProfile) {
+        saved.driverProfile.verificationStatus = VerificationStatus.REJECTED;
+        saved.driverProfile.rejectionReason = input.rejectionReason ?? null;
+      }
     }
 
     return saved;
