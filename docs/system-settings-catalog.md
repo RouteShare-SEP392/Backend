@@ -21,7 +21,7 @@ Clients use GraphQL fields only. Database keys are internal and administrators c
 | `defaultSearchRadiusMeters` | `default_search_radius_meters` | 5,000 m | integer from 500 to 5,000 | trip search when the client omits pickup/drop-off radius |
 | `tripEditCutoffMinutes` | `trip.edit_cutoff_minutes` | 30 min | nonnegative integer within GraphQL Int range | published route/time edit cutoff against both current and proposed departure; no booking-count exception; cancellation remains separate |
 | `tripScheduleChangeToleranceMinutes` | `trip.schedule_change_tolerance_minutes` | 30 min | nonnegative integer within GraphQL Int range | published-trip cumulative schedule edits and impact previews; admin policy panel |
-| `minDepartureLeadMinutes` | `min_departure_lead_minutes` | 15 min | integer from 1 to 1,440 | trip creation minimum lead time |
+| `minDepartureLeadMinutes` | `min_departure_lead_minutes` | 15 min | integer from 1 to 1,440 | trip creation minimum lead time; recurring today/next-week selection uses this same threshold |
 | `maxStopWaitMinutes` | `trip.max_stop_wait_minutes` | 30 min | integer from 1 to 1,440 | trip preview/creation and persisted stop-wait snapshot |
 | `maxWaypointDistanceMeters` | `trip.max_waypoint_distance_meters` | 1,000 m | integer from 100 to 5,000 | baseline waypoint/rest-stop validation and previews |
 

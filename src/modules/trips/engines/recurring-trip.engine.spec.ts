@@ -1,13 +1,38 @@
 import { recurringDates, rebasePreparedTrip } from "./recurring-trip.engine";
 
 describe("recurring calendar and saved itinerary", () => {
-  it("uses tomorrow through today +7 in Vietnam and selected weekdays", () => {
+  it("selects one nearest occurrence per weekday in Vietnam", () => {
     expect(
-      recurringDates([1, 3, 5], Date.parse("2026-11-04T17:01:00Z")),
+      recurringDates(
+        [1, 3, 5],
+        "08:00",
+        15,
+        Date.parse("2026-11-04T17:01:00Z"),
+      ),
     ).toEqual(["2026-11-06", "2026-11-09", "2026-11-11"]);
     expect(
-      recurringDates([0, 1, 2, 3, 4, 5, 6], Date.parse("2026-11-04T16:59:00Z")),
+      recurringDates(
+        [0, 1, 2, 3, 4, 5, 6],
+        "08:00",
+        15,
+        Date.parse("2026-11-04T16:59:00Z"),
+      ),
     ).toHaveLength(7);
+  });
+  it("uses today only when the shared time meets the configured lead, never both Thursdays", () => {
+    const now = Date.parse("2026-11-05T10:00:00Z");
+    expect(recurringDates([2, 4, 6], "17:30", 15, now)).toEqual([
+      "2026-11-05",
+      "2026-11-07",
+      "2026-11-10",
+    ]);
+    expect(recurringDates([2, 4, 6], "16:30", 15, now)).toEqual([
+      "2026-11-07",
+      "2026-11-10",
+      "2026-11-12",
+    ]);
+    expect(recurringDates([4], "17:15", 15, now)).toEqual(["2026-11-05"]);
+    expect(recurringDates([4], "17:15", 16, now)).toEqual(["2026-11-12"]);
   });
   it("rebases serialized itinerary without changing geometry, waits or original draft", () => {
     const saved: any = {

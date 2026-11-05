@@ -4,6 +4,8 @@ import { tripHorizon } from "../utils/trip-horizon";
 const DAY = 86400000;
 export function recurringDates(
   weekdays: readonly number[],
+  localTime: string,
+  minLeadMinutes: number,
   now = Date.now(),
 ): string[] {
   if (
@@ -13,12 +15,24 @@ export function recurringDates(
   )
     throw new BadRequestException("Ngày lặp lại không hợp lệ.");
   const { start } = tripHorizon(now);
-  return Array.from(
-    { length: 7 },
-    (_, i) => new Date(start + (i + 1) * DAY + 7 * 3600000),
-  )
-    .filter((d) => weekdays.includes(d.getUTCDay()))
-    .map((d) => d.toISOString().slice(0, 10));
+  const today = new Date(start + 7 * 3600000);
+  return weekdays
+    .map((weekday) => {
+      let offset = (weekday - today.getUTCDay() + 7) % 7;
+      const key = new Date(start + offset * DAY + 7 * 3600000)
+        .toISOString()
+        .slice(0, 10);
+      if (
+        offset === 0 &&
+        recurringDeparture(key, localTime).getTime() <
+          now + minLeadMinutes * 60000
+      )
+        offset = 7;
+      return new Date(start + offset * DAY + 7 * 3600000)
+        .toISOString()
+        .slice(0, 10);
+    })
+    .sort();
 }
 export function recurringDeparture(date: string, localTime: string): Date {
   const result = new Date(`${date}T${localTime}:00+07:00`);

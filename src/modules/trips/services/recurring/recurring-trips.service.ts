@@ -87,7 +87,6 @@ export class RecurringTripsService {
     id?: string,
     expectedVersion?: number,
   ): Promise<RecurringTemplateView> {
-    recurringDates(input.weekdays);
     const prepared = await this.publication.prepare(ownerId, input.trip);
     // No driver profile/KYC/media projection is stored in the reusable template.
     prepared.vehicle = {
@@ -97,6 +96,11 @@ export class RecurringTripsService {
     const localTime = new Date(prepared.departureDate.getTime() + 7 * 3600000)
       .toISOString()
       .slice(11, 16);
+    recurringDates(
+      input.weekdays,
+      localTime,
+      prepared.settings.minDepartureLeadMinutes,
+    );
     return this.db.transaction(async (manager) => {
       const template = id
         ? await this.owned(manager, ownerId, id, true)
@@ -116,8 +120,6 @@ export class RecurringTripsService {
     ownerId: string,
     input: UpdateRecurringScheduleInput,
   ): Promise<RecurringTemplateView> {
-    const date = recurringDates(input.weekdays)[0];
-    const departure = recurringDeparture(date, input.localTime);
     return this.db.transaction(async (manager) => {
       const template = await this.owned(
         manager,
@@ -127,6 +129,13 @@ export class RecurringTripsService {
       );
       if (template.version !== input.expectedVersion)
         throw new BadRequestException("Lịch đã thay đổi. Vui lòng tải lại.");
+      const policy = await this.publication.getPolicy(manager);
+      const date = recurringDates(
+        input.weekdays,
+        input.localTime,
+        policy.minDepartureLeadMinutes,
+      )[0];
+      const departure = recurringDeparture(date, input.localTime);
       template.prepared = rebasePreparedTrip(template.prepared, departure);
       template.weekdays = [...input.weekdays].sort();
       template.localTime = input.localTime;
@@ -134,11 +143,13 @@ export class RecurringTripsService {
       return this.view(await manager.save(RecurringTripTemplate, template));
     });
   }
-  private window(): { windowStart: string; windowEnd: string } {
+  private window(dates?: string[]): { windowStart: string; windowEnd: string } {
     const start = tripHorizon().start + 7 * 3600000;
     return {
-      windowStart: new Date(start + 86400000).toISOString().slice(0, 10),
-      windowEnd: new Date(start + 7 * 86400000).toISOString().slice(0, 10),
+      windowStart: dates?.[0] ?? new Date(start).toISOString().slice(0, 10),
+      windowEnd:
+        dates?.[dates.length - 1] ??
+        new Date(start + 7 * 86400000).toISOString().slice(0, 10),
     };
   }
   private async dateOutcomes(
@@ -148,7 +159,12 @@ export class RecurringTripsService {
     selected?: Set<string>,
     policy?: AppSettings,
   ): Promise<RecurringDateOutcome[]> {
-    const dates = recurringDates(template.weekdays);
+    const appliedPolicy = policy ?? (await this.publication.getPolicy(manager));
+    const dates = recurringDates(
+      template.weekdays,
+      template.localTime,
+      appliedPolicy.minDepartureLeadMinutes,
+    );
     const existing = await manager.find(RecurringTripOccurrence, {
       where: { templateId: template.id, localDate: In(dates) },
     });
@@ -177,7 +193,7 @@ export class RecurringTripsService {
           ownerId,
           rebasePreparedTrip(template.prepared, departureTime),
           undefined,
-          policy,
+          appliedPolicy,
         );
         outcomes.push({ localDate, departureTime, state: "ELIGIBLE" });
       } catch (error) {
@@ -210,16 +226,17 @@ export class RecurringTripsService {
       await this.schedule.lockResources(manager, ownerId, [
         template.prepared.input.vehicleId,
       ]);
+      const dates = await this.dateOutcomes(
+        manager,
+        ownerId,
+        template,
+        undefined,
+        await this.publication.getPolicy(manager),
+      );
       return {
         template: this.view(template),
-        ...this.window(),
-        dates: await this.dateOutcomes(
-          manager,
-          ownerId,
-          template,
-          undefined,
-          await this.publication.getPolicy(manager),
-        ),
+        ...this.window(dates.map((row) => row.localDate)),
+        dates,
       };
     });
   }

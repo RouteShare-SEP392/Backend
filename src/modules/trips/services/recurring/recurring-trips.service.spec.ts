@@ -1,3 +1,13 @@
+jest.mock("../publication/trip-publication.service", () => ({
+  TripPublicationService: class {},
+}));
+jest.mock("../publication/trip-schedule.service", () => ({
+  TripScheduleService: class {},
+  SCHEDULE_CONFLICT_BUFFER_MINUTES: 30,
+}));
+jest.mock("../lifecycle/trip-lifecycle-scheduler.service", () => ({
+  TripLifecycleSchedulerService: class {},
+}));
 import { createHash } from "crypto";
 jest.mock("@nestjs/bullmq", () => ({ InjectQueue: () => () => {} }));
 import { RecurringTripsService } from "./recurring-trips.service";
@@ -45,7 +55,7 @@ describe("atomic recurring confirmation", () => {
       save: jest.fn(async (_, data) => ({ id: "batch", ...data })),
     };
     const publication: any = {
-      getPolicy: jest.fn().mockResolvedValue({}),
+      getPolicy: jest.fn().mockResolvedValue({ minDepartureLeadMinutes: 15 }),
       assertReady: jest.fn().mockResolvedValue({}),
       write: jest.fn().mockImplementation(async () => ({
         id: `trip-${publication.write.mock.calls.length}`,
@@ -69,6 +79,25 @@ describe("atomic recurring confirmation", () => {
     };
     return { service, manager, publication, lifecycle, input, template };
   }
+  it("previews today once and blocks stale selected dates instead of substituting next week", async () => {
+    const { service, template, input, publication } = setup();
+    template.prepared.input.origin = { stopName: "A" };
+    template.prepared.input.destination = { stopName: "B" };
+    template.localTime = "10:00";
+    template.weekdays = [3];
+    const preview = await service.previewRecurringBatch("d", "template");
+    expect(preview.dates.map((row) => row.localDate)).toEqual(["2026-11-04"]);
+    input.dates = ["2026-11-04"];
+    jest.spyOn(Date, "now").mockReturnValue(now + 50 * 60000);
+    const result = await service.publishRecurringBatch("d", input);
+    expect(result.state).toBe("BLOCKED");
+    expect(publication.write).not.toHaveBeenCalled();
+    expect(
+      result.outcomes.some(
+        (row) => row.localDate === "2026-11-04" && row.state === "BLOCKED",
+      ),
+    ).toBe(true);
+  });
   it("does not start writing trips when any selected date has become invalid", async () => {
     const { service, publication, input } = setup();
     input.dates = ["2026-11-05", "2026-11-20"];
