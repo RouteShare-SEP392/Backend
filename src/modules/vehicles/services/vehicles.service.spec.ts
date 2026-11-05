@@ -162,6 +162,27 @@ describe('VehiclesService', () => {
     expect(result.vehicle.driverProfile.userId).toBe('uuid-user-1');
   });
 
+  it('resets REJECTED vehicle back to PENDING and clears rejectReason on resubmission', async () => {
+    vehicleRepo.findOne.mockResolvedValue({
+      ...mockVehicle,
+      verificationStatus: VerificationStatus.REJECTED,
+      rejectReason: 'Cà-vẹt hết hạn',
+    });
+    const result = await service.submitVerification('uuid-user-1', {
+      vehicleId: 'uuid-vehicle-1',
+      documentNumber: '123456',
+      frontPhotoUrl: 'uploads/uuid-user-1/vehicle_registration/front.jpg',
+    } as any);
+    expect(result.vehicle.verificationStatus).toBe(VerificationStatus.PENDING);
+    expect(result.vehicle.rejectReason).toBeNull();
+    expect(vehicleRepo.save).toHaveBeenCalledWith(
+      expect.objectContaining({
+        verificationStatus: VerificationStatus.PENDING,
+        rejectReason: null,
+      }),
+    );
+  });
+
   describe('adminReviewVerification', () => {
     it('should reject vehicle approval if driver lacks compatible license', async () => {
       vehicleVerificationRepo.findOne.mockResolvedValue({

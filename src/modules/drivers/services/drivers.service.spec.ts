@@ -135,8 +135,31 @@ describe('DriversService', () => {
 
       expect(driverProfileRepo.update).toHaveBeenCalledWith('uuid-driver-1', {
         verificationStatus: VerificationStatus.PENDING,
+        rejectionReason: null,
       });
       expect(driverProfileRepo.save).not.toHaveBeenCalled();
+    });
+
+    it('should reset profile from REJECTED back to PENDING when resubmitting verification', async () => {
+      driverProfileRepo.findOne.mockResolvedValue({
+        ...mockProfile,
+        verificationStatus: VerificationStatus.REJECTED,
+        rejectionReason: 'Ảnh mờ',
+        verifications: [],
+      });
+
+      const result = await service.submitVerification('uuid-user-1', {
+        type: DriverVerificationType.IDENTITY_CARD,
+        documentNumber: '043020006781',
+        frontPhotoUrl: 'uploads/uuid-user-1/identity_card/front.jpg',
+      });
+
+      expect(driverProfileRepo.update).toHaveBeenCalledWith('uuid-driver-1', {
+        verificationStatus: VerificationStatus.PENDING,
+        rejectionReason: null,
+      });
+      expect(result.driverProfile.verificationStatus).toBe(VerificationStatus.PENDING);
+      expect(result.driverProfile.rejectionReason).toBeNull();
     });
   });
 
@@ -187,6 +210,27 @@ describe('DriversService', () => {
         'uuid-driver-1',
         expect.objectContaining({ verificationStatus: VerificationStatus.APPROVED }),
       );
+    });
+
+    it('should mark driver profile as REJECTED with rejectionReason when admin rejects verification', async () => {
+      driverVerificationRepo.findOne.mockResolvedValue({
+        ...mockVerification,
+        driverProfile: { ...mockProfile, verificationStatus: VerificationStatus.PENDING },
+      });
+
+      const result = await service.adminReviewVerification('admin-uuid', {
+        verificationId: 'uuid-verif-1',
+        status: VerificationStatus.REJECTED,
+        rejectionReason: 'Ảnh CCCD bị lóa',
+      });
+
+      expect(result.status).toBe(VerificationStatus.REJECTED);
+      expect(driverProfileRepo.update).toHaveBeenCalledWith('uuid-driver-1', {
+        verificationStatus: VerificationStatus.REJECTED,
+        rejectionReason: 'Ảnh CCCD bị lóa',
+      });
+      expect(result.driverProfile.verificationStatus).toBe(VerificationStatus.REJECTED);
+      expect(result.driverProfile.rejectionReason).toBe('Ảnh CCCD bị lóa');
     });
   });
   describe('checkLicenseCompatibility', () => {
