@@ -1,30 +1,33 @@
-import { TripChangeAuditService } from "./services/trip-change-audit.service";
+import { TripLifecycleSchedulerService } from "./services/lifecycle/trip-lifecycle-scheduler.service";
+import { TripChangeItineraryService } from "./services/changes/trip-change-itinerary.service";
+import { TripChangeEffectsService } from "./services/changes/trip-change-effects.service";
+import { TripChangeAuditService } from "./services/changes/trip-change-audit.service";
 import { TripChangeAdminResolver } from "./trip-change-admin.resolver";
 import { TripChange } from "./entities/trip-change.entity";
-import { TripChangeService } from "./services/trip-change.service";
+import { TripChangeService } from "./services/changes/trip-change.service";
 import { TripChangeResolver } from "./trip-change.resolver";
 import { RecurringTripsResolver } from "./recurring-trips.resolver";
-import { RecurringTripsService } from "./services/recurring-trips.service";
+import { RecurringTripsService } from "./services/recurring/recurring-trips.service";
 import { RecurringTripTemplate } from "./entities/recurring-trip-template.entity";
 import { RecurringTripBatch } from "./entities/recurring-trip-batch.entity";
 import { RecurringTripOccurrence } from "./entities/recurring-trip-occurrence.entity";
-import { TripPublicationService } from "./services/trip-publication.service";
-import { TripScheduleService } from "./services/trip-schedule.service";
-import { OperationEvidenceCleanupService } from "./services/operation-evidence-cleanup.service";
+import { TripPublicationService } from "./services/publication/trip-publication.service";
+import { TripScheduleService } from "./services/publication/trip-schedule.service";
+import { OperationEvidenceCleanupService } from "./services/lifecycle/operation-evidence-cleanup.service";
 import { ActiveTripsResolver } from "./active-trips.resolver";
-import { TripOperationService } from "./services/trip-operation.service";
-import { TripPositionService } from "./services/trip-position.service";
-import { ActiveTripQueryService } from "./services/active-trip-query.service";
-import { ActivePassengerContactService } from "./services/active-passenger-contact.service";
-import { ActiveItineraryService } from "./services/active-itinerary.service";
-import { TripLifecycleRecovery } from "./services/trip-lifecycle-recovery.service";
-import { TripNoShowService } from "./services/trip-no-show.service";
+import { TripOperationService } from "./services/active/trip-operation.service";
+import { TripPositionService } from "./services/active/trip-position.service";
+import { ActiveTripQueryService } from "./services/active/active-trip-query.service";
+import { ActivePassengerContactService } from "./services/active/active-passenger-contact.service";
+import { ActiveItineraryService } from "./services/active/active-itinerary.service";
+import { TripLifecycleRecovery } from "./services/lifecycle/trip-lifecycle-recovery.service";
+import { TripNoShowService } from "./services/lifecycle/trip-no-show.service";
 import { TripRouteLeg } from "./entities/trip-route-leg.entity";
 import { TripLeg } from "./entities/trip-leg.entity";
-import { TripSearchService } from "./services/trip-search.service";
-import { TripRouteCandidatesService } from "./services/trip-route-candidates.service";
+import { TripSearchService } from "./services/search/trip-search.service";
+import { TripRouteCandidatesService } from "./services/search/trip-route-candidates.service";
 import { SettingsModule } from "../settings/settings.module";
-import { TripPreviewService } from "./services/trip-preview.service";
+import { TripPreviewService } from "./services/publication/trip-preview.service";
 import { Module } from "@nestjs/common";
 import { TypeOrmModule } from "@nestjs/typeorm";
 import { TripsService } from "./services/trips.service";
@@ -65,6 +68,8 @@ import { TripLifecycleProcessor } from "./queues/trip-lifecycle.processor";
   ],
   providers: [
     TripChangeService,
+    TripChangeItineraryService,
+    TripChangeEffectsService,
     TripChangeAuditService,
     TripChangeAdminResolver,
     TripChangeResolver,
@@ -85,10 +90,12 @@ import { TripLifecycleProcessor } from "./queues/trip-lifecycle.processor";
     TripRouteCandidatesService,
     TripsResolver,
     TripLifecycleProcessor,
+    TripLifecycleSchedulerService,
     TripNoShowService,
     TripLifecycleRecovery,
   ],
   exports: [
+    TripRouteCandidatesService,
     TripsService,
     BullModule,
     TripPositionService,

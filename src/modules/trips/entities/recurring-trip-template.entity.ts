@@ -6,7 +6,7 @@ import {
   PrimaryGeneratedColumn,
   UpdateDateColumn,
 } from "typeorm";
-import type { PreparedTrip } from "../services/trip-publication.service";
+import type { PreparedTrip } from "../services/publication/trip-publication.service";
 @Entity("recurring_trip_templates")
 @Index(["ownerId", "updatedAt"])
 export class RecurringTripTemplate {

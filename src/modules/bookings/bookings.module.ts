@@ -5,8 +5,8 @@ import { FinalizedFareService } from "./services/finalized-fare.service";
 import { JourneyFareService } from "./services/journey-fare.service";
 import { BookingReceiptService } from "./services/booking-receipt.service";
 import { EarlyDropoffService } from "./services/early-dropoff.service";
-import { TripInterruptionService } from "../trips/services/trip-interruption.service";
-import { TripJourneyOperationService } from "../trips/services/trip-journey-operation.service";
+import { TripInterruptionService } from "./services/journey/trip-interruption.service";
+import { TripJourneyOperationService } from "./services/journey/trip-journey-operation.service";
 import { BookingOperationsResolver } from "./booking-operations.resolver";
 import { TripsModule } from "../trips/trips.module";
 import { Module } from "@nestjs/common";
@@ -23,7 +23,6 @@ import { PendingBookingExpiryService } from "./services/pending-booking-expiry.s
 import { BookingExpiryPoller } from "./services/booking-expiry-poller.service";
 import { PendingCapacityService } from "./services/pending-capacity.service";
 import { BookingPreviewService } from "./services/booking-preview.service";
-import { TripRouteCandidatesService } from "../trips/services/trip-route-candidates.service";
 import { DriverTripSummaryService } from "./services/driver-trip-summary.service";
 
 @Module({
@@ -50,7 +49,6 @@ import { DriverTripSummaryService } from "./services/driver-trip-summary.service
     DriverTripSummaryService,
     BookingRouteService,
     BookingPreviewService,
-    TripRouteCandidatesService,
     PendingCapacityService,
     PendingBookingExpiryService,
     BookingExpiryPoller,

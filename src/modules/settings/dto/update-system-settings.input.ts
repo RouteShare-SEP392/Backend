@@ -6,6 +6,10 @@ export class UpdateSystemSettingsInput {
   @Field(() => Int, { nullable: true })
   @ValidateIf((_, v) => v !== undefined)
   @IsNumber({}, numeric)
+  tripEditCutoffMinutes?: number;
+  @Field(() => Int, { nullable: true })
+  @ValidateIf((_, v) => v !== undefined)
+  @IsNumber({}, numeric)
   tripScheduleChangeToleranceMinutes?: number;
   @Field(() => Float, { nullable: true })
   @ValidateIf((_, v) => v !== undefined)

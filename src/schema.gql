@@ -35,6 +35,7 @@ type ActiveTripView {
   allowedActions: [String!]
   boardedAt: DateTime
   bookingId: ID
+  canCancelBeforeBoarding: Boolean
   distanceToNextMeters: Float
   fullRoutePolyline: String
   gpsMaxAgeSeconds: Int!
@@ -92,6 +93,8 @@ type AppSettings {
   minCostPerKm: Float!
   minDepartureLeadMinutes: Int!
   platformFeePercent: Float!
+  tripEditCutoffMinutes: Int!
+  tripScheduleChangeToleranceMinutes: Int!
 }
 
 type AuthResponse {
@@ -127,6 +130,7 @@ type BookingDto {
   expiresAt: DateTime
   fareStatus: String
   id: ID!
+  originalAcceptedPickupTime: DateTime
   passengerDisplayName: String
   pickupLabel: String!
   pickupLatitude: Float
@@ -135,6 +139,7 @@ type BookingDto {
   plannedPickupTime: DateTime!
   receiptConfirmedAt: DateTime
   rejectionReasonCode: BookingRejectionReason
+  replacementTripId: String
   requestedAt: DateTime!
   seatsBooked: Int!
   status: BookingStatus!
@@ -212,6 +217,24 @@ enum BookingStatus {
   EXPIRED
   PENDING
   REJECTED
+}
+
+input CancelDriverTripInput {
+  clientRequestId: ID!
+  expectedRevision: Int!
+  explanation: String!
+  tripId: ID!
+}
+
+input ChangeTripInput {
+  clientRequestId: ID!
+  confirmReplacement: Boolean
+  departureTime: DateTime!
+  expectedRevision: Int!
+  explanation: String
+  previewFingerprint: String!
+  route: CreateTripInput
+  tripId: ID!
 }
 
 input CompleteGoogleOnboardingInput {
@@ -457,6 +480,8 @@ type Mutation {
   arriveAtRest(stopId: ID!, tripId: ID!): Boolean!
   boardBooking(bookingId: ID!, code: String!): Boolean!
   cancelBooking(explanation: String, id: ID!): BookingDto!
+  cancelDriverTrip(input: CancelDriverTripInput!): TripChangeResult!
+  changeDriverTrip(input: ChangeTripInput!): TripChangeResult!
   completeEarlyDropoff(quoteId: ID!, revision: String!): BookingSettlementDto!
 
   """Hoàn tất liên kết số điện thoại cho tài khoản Google"""
@@ -480,6 +505,7 @@ type Mutation {
   """Đánh dấu thông báo đã đọc"""
   markNotificationRead(id: ID!): InboxNotification!
   proposeEarlyDropoff(bookingId: ID!, latitude: Float!, longitude: Float!, reason: String): EarlyDropoffQuoteDto!
+  publishRecurringBatch(input: PublishRecurringBatchInput!): RecurringBatchResult!
 
   """Đăng ký hoặc cập nhật hồ sơ tài xế ban đầu"""
   registerDriverProfile(input: RegisterDriverProfileInput!): DriverProfile!
@@ -504,6 +530,7 @@ type Mutation {
 
   """Xác thực và đặt lại mật khẩu mới"""
   resetPassword(input: ResetPasswordInput!): GenericResponse!
+  saveRecurringTripTemplate(expectedVersion: Int, id: ID, input: SaveRecurringTemplateInput!): RecurringTemplateView!
 
   """Gửi thử nghiệm Push Notification cho chính người dùng hiện tại"""
   sendTestNotification(body: String = "Đây là thông báo thử nghiệm từ hệ thống Firebase Cloud Messaging!", title: String = "RouteShare: Thử nghiệm thông báo 🔔"): Boolean!
@@ -531,6 +558,7 @@ type Mutation {
 
   """Cập nhật thông tin cá nhân và ảnh đại diện"""
   updateProfile(input: UpdateProfileInput!): User!
+  updateRecurringSchedule(input: UpdateRecurringScheduleInput!): RecurringTemplateView!
   updateSystemSettings(input: UpdateSystemSettingsInput!): AppSettings!
   updateTripPosition(input: DriverPositionInput!, tripId: ID!): String!
 
@@ -582,6 +610,13 @@ type PresignedUrlResponse {
   uploadUrl: String!
 }
 
+input PreviewTripChangeInput {
+  departureTime: DateTime!
+  expectedRevision: Int!
+  route: CreateTripInput
+  tripId: ID!
+}
+
 input PreviewTripRouteInput {
   baselineRouteId: ID
   departureTime: DateTime!
@@ -589,6 +624,13 @@ input PreviewTripRouteInput {
   origin: LatLngInput!
   waypointDepartures: [DateTime]
   waypoints: [LatLngInput!]
+}
+
+input PublishRecurringBatchInput {
+  clientRequestId: ID!
+  dates: [String!]!
+  expectedVersion: Int!
+  templateId: ID!
 }
 
 type Query {
@@ -599,7 +641,11 @@ type Query {
 
   """Dành cho Admin: Lấy danh sách giấy tờ xe đang chờ duyệt"""
   adminPendingVehicleVerifications: [VehicleVerification!]!
+  adminRecurringBatchAttempts(filter: TripAuditFilter): RecurringBatchAuditPage!
+  adminRecurringTemplates(filter: TripAuditFilter): RecurringTemplateAuditPage!
   adminSystemSettings: AppSettings!
+  adminTripChangePolicy: TripChangePolicy!
+  adminTripChanges(filter: TripAuditFilter): TripChangeAuditPage!
   appSettings: AppSettings!
   boardingCode(bookingId: ID!): String!
   booking(id: ID!): BookingDto!
@@ -630,6 +676,7 @@ type Query {
 
   """Danh sách chuyến đi của tài xế hiện tại"""
   myPublishedTrips(status: TripStatus): [Trip!]!
+  myRecurringTripTemplates: [RecurringTemplateView!]!
   myReviewInvitations: [ReviewOpportunity!]!
   myReviews(after: String, bookingId: ID, first: Int! = 20): ReviewHistoryPage!
   myTripPendingBookingCounts: [TripPendingBookingCount!]!
@@ -643,6 +690,8 @@ type Query {
 
   """Chuẩn bị tuyến gốc để chọn điểm nghỉ"""
   prepareTripBaseline(input: PrepareTripBaselineInput!): TripBaselineView!
+  previewRecurringBatch(templateId: ID!): RecurringBatchPreview!
+  previewTripChange(input: PreviewTripChangeInput!): TripChangePreview!
 
   """Xem tuyến và lịch dự kiến qua các điểm dừng nghỉ"""
   previewTripRoute(input: PreviewTripRouteInput!): TripRoutePreview!
@@ -664,6 +713,73 @@ type Query {
   tripReviewCandidates(tripId: ID!): [ReviewOpportunity!]!
 }
 
+type RecurringBatchAudit {
+  createdAt: DateTime!
+  id: ID!
+  outcomes: [RecurringDateView!]!
+  ownerId: ID!
+  ownerName: String!
+  state: String!
+  templateId: ID!
+  tripIds: [ID!]!
+}
+
+type RecurringBatchAuditPage {
+  endCursor: String
+  hasNextPage: Boolean!
+  items: [RecurringBatchAudit!]!
+}
+
+type RecurringBatchPreview {
+  dates: [RecurringDateView!]!
+  template: RecurringTemplateView!
+  windowEnd: String!
+  windowStart: String!
+}
+
+type RecurringBatchResult {
+  batchId: ID!
+  outcomes: [RecurringDateView!]!
+  state: String!
+  tripIds: [ID!]!
+}
+
+type RecurringDateView {
+  departureTime: DateTime!
+  localDate: String!
+  reason: String
+  state: String!
+  tripId: ID
+}
+
+type RecurringTemplateAudit {
+  createdAt: DateTime!
+  destinationName: String!
+  id: ID!
+  localTime: String!
+  occurrenceCount: Int!
+  originName: String!
+  ownerId: ID!
+  ownerName: String!
+  version: Int!
+  weekdays: [Int!]!
+}
+
+type RecurringTemplateAuditPage {
+  endCursor: String
+  hasNextPage: Boolean!
+  items: [RecurringTemplateAudit!]!
+}
+
+type RecurringTemplateView {
+  destinationName: String!
+  id: ID!
+  localTime: String!
+  originName: String!
+  version: Int!
+  weekdays: [Int!]!
+}
+
 input RegisterDriverProfileInput {
   bio: String
   experienceYears: Int! = 0
@@ -681,6 +797,28 @@ input ReviewEntryInput {
   comment: String
   feedbackCodes: [String!]
   rating: Int!
+}
+
+type ReviewHistoryItem {
+  bookingId: ID!
+  comment: String
+  createdAt: DateTime!
+  dropoffLabel: String!
+  feedbackCodes: [String!]!
+  id: ID!
+  pickupLabel: String!
+  plannedPickupTime: DateTime!
+  rating: Int!
+  revieweeName: String!
+  role: String!
+  seats: Int!
+  tripId: ID!
+}
+
+type ReviewHistoryPage {
+  endCursor: String
+  hasNextPage: Boolean!
+  items: [ReviewHistoryItem!]!
 }
 
 type ReviewOpportunity {
@@ -707,6 +845,11 @@ type RouteLegData {
 type RoutePoint {
   latitude: Float!
   longitude: Float!
+}
+
+input SaveRecurringTemplateInput {
+  trip: CreateTripInput!
+  weekdays: [Int!]!
 }
 
 type ScheduledTripStop {
@@ -797,7 +940,10 @@ type Trip {
   id: ID!
   isInstantBooking: Boolean!
   luggageAllowed: LuggageCapacity!
+  originalDepartureTime: DateTime
   pricing: TripPricing
+  replacementTripId: ID
+  revision: Int!
   routePolyline: String
   status: TripStatus!
   stops: [TripStop]!
@@ -809,12 +955,74 @@ type Trip {
   vehicleId: ID!
 }
 
+input TripAuditFilter {
+  after: String
+  driverId: ID
+  first: Int = 20
+  templateId: ID
+  tripId: ID
+}
+
 type TripBaselineView {
   allowedAreaGeoJson: String!
   baselineRouteId: ID!
   expiresAt: String!
   maxWaypointDistanceMeters: Int!
   route: ComputedRoute!
+}
+
+type TripChangeAudit {
+  actorId: ID!
+  actorName: String!
+  affectedBookings: Int!
+  confirmedBookings: Int!
+  createdAt: DateTime!
+  currentDepartureTime: DateTime!
+  explanation: String
+  id: ID!
+  inboxCount: Int!
+  localDate: String
+  originalDepartureTime: DateTime!
+  previousDepartureTime: DateTime!
+  providerAcceptedCount: Int!
+  pushFailedCount: Int!
+  reasonCode: String!
+  replacementTripId: ID
+  revision: Int!
+  templateId: ID
+  toleranceMinutes: Int
+  tripId: ID!
+}
+
+type TripChangeAuditPage {
+  endCursor: String
+  hasNextPage: Boolean!
+  items: [TripChangeAudit!]!
+}
+
+type TripChangePolicy {
+  tripScheduleChangeToleranceMinutes: Int!
+}
+
+type TripChangePreview {
+  confirmedCount: Int!
+  originalDepartureTime: DateTime!
+  pendingCount: Int!
+  previewFingerprint: String!
+  previousDepartureTime: DateTime!
+  proposedDepartureTime: DateTime!
+  reasonCode: String!
+  requiresReplacement: Boolean!
+  revision: Int!
+  toleranceMinutes: Int!
+  tripId: ID!
+}
+
+type TripChangeResult {
+  operationId: ID!
+  replacementTripId: ID
+  revision: Int!
+  tripId: ID!
 }
 
 type TripPendingBookingCount {
@@ -936,6 +1144,13 @@ input UpdateProfileInput {
   gender: Gender
 }
 
+input UpdateRecurringScheduleInput {
+  expectedVersion: Int!
+  localTime: String!
+  templateId: ID!
+  weekdays: [Int!]!
+}
+
 input UpdateSystemSettingsInput {
   activeGpsAccuracyMeters: Int
   activeGpsFutureSkewSeconds: Int
@@ -953,6 +1168,8 @@ input UpdateSystemSettingsInput {
   minCostPerKm: Float
   minDepartureLeadMinutes: Int
   platformFeePercent: Float
+  tripEditCutoffMinutes: Int
+  tripScheduleChangeToleranceMinutes: Int
 }
 
 type User {
@@ -1055,24 +1272,4 @@ type VerifyOtpResponse {
   message: String
   resetToken: String
   success: Boolean!
-}
-type ReviewHistoryItem {
-  id: ID!
-  bookingId: ID!
-  tripId: ID!
-  role: String!
-  revieweeName: String!
-  rating: Int!
-  feedbackCodes: [String!]!
-  comment: String
-  createdAt: DateTime!
-  plannedPickupTime: DateTime!
-  pickupLabel: String!
-  dropoffLabel: String!
-  seats: Int!
-}
-type ReviewHistoryPage {
-  items: [ReviewHistoryItem!]!
-  hasNextPage: Boolean!
-  endCursor: String
 }

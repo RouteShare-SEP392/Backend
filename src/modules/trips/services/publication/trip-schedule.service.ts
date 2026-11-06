@@ -1,0 +1,64 @@
+import { BadRequestException, Injectable } from "@nestjs/common";
+import { DataSource, EntityManager } from "typeorm";
+import { Trip } from "../../entities/trip.entity";
+import { TripStatus } from "../../enums/trip-status.enum";
+export const SCHEDULE_CONFLICT_BUFFER_MINUTES = 30;
+export interface TripScheduleWindow {
+  driverId: string;
+  vehicleId: string;
+  departureTime: Date;
+  estimatedArrivalTime: Date;
+}
+@Injectable()
+export class TripScheduleService {
+  /** Acquire before profile/vehicle locks. Edit paths acquire this before the trip lock. */
+  async lockResources(
+    manager: EntityManager,
+    driverId: string,
+    vehicleIds: readonly string[],
+  ): Promise<void> {
+    const keys = [
+      `trip-schedule:driver:${driverId}`,
+      ...[...new Set(vehicleIds)]
+        .sort()
+        .map((id) => `trip-schedule:vehicle:${id}`),
+    ];
+    for (const key of keys) {
+      await manager.query(
+        "SELECT pg_advisory_xact_lock(hashtextextended($1, 0))",
+        [key],
+      );
+    }
+  }
+  async assertNoConflict(
+    manager: EntityManager | DataSource,
+    schedule: TripScheduleWindow,
+    excludeTripId?: string,
+  ): Promise<void> {
+    const { driverId, vehicleId, departureTime, estimatedArrivalTime } =
+      schedule;
+    const buffer = SCHEDULE_CONFLICT_BUFFER_MINUTES * 60000;
+    const query = manager
+      .getRepository(Trip)
+      .createQueryBuilder("trip")
+      .where("(trip.driverId = :driverId OR trip.vehicleId = :vehicleId)", {
+        driverId,
+        vehicleId,
+      })
+      .andWhere("trip.status IN (:...activeStatuses)", {
+        activeStatuses: [TripStatus.PUBLISHED, TripStatus.IN_PROGRESS],
+      })
+      .andWhere("trip.departureTime <= :windowEnd", {
+        windowEnd: new Date(estimatedArrivalTime.getTime() + buffer),
+      })
+      .andWhere("trip.estimatedArrivalTime >= :windowStart", {
+        windowStart: new Date(departureTime.getTime() - buffer),
+      });
+    if (excludeTripId)
+      query.andWhere("trip.id != :excludeTripId", { excludeTripId });
+    if (await query.getOne())
+      throw new BadRequestException(
+        "Tài xế hoặc phương tiện đã có chuyến đi khác trong khung giờ này (cần cách tối thiểu 30 phút giữa các chuyến để đảm bảo an toàn nghỉ ngơi)",
+      );
+  }
+}

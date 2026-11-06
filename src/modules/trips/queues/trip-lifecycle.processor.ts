@@ -1,6 +1,6 @@
-import { TripsService } from "../services/trips.service";
+import { TripLifecycleSchedulerService } from "../services/lifecycle/trip-lifecycle-scheduler.service";
 import { TripStop } from "../entities/trip-stop.entity";
-import { OperationEvidenceCleanupService } from "../services/operation-evidence-cleanup.service";
+import { OperationEvidenceCleanupService } from "../services/lifecycle/operation-evidence-cleanup.service";
 import {
   compactLabel,
   vietnamNotificationTime,
@@ -19,10 +19,8 @@ import {
 } from "./trip-lifecycle.constants";
 import { Trip } from "../entities/trip.entity";
 import { TripStatus } from "../enums/trip-status.enum";
-import {
-  TripNoShowService,
-  lifecycleNotificationId,
-} from "../services/trip-no-show.service";
+import { TripNoShowService } from "../services/lifecycle/trip-no-show.service";
+import { lifecycleNotificationId } from "../../notifications/utils/lifecycle-notification-id";
 import { NotificationDeliveryService } from "../../notifications/services/notification-delivery.service";
 
 @Processor(TRIP_LIFECYCLE_QUEUE)
@@ -35,7 +33,7 @@ export class TripLifecycleProcessor extends WorkerHost {
     private readonly delivery: NotificationDeliveryService,
     private readonly noShow: TripNoShowService,
     @Optional() private readonly evidence?: OperationEvidenceCleanupService,
-    @Optional() private readonly trips?: TripsService,
+    @Optional() private readonly lifecycle?: TripLifecycleSchedulerService,
   ) {
     super();
   }
@@ -50,7 +48,7 @@ export class TripLifecycleProcessor extends WorkerHost {
         return this.handleNoShowCheck(job.data as TripNoShowCheckPayload);
       case JOB_TRIP_LIFECYCLE_RECOVERY:
         await this.noShow.recover();
-        await this.trips?.recoverLifecycleJobs();
+        await this.lifecycle?.recoverLifecycleJobs();
         return this.evidence?.clean();
       default:
         this.logger.warn(`Không nhận diện được job type: ${job.name}`);

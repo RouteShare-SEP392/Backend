@@ -1,6 +1,7 @@
 import { Field, Float, Int, ObjectType } from "@nestjs/graphql";
 @ObjectType()
 export class AppSettings {
+  @Field(() => Int) tripEditCutoffMinutes: number;
   @Field(() => Int) tripScheduleChangeToleranceMinutes: number;
   @Field(() => Float) platformFeePercent: number;
   @Field(() => Float) minCostPerKm: number;

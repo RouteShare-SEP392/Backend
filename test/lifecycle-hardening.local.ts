@@ -1,3 +1,4 @@
+import { TripLifecycleSchedulerService } from "../src/modules/trips/services/lifecycle/trip-lifecycle-scheduler.service";
 // Isolated local verification only. No .env is loaded and all endpoints are fixed to loopback.
 import 'reflect-metadata';
 import { strict as assert } from 'assert';
@@ -10,7 +11,6 @@ import { TripNoShowDetectedEvent } from '../src/modules/trips/events/trip-no-sho
 import { FirebaseNotificationService } from '../src/modules/notifications/services/firebase-notification.service';
 import { UserPushToken } from '../src/modules/notifications/entities/user-push-token.entity';
 import { CreateUserPushTokensTable1727300000000 } from '../src/core/database/migrations/1727300000000-CreateUserPushTokensTable';
-import { TripsService } from '../src/modules/trips/services/trips.service';
 
 async function run() {
   const db = new DataSource({ type: 'postgres', host: '127.0.0.1', port: 55439,
@@ -62,7 +62,7 @@ async function run() {
     assert.equal((await db.query('SELECT user_id FROM user_push_tokens WHERE token=$1', ['shared-device']))[0].user_id, other);
     await notifications.unregisterToken(other, 'shared-device');
     assert.equal((await db.query('SELECT * FROM user_push_tokens')).length, 0);
-    const service = new TripsService(db, {} as any, {} as any, queue);
+    const service = new TripLifecycleSchedulerService(db, queue);
     await (service as any).scheduleTripLifecycleJobs({ id: trip, departureTime: new Date(Date.now() + 3600000) }, driver);
     assert.ok(await queue.getJob(`reminder-${trip}`));
     assert.ok(await queue.getJob(`no-show-${trip}`));

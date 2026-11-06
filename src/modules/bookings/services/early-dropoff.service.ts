@@ -12,12 +12,12 @@ import {
 } from "./booking-operation-context.service";
 import { JourneyFareService } from "./journey-fare.service";
 import { BoardingCodeService } from "./boarding-code.service";
-import { ActiveItineraryService } from "../../trips/services/active-itinerary.service";
+import { ActiveItineraryService } from "../../trips/services/active/active-itinerary.service";
 import {
   NotificationDeliveryService,
   CreatedNotification,
 } from "../../notifications/services/notification-delivery.service";
-import { lifecycleNotificationId } from "../../trips/services/trip-no-show.service";
+import { lifecycleNotificationId } from "../../notifications/utils/lifecycle-notification-id";
 import { segmentSummary } from "../../notifications/services/notification-content";
 import { EarlyDropoffQuoteDto } from "../dto/booking-settlement.dto";
 import { moneyCents, moneyText } from "../engines/finalized-fare.engine";

@@ -3,7 +3,7 @@ import { EntityManager } from 'typeorm';
 import { LatLngInput } from '../../maps/dto/lat-lng.input';
 import { SettingsService } from '../../settings/services/settings.service';
 import { LegSpan, buildLegSpans } from '../engines/seat-capacity.engine';
-import { RouteCandidatePosition } from '../../trips/services/trip-route-candidates.service';
+import { RouteCandidatePosition } from '../../trips/services/search/trip-route-candidates.service';
 
 export interface SelectedBookingRoute {
   tripId: string;

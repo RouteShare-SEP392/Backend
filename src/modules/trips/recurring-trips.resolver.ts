@@ -3,7 +3,7 @@ import { UseGuards } from "@nestjs/common";
 import { GqlJwtGuard } from "../../common/guards/gql-jwt.guard";
 import { RequireApprovedDriverGuard } from "../../common/guards/require-approved-driver.guard";
 import { CurrentUser } from "../../common/decorators/current-user.decorator";
-import { RecurringTripsService } from "./services/recurring-trips.service";
+import { RecurringTripsService } from "./services/recurring/recurring-trips.service";
 import {
   PublishRecurringBatchInput,
   SaveRecurringTemplateInput,

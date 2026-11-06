@@ -1,5 +1,5 @@
-import { TripPublicationService } from './services/trip-publication.service';
-import { TripScheduleService } from './services/trip-schedule.service';
+import { TripPublicationService } from './services/publication/trip-publication.service';
+import { TripScheduleService } from './services/publication/trip-schedule.service';
 jest.mock('@nestjs/bullmq', () => ({ InjectQueue: () => () => {} }));
 import { TripsService } from './services/trips.service';
 import { Trip } from './entities/trip.entity';

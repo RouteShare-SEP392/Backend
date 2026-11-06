@@ -24,7 +24,8 @@ export class NotificationInbox {
         return { items: items.map(n => this.map(n)), hasNextPage: more, endCursor: last ? Buffer.from(JSON.stringify([last.cursor_time, last.id])).toString('base64url') : null };
     }
     async markRead(userId: string, id: string) {
-        const rows = await this.db.query(`UPDATE notifications SET read_at=COALESCE(read_at,clock_timestamp()) WHERE id=$1 AND recipient_id=$2 RETURNING *`, [id, userId]);
+        // PostgreSQL UPDATE returns [returned rows, affected count], unlike SELECT.
+        const [rows] = await this.db.query(`UPDATE notifications SET read_at=COALESCE(read_at,clock_timestamp()) WHERE id=$1 AND recipient_id=$2 RETURNING *`, [id, userId]);
         if (!rows.length)
             throw new NotFoundException('Không tìm thấy thông báo.');
         return this.map(rows[0]);

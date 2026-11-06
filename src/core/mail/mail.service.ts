@@ -10,8 +10,9 @@ export class MailService {
   private transporter: nodemailer.Transporter;
 
   constructor(private readonly configService: ConfigService) {
-    const user = this.configService.get<string>('SMTP_USER', 'phamthanhqb2005@gmail.com');
-    const pass = this.configService.get<string>('SMTP_PASS', 'vzge gblo mkhk sgzm');
+    const user = this.configService.get<string>('SMTP_USER');
+    const pass = this.configService.get<string>('SMTP_PASS');
+    if (!user?.trim() || !pass?.trim()) throw new Error('Cấu hình email chưa đầy đủ.');
 
     this.transporter = nodemailer.createTransport({
       service: 'gmail',
@@ -135,7 +136,7 @@ export class MailService {
 
     try {
       await this.transporter.sendMail({
-        from: `"RouteShare Vietnam" <${this.configService.get<string>('SMTP_USER', 'phamthanhqb2005@gmail.com')}>`,
+        from: `"RouteShare Vietnam" <${this.configService.get<string>('SMTP_USER')}>`,
         to,
         subject: `[RouteShare] ${otp} là mã xác thực của bạn`,
         html: htmlContent,

@@ -13,7 +13,7 @@ import {
   NotificationDeliveryService,
   CreatedNotification,
 } from "../../notifications/services/notification-delivery.service";
-import { lifecycleNotificationId } from "../../trips/services/trip-no-show.service";
+import { lifecycleNotificationId } from "../../notifications/utils/lifecycle-notification-id";
 import { segmentSummary } from "../../notifications/services/notification-content";
 import { BOOKING_EVENTS } from "../events/booking-event.constants";
 import { JourneyFareService } from "./journey-fare.service";
