@@ -40,6 +40,10 @@ import {
 import { TripLifecycleSchedulerService } from "../lifecycle/trip-lifecycle-scheduler.service";
 import { tripHorizon } from "../../utils/trip-horizon";
 import { Trip } from "../../entities/trip.entity";
+import {
+  scheduleBusyReason,
+  schedulesOverlap,
+} from "../../utils/trip-schedule-conflict";
 
 @Injectable()
 export class RecurringTripsService {
@@ -210,11 +214,39 @@ export class RecurringTripsService {
       if (!dates.includes(localDate))
         outcomes.push({
           localDate,
-          departureTime: new Date(template.prepared.departureDate),
+          departureTime: recurringDeparture(localDate, template.localTime),
           state: "BLOCKED",
           reason:
             "Ngày chọn nằm ngoài lịch 7 ngày hoặc không thuộc thứ đã đăng ký.",
         });
+    // Preview retains the earliest fitting occurrences. Publication checks exactly
+    // the explicitly selected dates, never silently replacing a rejected date.
+    const accepted: RecurringDateOutcome[] = [];
+    const duration =
+      new Date(template.prepared.arrivalDate).getTime() -
+      new Date(template.prepared.departureDate).getTime();
+    for (const row of [...outcomes].sort((a, b) =>
+      a.localDate.localeCompare(b.localDate),
+    )) {
+      if (row.state !== "ELIGIBLE") continue;
+      const start = row.departureTime.getTime();
+      const conflict = accepted.find((prior) =>
+        schedulesOverlap(
+          start,
+          start + duration,
+          prior.departureTime.getTime(),
+          prior.departureTime.getTime() + duration,
+          SCHEDULE_CONFLICT_BUFFER_MINUTES * 60000,
+        ),
+      );
+      if (conflict) {
+        row.state = "BLOCKED";
+        row.reason = scheduleBusyReason(
+          conflict.departureTime,
+          new Date(conflict.departureTime.getTime() + duration),
+        );
+      } else accepted.push(row);
+    }
     return outcomes;
   }
   async previewRecurringBatch(
@@ -333,32 +365,6 @@ export class RecurringTripsService {
           policy,
         );
         const chosen = outcomes.filter((row) => selected.has(row.localDate));
-        const blocked = chosen.some((row) => row.state !== "ELIGIBLE");
-        // Candidate schedules may overlap across midnight even without an existing trip.
-        if (!blocked)
-          for (let i = 0; i < chosen.length; i++)
-            for (let j = i + 1; j < chosen.length; j++) {
-              const a = rebasePreparedTrip(
-                  template.prepared,
-                  chosen[i].departureTime,
-                ),
-                b = rebasePreparedTrip(
-                  template.prepared,
-                  chosen[j].departureTime,
-                );
-              if (
-                a.departureDate.getTime() <=
-                  b.arrivalDate.getTime() +
-                    SCHEDULE_CONFLICT_BUFFER_MINUTES * 60000 &&
-                b.departureDate.getTime() <=
-                  a.arrivalDate.getTime() +
-                    SCHEDULE_CONFLICT_BUFFER_MINUTES * 60000
-              ) {
-                chosen[j].state = "BLOCKED";
-                chosen[j].reason =
-                  "Các ngày đã chọn bị trùng lịch, kể cả khoảng đệm 30 phút.";
-              }
-            }
         const invalid = chosen.some((row) => row.state !== "ELIGIBLE");
         const batch = manager.create(RecurringTripBatch, {
           ...(previous ?? {}),
