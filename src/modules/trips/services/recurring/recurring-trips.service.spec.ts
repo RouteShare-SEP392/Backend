@@ -110,6 +110,27 @@ describe("atomic recurring confirmation", () => {
       ),
     ).toBe(true);
   });
+  it("previews overlaps within the batch and permits explicitly selecting only a fitting date", async () => {
+    const { service, template, input, publication } = setup();
+    template.prepared.input.origin = { stopName: "A" };
+    template.prepared.input.destination = { stopName: "B" };
+    template.weekdays = [4, 5, 6];
+    template.prepared.arrivalDate = new Date("2026-11-06T01:00:00Z");
+    template.prepared.schedule.estimatedArrivalTime =
+      template.prepared.arrivalDate;
+    const preview = await service.previewRecurringBatch("d", "template");
+    expect(preview.dates.map((row) => [row.localDate, row.state])).toEqual([
+      ["2026-11-05", "ELIGIBLE"],
+      ["2026-11-06", "BLOCKED"],
+      ["2026-11-07", "ELIGIBLE"],
+    ]);
+    expect(preview.dates[1].reason).toContain("30 phút");
+    input.dates = ["2026-11-06"];
+    expect((await service.publishRecurringBatch("d", input)).state).toBe(
+      "PUBLISHED",
+    );
+    expect(publication.write).toHaveBeenCalledTimes(1);
+  });
   it("persists every selected occurrence and schedules only after successful transaction", async () => {
     const { service, manager, publication, lifecycle, input } = setup();
     const result = await service.publishRecurringBatch("d", input);

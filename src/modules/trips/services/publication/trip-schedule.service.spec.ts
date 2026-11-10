@@ -21,6 +21,37 @@ describe("TripScheduleService", () => {
     ).toBe(true);
   });
 
+  it("explains the busy interval in Vietnam time without disclosing another driver's trip", async () => {
+    const qb: any = {
+      where: jest.fn().mockReturnThis(),
+      andWhere: jest.fn().mockReturnThis(),
+      getOne: jest
+        .fn()
+        .mockResolvedValue({
+          id: "private-trip",
+          driverId: "other-driver",
+          departureTime: new Date("2026-11-05T01:00:00Z"),
+          estimatedArrivalTime: new Date("2026-11-05T03:00:00Z"),
+        }),
+    };
+    const manager = { getRepository: () => ({ createQueryBuilder: () => qb }) };
+    try {
+      await new TripScheduleService().assertNoConflict(manager as never, {
+        driverId: "d",
+        vehicleId: "v",
+        departureTime: new Date("2026-11-05T02:00:00Z"),
+        estimatedArrivalTime: new Date("2026-11-05T04:00:00Z"),
+      });
+      throw new Error("Expected a schedule conflict");
+    } catch (error) {
+      expect(error.message).toContain("08:00");
+      expect(error.message).toContain("10:00");
+      expect(error.message).toContain("05/11/2026");
+      expect(error.message).not.toContain("private-trip");
+      expect(error.message).not.toContain("other-driver");
+    }
+  });
+
   it("checks both resources, active states and inclusive 30 minute buffer; excludes edited trip", async () => {
     const qb: any = {
       where: jest.fn().mockReturnThis(),

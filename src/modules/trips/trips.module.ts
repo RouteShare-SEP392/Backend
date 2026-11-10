@@ -11,6 +11,7 @@ import { RecurringTripsService } from "./services/recurring/recurring-trips.serv
 import { RecurringTripTemplate } from "./entities/recurring-trip-template.entity";
 import { RecurringTripBatch } from "./entities/recurring-trip-batch.entity";
 import { RecurringTripOccurrence } from "./entities/recurring-trip-occurrence.entity";
+import { RecurringTripTemplateChange } from "./entities/recurring-trip-template-change.entity";
 import { TripPublicationService } from "./services/publication/trip-publication.service";
 import { TripScheduleService } from "./services/publication/trip-schedule.service";
 import { OperationEvidenceCleanupService } from "./services/lifecycle/operation-evidence-cleanup.service";
@@ -56,6 +57,7 @@ import { TripLifecycleProcessor } from "./queues/trip-lifecycle.processor";
       RecurringTripTemplate,
       RecurringTripBatch,
       RecurringTripOccurrence,
+      RecurringTripTemplateChange,
     ]),
     BullModule.registerQueue({
       name: TRIP_LIFECYCLE_QUEUE,

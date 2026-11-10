@@ -4,6 +4,7 @@ import { GqlJwtGuard } from "../../common/guards/gql-jwt.guard";
 import { RequireApprovedDriverGuard } from "../../common/guards/require-approved-driver.guard";
 import { CurrentUser } from "../../common/decorators/current-user.decorator";
 import { RecurringTripsService } from "./services/recurring/recurring-trips.service";
+import { RecurringTemplateDraftView } from "./dto/recurring-template-draft.dto";
 import {
   PublishRecurringBatchInput,
   SaveRecurringTemplateInput,
@@ -18,6 +19,13 @@ import {
 @UseGuards(GqlJwtGuard)
 export class RecurringTripsResolver {
   constructor(private readonly service: RecurringTripsService) {}
+  @Query(() => RecurringTemplateDraftView)
+  recurringTripTemplateDraft(
+    @CurrentUser("id") ownerId: string,
+    @Args("templateId", { type: () => ID }) templateId: string,
+  ) {
+    return this.service.draft(ownerId, templateId);
+  }
   @Query(() => [RecurringTemplateView])
   myRecurringTripTemplates(@CurrentUser("id") ownerId: string) {
     return this.service.list(ownerId);

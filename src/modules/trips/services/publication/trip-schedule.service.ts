@@ -2,6 +2,7 @@ import { BadRequestException, Injectable } from "@nestjs/common";
 import { DataSource, EntityManager } from "typeorm";
 import { Trip } from "../../entities/trip.entity";
 import { TripStatus } from "../../enums/trip-status.enum";
+import { scheduleBusyReason } from "../../utils/trip-schedule-conflict";
 export const SCHEDULE_CONFLICT_BUFFER_MINUTES = 30;
 export interface TripScheduleWindow {
   driverId: string;
@@ -56,9 +57,13 @@ export class TripScheduleService {
       });
     if (excludeTripId)
       query.andWhere("trip.id != :excludeTripId", { excludeTripId });
-    if (await query.getOne())
+    const conflict = await query.getOne();
+    if (conflict)
       throw new BadRequestException(
-        "Tài xế hoặc phương tiện đã có chuyến đi khác trong khung giờ này (cần cách tối thiểu 30 phút giữa các chuyến để đảm bảo an toàn nghỉ ngơi)",
+        scheduleBusyReason(
+          conflict.departureTime,
+          conflict.estimatedArrivalTime,
+        ),
       );
   }
 }

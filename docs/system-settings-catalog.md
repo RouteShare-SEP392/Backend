@@ -25,6 +25,8 @@ Clients use GraphQL fields only. Database keys are internal and administrators c
 | `maxStopWaitMinutes` | `trip.max_stop_wait_minutes` | 30 min | integer from 1 to 1,440 | trip preview/creation and persisted stop-wait snapshot |
 | `maxWaypointDistanceMeters` | `trip.max_waypoint_distance_meters` | 1,000 m | integer from 100 to 5,000 | baseline waypoint/rest-stop validation and previews |
 
+Recurring template previews/publication revalidate the saved price, actual rest waits and original A-B corridor against current settings. Different policy snapshots alone do not invalidate a template. New templates retain server-owned baseline geometry; tightening a legacy template's corridor without baseline evidence requires route reconfirmation. Existing published trips retain their saved prices, schedules and snapshots. Metadata-only edits reuse saved route geometry.
+
 `maxSearchRadiusMeters = 5000` is a fixed response field and safety ceiling. It is not stored and cannot be updated by an administrator.
 
 ## Active-trip settings implemented in slice 1 (development acceptance)

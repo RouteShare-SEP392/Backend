@@ -26,6 +26,7 @@ import { TripChangeAuditService } from "../src/modules/trips/services/changes/tr
 import { NotificationDeliveryService } from "../src/modules/notifications/services/notification-delivery.service";
 import { AddRecurringTripPublication1793836800000 } from "../src/core/database/migrations/1793836800000-AddRecurringTripPublication";
 import { AddPublishedTripChanges1793836801000 } from "../src/core/database/migrations/1793836801000-AddPublishedTripChanges";
+import { AddRecurringTemplateChanges1794268800000 } from "../src/core/database/migrations/1794268800000-AddRecurringTemplateChanges";
 import { AddNotificationPushOutbox1793155200000 } from "../src/core/database/migrations/1793155200000-AddNotificationPushOutbox";
 import { UserRole } from "../src/modules/users/enums/user-role.enum";
 import { tripHorizon } from "../src/modules/trips/utils/trip-horizon";
@@ -108,7 +109,7 @@ async function booking(trip: Trip, status = BookingStatus.CONFIRMED) {
 }
 async function clean() {
   await db.query(
-    "TRUNCATE trip_changes,recurring_trip_attempts,recurring_trip_occurrences,recurring_trip_batches,recurring_trip_templates,notifications,bookings,trips CASCADE",
+    "TRUNCATE recurring_trip_template_changes,trip_changes,recurring_trip_attempts,recurring_trip_occurrences,recurring_trip_batches,recurring_trip_templates,notifications,bookings,trips CASCADE",
   );
 }
 beforeAll(async () => {
@@ -178,7 +179,7 @@ beforeAll(async () => {
   const original = await trips.createTrip(driver.id, input()),
     oldBooking = await booking(original);
   await db.query(
-    "DROP TABLE trip_changes,recurring_trip_occurrences,recurring_trip_batches,recurring_trip_templates",
+    "DROP TABLE recurring_trip_template_changes,trip_changes,recurring_trip_occurrences,recurring_trip_batches,recurring_trip_templates",
   );
   await db.query(
     "ALTER TABLE trips DROP COLUMN revision,DROP COLUMN original_departure_time,DROP COLUMN replacement_trip_id; ALTER TABLE bookings DROP COLUMN original_accepted_pickup_time",
@@ -203,6 +204,10 @@ beforeAll(async () => {
   await recurringMigration.down(runner);
   await recurringMigration.up(runner);
   await changeMigration.up(runner);
+  const templateMigration = new AddRecurringTemplateChanges1794268800000();
+  await templateMigration.up(runner);
+  await templateMigration.down(runner);
+  await templateMigration.up(runner);
   await db.query(
     `CREATE TABLE notifications(id uuid PRIMARY KEY,event_id uuid NOT NULL,recipient_id uuid NOT NULL REFERENCES users(id),notification_type text NOT NULL,booking_id uuid,trip_id uuid,aggregate_version int,title text,body text,UNIQUE(event_id,recipient_id,notification_type));CREATE TABLE booking_stop_events(id uuid PRIMARY KEY DEFAULT gen_random_uuid(),booking_id uuid NOT NULL REFERENCES bookings(id),event_type text NOT NULL,occurred_at timestamptz DEFAULT clock_timestamp());`,
   );
@@ -242,6 +247,7 @@ afterEach(async () => {
 });
 async function batch() {
   const template = await recurring.save(driver.id, {
+    clientRequestId: randomUUID(),
     weekdays: [0, 1, 2, 3, 4, 5, 6],
     trip: input(),
   });
@@ -274,6 +280,50 @@ it("serializes concurrent duplicate batch confirmations and replays the same tri
   expect(a.tripIds).toEqual(b.tripIds);
   expect(a.tripIds).toHaveLength(2);
   expect(await db.getRepository(Trip).count()).toBe(2);
+});
+it("serializes identical template saves and atomically rolls back a template edit when evidence persistence fails", async () => {
+  const request = {
+    clientRequestId: randomUUID(),
+    weekdays: [1, 3],
+    trip: input(),
+  };
+  const [a, b] = await Promise.all([
+    recurring.save(driver.id, request),
+    recurring.save(driver.id, request),
+  ]);
+  expect(a).toEqual(b);
+  expect(
+    (await db.query("SELECT count(*)::int n FROM recurring_trip_templates"))[0]
+      .n,
+  ).toBe(1);
+  expect(
+    (
+      await db.query(
+        "SELECT count(*)::int n FROM recurring_trip_template_changes",
+      )
+    )[0].n,
+  ).toBe(1);
+  await db.query(`CREATE FUNCTION fail_template_evidence() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'test evidence failure'; END $$;
+    CREATE TRIGGER fail_template_evidence BEFORE INSERT ON recurring_trip_template_changes FOR EACH ROW EXECUTE FUNCTION fail_template_evidence()`);
+  try {
+    await expect(
+      recurring.save(
+        driver.id,
+        { ...request, clientRequestId: randomUUID(), weekdays: [2, 4] },
+        a.id,
+        1,
+      ),
+    ).rejects.toThrow();
+    const [saved] = await db.query(
+      "SELECT version,weekdays FROM recurring_trip_templates WHERE id=$1",
+      [a.id],
+    );
+    expect(saved).toMatchObject({ version: 1, weekdays: [1, 3] });
+  } finally {
+    await db.query(
+      "DROP TRIGGER fail_template_evidence ON recurring_trip_template_changes; DROP FUNCTION fail_template_evidence()",
+    );
+  }
 });
 it("serializes batches against overlapping one-off publication without partial batches", async () => {
   const request = await batch();
