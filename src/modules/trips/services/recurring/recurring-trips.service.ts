@@ -91,7 +91,8 @@ export class RecurringTripsService {
     id?: string,
     expectedVersion?: number,
   ): Promise<RecurringTemplateView> {
-    const prepared = await this.publication.prepare(ownerId, input.trip);
+    const existing = id ? await this.owned(this.db.manager, ownerId, id) : undefined;
+    const prepared = await this.publication.prepare(ownerId, input.trip, existing?.prepared);
     // No driver profile/KYC/media projection is stored in the reusable template.
     prepared.vehicle = {
       id: prepared.vehicle.id,

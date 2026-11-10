@@ -30,6 +30,7 @@ import { ComputedTripRoute } from "../../../maps/dto/route-result.dto";
 import { AppSettings } from "../../../settings/dto/app-settings.dto";
 import { TripScheduleResult } from "../../engines/trip-schedule.engine";
 import { TripScheduleService } from "./trip-schedule.service";
+import type { RouteLineString } from "../../../maps/trip-baseline.types";
 export interface PreparedTrip {
   ownerId: string;
   input: CreateTripInput;
@@ -40,6 +41,7 @@ export interface PreparedTrip {
   arrivalDate: Date;
   schedule: TripScheduleResult;
   totalEstimatedFare: number;
+  baselineGeometry?: RouteLineString;
 }
 @Injectable()
 export class TripPublicationService {
@@ -54,6 +56,7 @@ export class TripPublicationService {
   async prepare(
     driverId: string,
     input: CreateTripInput,
+    saved?: PreparedTrip,
   ): Promise<PreparedTrip> {
     // 1. Kiểm tra phương tiện và quyền sở hữu
     const vehicle = await this.vehiclesService.findVehicleById(input.vehicleId);
@@ -121,26 +124,44 @@ export class TripPublicationService {
       );
     // Gọi provider trước khi giữ khóa DB để không chặn tài xế/xe lâu.
     // Sau khi lấy khóa vẫn phải kiểm tra lại quyền, giờ và xung đột lịch.
-    if ((input.waypoints?.length ?? 0) > 0 && !input.baselineRouteId)
+    const coordinates = (trip: CreateTripInput) =>
+      JSON.stringify(
+        [trip.origin, ...(trip.waypoints ?? []), trip.destination].map(
+          (point) => [Number(point.latitude), Number(point.longitude)],
+        ),
+      );
+    const reuse =
+      saved?.ownerId === driverId &&
+      coordinates(saved.input) === coordinates(input);
+    const savedBaseline = reuse ? saved.baselineGeometry : undefined;
+    if (
+      (input.waypoints?.length ?? 0) > 0 &&
+      !input.baselineRouteId &&
+      !savedBaseline
+    )
       throw new BadRequestException(
         "Vui lòng xác nhận tuyến trước khi thêm điểm nghỉ.",
       );
-    const reference = input.baselineRouteId
-      ? await this.baseline.resolve(
-          driverId,
-          input.baselineRouteId,
-          input.origin,
-          input.destination,
-        )
-      : null;
-    if (reference)
+    const reference =
+      input.baselineRouteId && !savedBaseline
+        ? await this.baseline.resolve(
+            driverId,
+            input.baselineRouteId,
+            input.origin,
+            input.destination,
+          )
+        : null;
+    const baselineGeometry =
+      savedBaseline ?? (reference ? this.baseline.line(reference) : undefined);
+    if (baselineGeometry)
       await this.proximity.validateWaypoints(
-        this.baseline.line(reference),
+        baselineGeometry,
         input.waypoints ?? [],
         settings.maxWaypointDistanceMeters,
       );
-    const route =
-      reference && !input.waypoints?.length
+    const route = reuse
+      ? structuredClone(saved.route)
+      : reference && !input.waypoints?.length
         ? this.baseline.asTripRoute(reference)
         : await this.routingService.computeTripRoute(
             input.origin,
@@ -181,6 +202,7 @@ export class TripPublicationService {
       arrivalDate,
       schedule,
       totalEstimatedFare,
+      baselineGeometry,
     };
   }
   async write(
@@ -385,15 +407,44 @@ export class TripPublicationService {
     const settings =
       policy ?? (await this.settingsService.getAppSettings(manager));
     if (
+      !Number.isFinite(input.costPerKm) ||
       input.costPerKm < settings.minCostPerKm ||
-      input.costPerKm > settings.maxCostPerKm ||
-      settings.maxStopWaitMinutes !== prepared.settings.maxStopWaitMinutes ||
+      input.costPerKm > settings.maxCostPerKm
+    ) {
+      throw new BadRequestException(
+        `Đơn giá phải nằm trong khoảng ${settings.minCostPerKm} đến ${settings.maxCostPerKm} đồng/km. Vui lòng chỉnh mẫu lịch.`,
+      );
+    }
+    // Revalidate actual waits; a harmless policy change does not invalidate a
+    // reusable template and never moves a driver-selected departure.
+    buildTripSchedule(
+      new Date(departureDate),
+      prepared.route.legs.map((leg) => leg.durationSeconds),
+      (input.waypoints ?? []).map((stop) =>
+        stop.plannedDepartureTime
+          ? new Date(stop.plannedDepartureTime)
+          : undefined,
+      ),
+      settings.maxStopWaitMinutes,
+    );
+    if (
+      (input.waypoints?.length ?? 0) > 0 &&
       settings.maxWaypointDistanceMeters !==
         prepared.settings.maxWaypointDistanceMeters
     ) {
-      throw new BadRequestException(
-        "Chính sách đăng chuyến đã thay đổi. Vui lòng xem lại bản nháp.",
-      );
+      if (prepared.baselineGeometry)
+        await this.proximity.validateWaypoints(
+          prepared.baselineGeometry,
+          input.waypoints!,
+          settings.maxWaypointDistanceMeters,
+        );
+      else if (
+        settings.maxWaypointDistanceMeters <
+        prepared.settings.maxWaypointDistanceMeters
+      )
+        throw new BadRequestException(
+          "Giới hạn điểm nghỉ đã thay đổi. Vui lòng chỉnh mẫu và xác nhận lại tuyến gốc.",
+        );
     }
     await this.scheduleService.lockResources(manager, driverId, [
       input.vehicleId,
