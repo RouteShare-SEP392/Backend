@@ -66,6 +66,7 @@
 ## Configuration and itinerary contracts
 
 - Recurring batches select exactly one nearest occurrence per chosen weekday in Vietnam time: include today only if its departure meets the configured minimum lead; otherwise use the same weekday next week. Never include both dates for one weekday or roll schedule conflicts forward. Server previews and transactional publication revalidate selected dates; expired previews require review, not silent substitution.
+- Recurring previews exclude driver/vehicle conflicts without changing existing trips or template weekdays; a newly conflicting selected date blocks the entire submission for review. Templates persist across explicitly confirmed rolling batches; never auto-publish the next week. Template mutations use owner-scoped request IDs and transactional immutable change evidence.
 
 - Publishing/search allow today plus the next seven Vietnam calendar days (through today + 7); recurring publication selects one nearest eligible date per chosen weekday, including today when its time meets the configured lead. See the master context.
 - BE owns typed GraphQL configuration fields, internal setting keys, defaults, and validation. Missing rows use defaults; invalid values/database errors fail visibly. Admin writes require authorization and a transaction; new policy never rewrites posted prices/schedules.
