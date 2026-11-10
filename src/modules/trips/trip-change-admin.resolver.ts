@@ -12,6 +12,7 @@ import {
   RecurringBatchAuditPage,
   TripChangePolicy,
   RecurringTemplateAuditPage,
+  RecurringTemplateChangeAuditPage,
 } from "./dto/trip-change-audit.dto";
 import { SettingsService } from "../settings/services/settings.service";
 @Resolver()
@@ -22,6 +23,13 @@ export class TripChangeAdminResolver {
     private readonly service: TripChangeAuditService,
     private readonly settings: SettingsService,
   ) {}
+  @Query(() => RecurringTemplateChangeAuditPage)
+  adminRecurringTemplateChanges(
+    @CurrentUser("role") role: UserRole,
+    @Args("filter", { nullable: true }) filter?: TripAuditFilter,
+  ) {
+    return this.service.templateChanges(role, filter ?? {});
+  }
   @Query(() => TripChangeAuditPage) adminTripChanges(
     @CurrentUser("role") role: UserRole,
     @Args("filter", { nullable: true }) filter?: TripAuditFilter,

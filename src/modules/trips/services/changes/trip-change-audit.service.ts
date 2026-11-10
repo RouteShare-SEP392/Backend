@@ -10,7 +10,9 @@ import {
   TripChangeAuditPage,
   RecurringBatchAuditPage,
   RecurringTemplateAuditPage,
+  RecurringTemplateChangeAuditPage,
 } from "../../dto/trip-change-audit.dto";
+import { recurringTemplateRevision } from "../../utils/recurring-template-view";
 @Injectable()
 export class TripChangeAuditService {
   constructor(private readonly db: DataSource) {}
@@ -165,5 +167,33 @@ export class TripChangeAuditService {
       q.params,
     );
     return this.page(rows, q.first);
+  }
+  async templateChanges(
+    role: UserRole,
+    filter: TripAuditFilter,
+  ): Promise<RecurringTemplateChangeAuditPage> {
+    const q = this.scope(role, { ...filter, tripId: undefined }, "BATCH");
+    if (filter.tripId)
+      throw new BadRequestException(
+        "Hãy lọc lịch sử sửa mẫu bằng mẫu lịch hoặc tài xế.",
+      );
+    const rows = await this.db.query(
+      `SELECT c.id,c.template_id AS "templateId",c.owner_id AS "ownerId",
+      u.full_name AS "ownerName",c.created_at AS "createdAt",c.operation,
+      c.before_values AS "beforeValues",c.after_values AS "afterValues"
+      FROM recurring_trip_template_changes c JOIN users u ON u.id=c.owner_id
+      ${q.where} ORDER BY c.created_at DESC,c.id DESC LIMIT ${q.limit}`,
+      q.params,
+    );
+    return this.page(
+      rows.map(({ beforeValues, afterValues, ...row }) => ({
+        ...row,
+        before: beforeValues
+          ? recurringTemplateRevision(beforeValues)
+          : undefined,
+        after: recurringTemplateRevision(afterValues),
+      })),
+      q.first,
+    );
   }
 }

@@ -1,6 +1,7 @@
 import { Field, ID, InputType, Int, ObjectType } from "@nestjs/graphql";
 import { IsInt, IsOptional, IsString, IsUUID, Max, Min } from "class-validator";
 import { RecurringDateView } from "./recurring-trips.dto";
+import { RecurringTemplateRevisionView } from "./recurring-template-draft.dto";
 @InputType()
 export class TripAuditFilter {
   @Field(() => ID, { nullable: true })
@@ -90,6 +91,28 @@ export class RecurringTemplateAudit {
 @ObjectType()
 export class RecurringTemplateAuditPage {
   @Field(() => [RecurringTemplateAudit]) items: RecurringTemplateAudit[];
+  @Field() hasNextPage: boolean;
+  @Field({ nullable: true }) endCursor?: string;
+}
+
+@ObjectType()
+export class RecurringTemplateChangeAudit {
+  @Field(() => ID) id: string;
+  @Field(() => ID) templateId: string;
+  @Field(() => ID) ownerId: string;
+  @Field() ownerName: string;
+  @Field(() => Date) createdAt: Date;
+  @Field() operation: string;
+  @Field(() => RecurringTemplateRevisionView, { nullable: true })
+  before?: RecurringTemplateRevisionView;
+  @Field(() => RecurringTemplateRevisionView)
+  after: RecurringTemplateRevisionView;
+}
+
+@ObjectType()
+export class RecurringTemplateChangeAuditPage {
+  @Field(() => [RecurringTemplateChangeAudit])
+  items: RecurringTemplateChangeAudit[];
   @Field() hasNextPage: boolean;
   @Field({ nullable: true }) endCursor?: string;
 }

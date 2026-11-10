@@ -49,6 +49,8 @@ import {
   RecurringTemplateSnapshot,
 } from "../../entities/recurring-trip-template-change.entity";
 import { recurringTemplateFingerprint } from "../../engines/recurring-template-fingerprint";
+import { RecurringTemplateDraftView } from "../../dto/recurring-template-draft.dto";
+import { recurringTripDraft } from "../../utils/recurring-template-view";
 
 @Injectable()
 export class RecurringTripsService {
@@ -89,6 +91,27 @@ export class RecurringTripsService {
       .getRepository(RecurringTripTemplate)
       .find({ where: { ownerId }, order: { updatedAt: "DESC" }, take: 100 });
     return rows.map((row) => this.view(row));
+  }
+  async draft(
+    ownerId: string,
+    templateId: string,
+  ): Promise<RecurringTemplateDraftView> {
+    const template = await this.owned(this.db.manager, ownerId, templateId);
+    const policy = await this.publication.getPolicy();
+    const date = recurringDates(
+      template.weekdays,
+      template.localTime,
+      policy.minDepartureLeadMinutes,
+    )[0];
+    return {
+      template: this.view(template),
+      trip: recurringTripDraft(
+        rebasePreparedTrip(
+          template.prepared,
+          recurringDeparture(date, template.localTime),
+        ),
+      ),
+    };
   }
   async save(
     ownerId: string,

@@ -121,3 +121,14 @@ it("replays schedule edits and only updates future template data", async () => {
   expect(await f.service.updateSchedule("d", edit)).toEqual(next);
   expect(f.changes.size).toBe(2);
 });
+
+it("returns editable draft data only to the owner and retains the saved template identity", async () => {
+  const f = fixture();
+  const saved = await f.service.save("d", f.input);
+  const load = () => f.service.draft("d", saved.id);
+  expect(await load()).toMatchObject({
+    template: { id: saved.id, version: 1 },
+    trip: { origin: { stopName: "A" } },
+  });
+  await expect(f.service.draft("other", saved.id)).rejects.toThrow("quyền");
+});
