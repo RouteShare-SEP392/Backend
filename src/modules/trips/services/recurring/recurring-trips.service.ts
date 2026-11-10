@@ -44,6 +44,11 @@ import {
   scheduleBusyReason,
   schedulesOverlap,
 } from "../../utils/trip-schedule-conflict";
+import {
+  RecurringTripTemplateChange,
+  RecurringTemplateSnapshot,
+} from "../../entities/recurring-trip-template-change.entity";
+import { recurringTemplateFingerprint } from "../../engines/recurring-template-fingerprint";
 
 @Injectable()
 export class RecurringTripsService {
@@ -91,8 +96,28 @@ export class RecurringTripsService {
     id?: string,
     expectedVersion?: number,
   ): Promise<RecurringTemplateView> {
-    const existing = id ? await this.owned(this.db.manager, ownerId, id) : undefined;
-    const prepared = await this.publication.prepare(ownerId, input.trip, existing?.prepared);
+    const fingerprint = recurringTemplateFingerprint({
+      operation: "SAVE",
+      id,
+      expectedVersion,
+      trip: input.trip,
+      weekdays: [...input.weekdays].sort(),
+    });
+    const replay = await this.templateReplay(
+      this.db.manager,
+      ownerId,
+      input.clientRequestId,
+      fingerprint,
+    );
+    if (replay) return replay;
+    const existing = id
+      ? await this.owned(this.db.manager, ownerId, id)
+      : undefined;
+    const prepared = await this.publication.prepare(
+      ownerId,
+      input.trip,
+      existing?.prepared,
+    );
     // No driver profile/KYC/media projection is stored in the reusable template.
     prepared.vehicle = {
       id: prepared.vehicle.id,
@@ -107,25 +132,57 @@ export class RecurringTripsService {
       prepared.settings.minDepartureLeadMinutes,
     );
     return this.db.transaction(async (manager) => {
+      await this.lockTemplateRequest(manager, ownerId, input.clientRequestId);
+      const replay = await this.templateReplay(
+        manager,
+        ownerId,
+        input.clientRequestId,
+        fingerprint,
+      );
+      if (replay) return replay;
       const template = id
         ? await this.owned(manager, ownerId, id, true)
         : manager.create(RecurringTripTemplate, { ownerId, version: 0 });
       if (id && template.version !== expectedVersion)
         throw new BadRequestException("Lịch đã thay đổi. Vui lòng tải lại.");
+      const before = id ? this.templateSnapshot(template) : null;
       Object.assign(template, {
         weekdays: [...input.weekdays].sort(),
         localTime,
         prepared,
         version: template.version + 1,
       });
-      return this.view(await manager.save(RecurringTripTemplate, template));
+      const saved = await manager.save(RecurringTripTemplate, template);
+      return this.recordTemplateChange(
+        manager,
+        ownerId,
+        input.clientRequestId,
+        fingerprint,
+        "SAVE",
+        before,
+        saved,
+      );
     });
   }
   async updateSchedule(
     ownerId: string,
     input: UpdateRecurringScheduleInput,
   ): Promise<RecurringTemplateView> {
+    const fingerprint = recurringTemplateFingerprint({
+      operation: "SCHEDULE",
+      ...input,
+      clientRequestId: undefined,
+      weekdays: [...input.weekdays].sort(),
+    });
     return this.db.transaction(async (manager) => {
+      await this.lockTemplateRequest(manager, ownerId, input.clientRequestId);
+      const replay = await this.templateReplay(
+        manager,
+        ownerId,
+        input.clientRequestId,
+        fingerprint,
+      );
+      if (replay) return replay;
       const template = await this.owned(
         manager,
         ownerId,
@@ -134,6 +191,7 @@ export class RecurringTripsService {
       );
       if (template.version !== input.expectedVersion)
         throw new BadRequestException("Lịch đã thay đổi. Vui lòng tải lại.");
+      const before = this.templateSnapshot(template);
       const policy = await this.publication.getPolicy(manager);
       const date = recurringDates(
         input.weekdays,
@@ -145,8 +203,76 @@ export class RecurringTripsService {
       template.weekdays = [...input.weekdays].sort();
       template.localTime = input.localTime;
       template.version += 1;
-      return this.view(await manager.save(RecurringTripTemplate, template));
+      const saved = await manager.save(RecurringTripTemplate, template);
+      return this.recordTemplateChange(
+        manager,
+        ownerId,
+        input.clientRequestId,
+        fingerprint,
+        "SCHEDULE",
+        before,
+        saved,
+      );
     });
+  }
+  private templateSnapshot(
+    template: RecurringTripTemplate,
+  ): RecurringTemplateSnapshot {
+    return structuredClone({
+      ...this.view(template),
+      prepared: template.prepared,
+    });
+  }
+  private async lockTemplateRequest(
+    manager: EntityManager,
+    ownerId: string,
+    key: string,
+  ): Promise<void> {
+    await manager.query(
+      "SELECT pg_advisory_xact_lock(hashtextextended($1, 0))",
+      [`recurring-template:${ownerId}:${key}`],
+    );
+  }
+  private async templateReplay(
+    manager: EntityManager,
+    ownerId: string,
+    key: string,
+    fingerprint: string,
+  ): Promise<RecurringTemplateView | null> {
+    const previous = await manager.findOne(RecurringTripTemplateChange, {
+      where: { ownerId, clientRequestId: key },
+    });
+    if (!previous) return null;
+    if (previous.fingerprint !== fingerprint)
+      throw new BadRequestException(
+        "Mã yêu cầu đã được dùng cho một thay đổi mẫu lịch khác.",
+      );
+    return previous.result;
+  }
+  private async recordTemplateChange(
+    manager: EntityManager,
+    ownerId: string,
+    key: string,
+    fingerprint: string,
+    operation: "SAVE" | "SCHEDULE",
+    beforeValues: RecurringTemplateSnapshot | null,
+    template: RecurringTripTemplate,
+  ): Promise<RecurringTemplateView> {
+    const result = this.view(template);
+    await manager.save(
+      RecurringTripTemplateChange,
+      manager.create(RecurringTripTemplateChange, {
+        ownerId,
+        templateId: template.id,
+        clientRequestId: key,
+        fingerprint,
+        operation,
+        beforeValues,
+        afterValues: this.templateSnapshot(template),
+        result,
+      }),
+    );
+    return result;
   }
   private window(dates?: string[]): { windowStart: string; windowEnd: string } {
     const start = tripHorizon().start + 7 * 3600000;

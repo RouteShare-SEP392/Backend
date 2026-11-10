@@ -16,6 +16,7 @@ import { Type } from "class-transformer";
 import { CreateTripInput } from "./create-trip.input";
 @InputType()
 export class SaveRecurringTemplateInput {
+  @Field(() => ID) @IsUUID("4") clientRequestId: string;
   @Field(() => [Int])
   @IsArray()
   @ArrayMinSize(1)
@@ -45,6 +46,7 @@ export class PublishRecurringBatchInput {
 
 @InputType()
 export class UpdateRecurringScheduleInput {
+  @Field(() => ID) @IsUUID("4") clientRequestId: string;
   @Field(() => ID) @IsUUID("4") templateId: string;
   @Field(() => Int) @IsInt() @Min(1) expectedVersion: number;
   @Field(() => [Int])
