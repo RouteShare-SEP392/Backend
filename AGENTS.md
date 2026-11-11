@@ -127,3 +127,6 @@
 - Trip change helpers must use the caller EntityManager; TripChangeService owns transactions, cutoff/lock checks and post-commit delivery/scheduling.
 - TripLifecycleSchedulerService owns lifecycle enqueue/recovery; callers dispatch only after state commits.
 - Trip services and adjacent tests are grouped under publication/, changes/, recurring/, active/, lifecycle/ and search/; only TripsService and its tests stay at the services root. Keep resolvers and TripsModule at the module root.
+- “Khách quen” shows up to five recent eligible passengers who have no saved preference with the current driver, ordered by their latest verified ALIGHT. Show avatar, name, verified shared ride count and latest shared date for suggestions and saved passengers. Show the effective discount once with a tag icon for saved passengers and reuse the discount form for direct addition or editing. Keep saved preferences, including disabled ones, in the saved list.
+
+- Recurring template deletion archives the owner's template, stops future publication and reminders, and sends each affected passenger one notice. Preserve existing trips and bookings.
