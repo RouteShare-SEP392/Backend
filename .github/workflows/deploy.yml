@@ -25,16 +25,27 @@ jobs:
       AWS_REGION: ap-southeast-1
       AWS_PAGER: ""
       INSTANCE_ID: ${{ vars.EC2_INSTANCE_ID }}
+      DEPLOY_ROLE_ARN: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
       DIGEST: ${{ inputs.digest }}
     steps:
       - name: Validate release
         run: |
           set -euo pipefail
-          [[ "$INSTANCE_ID" =~ ^i-[0-9a-f]{17}$ ]]
-          [[ "$DIGEST" =~ ^sha256:[0-9a-f]{64}$ ]]
+          if [[ ! "$INSTANCE_ID" =~ ^i-([0-9a-f]{8}|[0-9a-f]{17})$ ]]; then
+            echo "::error::Set EC2_INSTANCE_ID to a valid instance ID in the production environment variables."
+            exit 1
+          fi
+          if [[ ! "$DEPLOY_ROLE_ARN" =~ ^arn:aws:iam::[0-9]{12}:role/[[:graph:]]+$ ]]; then
+            echo "::error::Set AWS_DEPLOY_ROLE_ARN to the GitHub OIDC deployment role ARN in the production environment variables."
+            exit 1
+          fi
+          if [[ ! "$DIGEST" =~ ^sha256:[0-9a-f]{64}$ ]]; then
+            echo "::error::The publish job did not supply a valid image digest."
+            exit 1
+          fi
       - uses: aws-actions/configure-aws-credentials@v4
         with:
-          role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
+          role-to-assume: ${{ env.DEPLOY_ROLE_ARN }}
           aws-region: ${{ env.AWS_REGION }}
       - name: Run deployment and wait
         run: |
