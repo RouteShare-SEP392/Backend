@@ -21,6 +21,7 @@ export class RecurringTripTemplate {
   @Column({name:'automation_authorization_version',type:'integer',default:0}) automationAuthorizationVersion: number;
   @Column({name:'automation_authorized_at',type:'timestamptz',nullable:true}) automationAuthorizedAt: Date | null;
   @Column({name:'next_check_at',type:'timestamptz',nullable:true}) nextCheckAt: Date | null;
+  @Column({ name: "archived_at", type: "timestamptz", nullable: true }) archivedAt: Date | null;
   @CreateDateColumn({ name: "created_at", type: "timestamptz" })
   createdAt: Date;
   @UpdateDateColumn({ name: "updated_at", type: "timestamptz" })

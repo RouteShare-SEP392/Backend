@@ -1,3 +1,4 @@
+import { IsNull } from "typeorm";
 import { RecurringPriorityService } from './recurring-priority.service';
 import { RecurringWorkDispatcherService } from './recurring-work-dispatcher.service';
 import { nextRecurringCheck } from '../../engines/recurring-check.engine';
@@ -92,7 +93,7 @@ export class RecurringTripsService {
       where: { id },
       ...(lock ? { lock: { mode: "pessimistic_write" as const } } : {}),
     });
-    if (!template || template.ownerId !== ownerId)
+    if (!template || template.archivedAt || template.ownerId !== ownerId)
       throw new ForbiddenException(
         "Bạn không có quyền truy cập lịch định kỳ này.",
       );
@@ -101,7 +102,7 @@ export class RecurringTripsService {
   async list(ownerId: string): Promise<RecurringTemplateView[]> {
     const rows = await this.db
       .getRepository(RecurringTripTemplate)
-      .find({ where: { ownerId }, order: { updatedAt: "DESC" }, take: 100 });
+      .find({ where: { ownerId, archivedAt: IsNull() }, order: { updatedAt: "DESC" }, take: 100 });
     return rows.map((row) => this.view(row));
   }
   async draft(

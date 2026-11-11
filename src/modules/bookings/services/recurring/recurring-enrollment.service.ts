@@ -27,6 +27,7 @@ export class RecurringEnrollmentService {
       const replay=await enrollmentReplay(manager,passengerId,input.clientRequestId,fingerprint);
       if(replay) return {value:replay,notices:[]};
       const template=await this.lockTemplate(manager,input.templateId);
+      if(template.archivedAt) throw new ConflictException("Mẫu lịch định kỳ đã ngừng.");
       if(template.ownerId===passengerId) throw new BadRequestException('Bạn không thể đăng ký chuyến của mình.');
       if(template.version!==input.expectedVersion) throw new ConflictException('Mẫu lịch đã thay đổi. Vui lòng xem lại.');
       const visible=await manager.query(`SELECT 1 FROM recurring_trip_occurrences o JOIN trips t ON t.id=o.current_trip_id

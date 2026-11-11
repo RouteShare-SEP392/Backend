@@ -74,3 +74,10 @@ export class UpdateRecurringScheduleInput {
   })
   localTime: string;
 }
+
+@InputType()
+export class ArchiveRecurringTemplateInput {
+  @Field(() => ID) @IsUUID("4") templateId: string;
+  @Field(() => ID) @IsUUID("4") clientRequestId: string;
+  @Field(() => Int) @IsInt() @Min(1) expectedVersion: number;
+}
