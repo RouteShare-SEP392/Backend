@@ -591,7 +591,8 @@ it("rolls back trip and booking cancellation when transactional notification per
 });
 
 function bookingWriter() {
-  return new BookingWriterService(new BookingRouteService(new SettingsService(db.getRepository(SystemSetting),db)),new BookingNotificationService(delivery),new PendingCapacityService());
+  const settings = new SettingsService(db.getRepository(SystemSetting), db);
+  return new BookingWriterService(new BookingRouteService(settings),new BookingNotificationService(delivery),new PendingCapacityService(),settings);
 }
 async function writerInput(t: Trip) {
   const leg = await db.getRepository(TripLeg).findOneByOrFail({tripId:t.id,sequenceOrder:0});

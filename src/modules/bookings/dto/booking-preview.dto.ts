@@ -24,4 +24,6 @@ export class BookingPreviewDto {
   @Field(() => Int) availableSeatsOnSegment: number;
   @Field(() => Int) seatsBooked: number;
   @Field(() => String) estimatedTotalAmount: string;
+  @Field(() => String) originalEstimatedTotalAmount: string;
+  @Field(() => Int) repeatPassengerDiscountPercent: number;
 }

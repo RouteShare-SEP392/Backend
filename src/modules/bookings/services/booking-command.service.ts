@@ -1,6 +1,7 @@
 import { availableWithPriority } from '../../trips/engines/recurring-priority.engine';
 import { readRecurringPriority, lockRecurringTripFence, lockPassengerSchedule, consumeConfirmedRecurringRights } from '../../trips/services/recurring/recurring-priority-data';
 import { BookingWriterService } from './booking-writer.service';
+import { discountedEstimate } from '../engines/repeat-passenger-discount.engine';
 import { bookingFingerprint, matchBookingRequest, confirmedSegments, fareSpans, capacityRejectionWork } from './booking-write-data';
 import { BoardingCodeService } from "./boarding-code.service";
 import { TripPositionService } from "../../trips/services/active/trip-position.service";
@@ -234,12 +235,12 @@ export class BookingCommandService {
           throw new ConflictException(
             "Không còn đủ ghế trên toàn bộ chặng đã chọn.",
           );
-        booking.estimatedTotalAmount = await estimateBookingFare(
+        booking.estimatedTotalAmount = discountedEstimate(await estimateBookingFare(
           manager,
           await fareSpans(manager, spans),
           confirmed,
           booking.seatsBooked,
-        );
+        ), Number(booking.discountPercent ?? 0));
         const work = await this.applyTransition(
           manager,
           booking,

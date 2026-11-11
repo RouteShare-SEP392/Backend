@@ -124,3 +124,13 @@ it("defaults and validates the separate trip edit cutoff", () => {
       ]),
     ).toThrow();
 });
+
+it("defaults the repeat passenger discount cap and accepts configured multiples of five", () => {
+  expect(resolveSettings([])).toHaveProperty("repeatPassengerDiscountMaxPercent", 30);
+  expect(resolveSettings([{ settingKey: "repeat_passenger_discount_max_percent", settingValue: "20" }]))
+    .toHaveProperty("repeatPassengerDiscountMaxPercent", 20);
+});
+
+it.each(["4", "23", "30.5", "105"])("rejects an invalid repeat passenger discount cap of %s", (settingValue) => {
+  expect(() => resolveSettings([{ settingKey: "repeat_passenger_discount_max_percent", settingValue }])).toThrow();
+});

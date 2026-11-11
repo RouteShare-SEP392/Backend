@@ -14,6 +14,9 @@ import { BOOKING_EVENTS } from '../events/booking-event.constants';
 import { CreateBookingInput } from '../dto/create-booking.input';
 import { BookingNotificationWork } from '../events/booking-notification-work';
 import { estimateBookingFare } from '../engines/estimated-fare.engine';
+import { discountedEstimate } from '../engines/repeat-passenger-discount.engine';
+import { readRepeatPassengerRate } from './repeat-passenger-rate';
+import { SettingsService } from '../../settings/services/settings.service';
 import { minimumAvailableSeats } from '../engines/seat-capacity.engine';
 import { BookingRouteService } from './booking-route.service';
 import { PendingCapacityService } from './pending-capacity.service';
@@ -25,7 +28,8 @@ export type BookingWriteAuthority = {kind:'ORDINARY'} | {kind:'RECURRING';enroll
 @Injectable()
 export class BookingWriterService {
   constructor(private readonly routes: BookingRouteService, private readonly notifications: BookingNotificationService,
-    private readonly pendingCapacity: PendingCapacityService) {}
+    private readonly pendingCapacity: PendingCapacityService,
+    private readonly settings: SettingsService) {}
   async create(manager: EntityManager, passengerId: string, input: CreateBookingInput, authority: BookingWriteAuthority): Promise<BookingWriteResult> {
     if (!(input.acceptedPickupTime instanceof Date) || !Number.isFinite(input.acceptedPickupTime.getTime()) ||
       !Number.isInteger(input.seatsBooked) || input.seatsBooked<1 || input.seatsBooked>4 || !input.pickupLabel?.trim() || !input.dropoffLabel?.trim())
@@ -85,12 +89,18 @@ export class BookingWriterService {
         const fareSpans = await loadFareSpans(manager, route.spans);
         if(authority.kind==='RECURRING') await assertRecurringBookingAuthority(manager,authority.enrollmentOccurrenceId,passengerId,trip,
           route.spans,input.seatsBooked,route.pickup.plannedAt,String(Math.max(...fareSpans.map(span=>Number(span.costPerKm)))));
-        const estimate = await estimateBookingFare(
+        const originalEstimate = await estimateBookingFare(
           manager,
           fareSpans,
           confirmed,
           input.seatsBooked,
         );
+        const { repeatPassengerDiscountMaxPercent } = await this.settings.getAppSettings(manager);
+        const discountRate = await readRepeatPassengerRate(manager, trip, passengerId, repeatPassengerDiscountMaxPercent);
+        if (authority.kind !== 'RECURRING' && discountRate !== (input.acceptedRepeatPassengerDiscountPercent ?? 0)) {
+          throw new ConflictException('Ưu đãi đã thay đổi. Vui lòng kiểm tra giá và xác nhận lại.');
+        }
+        const estimate = discountedEstimate(originalEstimate, discountRate);
         const status = authority.kind==='RECURRING' || trip.isInstantBooking
           ? BookingStatus.CONFIRMED
           : BookingStatus.PENDING;
@@ -121,6 +131,8 @@ export class BookingWriterService {
           seatsBooked: input.seatsBooked,
           status,
           estimatedTotalAmount: estimate,
+          discountPercent: String(discountRate),
+          discountSource: discountRate > 0 ? 'WISHLIST' : 'NONE',
           expiresAt:
             status === BookingStatus.PENDING ? input.acceptedPickupTime : null,
           confirmedAt:
@@ -195,7 +207,10 @@ export class BookingWriterService {
       throw new ConflictException('Không còn đủ ghế trên toàn chặng.');
     const fare=await loadFareSpans(manager,route.spans);
     await assertRecurringBookingAuthority(manager,rightId,passengerId,trip,route.spans,booking.seatsBooked,route.pickup.plannedAt,String(Math.max(...fare.map(span=>Number(span.costPerKm)))));
-    booking.estimatedTotalAmount=await estimateBookingFare(manager,fare,confirmed,booking.seatsBooked);
+    booking.estimatedTotalAmount=discountedEstimate(
+      await estimateBookingFare(manager,fare,confirmed,booking.seatsBooked),
+      Number(booking.discountPercent ?? 0),
+    );
     booking.status=BookingStatus.CONFIRMED;booking.transitionVersion+=1;booking.confirmedAt=new Date(now);
     await manager.save(booking);
     await finalizeRecurringBookingAuthority(manager,rightId,booking.id);

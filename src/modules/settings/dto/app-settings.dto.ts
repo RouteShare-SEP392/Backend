@@ -6,6 +6,7 @@ export class AppSettings {
   @Field(() => Int) recurringDriverReminderLeadMinutes: number;
   @Field(() => Int) tripEditCutoffMinutes: number;
   @Field(() => Int) tripScheduleChangeToleranceMinutes: number;
+  @Field(() => Int) repeatPassengerDiscountMaxPercent: number;
   @Field(() => Float) platformFeePercent: number;
   @Field(() => Float) minCostPerKm: number;
   @Field(() => Float) maxCostPerKm: number;

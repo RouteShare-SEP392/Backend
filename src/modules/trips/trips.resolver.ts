@@ -23,6 +23,12 @@ export class TripsResolver {
     private readonly searchService: TripSearchService,
   ) {}
 
+  @Query(() => [TripSearchMatch])
+  @UseGuards(GqlJwtGuard)
+  searchTripsForPassenger(@CurrentUser('id') passengerId: string, @Args('input') input: SearchTripsInput) {
+    return this.searchService.search(input, passengerId);
+  }
+
   @Query(() => TripRoutePreview, {
     description: 'Xem tuyến và lịch dự kiến qua các điểm dừng nghỉ',
   })

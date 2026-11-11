@@ -55,6 +55,11 @@ export class ActiveMilestone {
 }
 @ObjectType()
 export class ActiveUncollectedBooking {
+  @Field(() => String, { nullable: true }) baseAmount?: string;
+  @Field(() => String, { nullable: true }) discountPercent?: string;
+  @Field(() => String, { nullable: true }) discountAmount?: string;
+  @Field(() => String, { nullable: true }) platformFee?: string;
+  @Field(() => String, { nullable: true }) driverEarnings?: string;
   @Field(() => ID) bookingId: string;
   @Field() passengerName: string;
   @Field() totalAmount: string;

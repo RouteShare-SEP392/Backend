@@ -69,7 +69,7 @@ describe("BookingCommandService.create", () => {
     return {
       service: new BookingCommandService(
         db as never,
-        new BookingWriterService(routes as never,queue as never,new PendingCapacityService()),
+        new BookingWriterService(routes as never,queue as never,new PendingCapacityService(),{getAppSettings:async()=>({repeatPassengerDiscountMaxPercent:30})} as never),
         queue as never,
         queue as never,
       ),

@@ -11,6 +11,8 @@ import { TripStatus } from '../../trips/enums/trip-status.enum';
 import { buildLegSpans, minimumAvailableSeats } from '../engines/seat-capacity.engine';
 import { estimateBookingFare } from '../engines/estimated-fare.engine';
 import { encodePolyline } from '../../maps/utils/polyline';
+import { discountedEstimate } from '../engines/repeat-passenger-discount.engine';
+import { readRepeatPassengerRate } from './repeat-passenger-rate';
 
 @Injectable()
 export class BookingPreviewService {
@@ -24,7 +26,8 @@ export class BookingPreviewService {
     const trip = await this.db.getRepository(Trip).findOne({where: {id: input.tripId}});
     if (!trip || trip.status !== TripStatus.PUBLISHED) throw new NotFoundException('Không tìm thấy chuyến đi đang mở đặt chỗ.');
     if (trip.driverId === passengerId) throw new BadRequestException('Bạn không thể đặt chỗ trên chuyến của mình.');
-    const radius = Math.min((await this.settings.getAppSettings()).maxSearchRadiusMeters, 5000);
+    const settings = await this.settings.getAppSettings();
+    const radius = Math.min(settings.maxSearchRadiusMeters, 5000);
     let pairs = await this.candidates.findForTripCandidates(trip.id,input.pickup,input.dropoff,radius);
     if (!pairs.length) throw new BadRequestException('Điểm đón hoặc trả không khớp tuyến chuyến đi.');
     const [{now}] = await this.db.query('SELECT clock_timestamp() AS now');
@@ -58,7 +61,11 @@ export class BookingPreviewService {
       if (!row) throw new BadRequestException('Chặng đã chọn không hợp lệ.');
       return {...span, distanceMeters: Number(row.distance_meters), costPerKm: row.cost_per_km};
     });
-    const estimatedTotalAmount = await estimateBookingFare(this.db.manager, fareSpans, confirmed, input.seatsBooked);
+    const originalEstimatedTotalAmount = await estimateBookingFare(this.db.manager, fareSpans, confirmed, input.seatsBooked);
+    const repeatPassengerDiscountPercent = await readRepeatPassengerRate(
+      this.db.manager, trip, passengerId, settings.repeatPassengerDiscountMaxPercent,
+    );
+    const estimatedTotalAmount = discountedEstimate(originalEstimatedTotalAmount, repeatPassengerDiscountPercent);
     const geometryRows: Array<{geometry: {coordinates: number[][]}}> = await this.db.query(`
       SELECT ST_AsGeoJSON(ST_LineSubstring(r.geometry,s.start_fraction,s.end_fraction))::json AS geometry
       FROM jsonb_to_recordset($2::jsonb) AS s(trip_leg_id uuid,start_fraction double precision,end_fraction double precision)
@@ -78,6 +85,7 @@ export class BookingPreviewService {
       plannedPickupTime: pair.pickup.plannedAt, dropoffTripLegId: pair.dropoff.tripLegId,
       dropoffFraction: pair.dropoff.fraction, dropoffLatitude: pair.dropoff.latitude,
       dropoffLongitude: pair.dropoff.longitude, plannedDropoffTime: pair.dropoff.plannedAt,
-      availableSeatsOnSegment: available, protectedSeatsOnSegment:minimumAvailableSeats(trip.totalSeatsOffered,spans,confirmed)-available, seatsBooked: input.seatsBooked, estimatedTotalAmount};
+      availableSeatsOnSegment: available, protectedSeatsOnSegment:minimumAvailableSeats(trip.totalSeatsOffered,spans,confirmed)-available, seatsBooked: input.seatsBooked, estimatedTotalAmount,
+      originalEstimatedTotalAmount, repeatPassengerDiscountPercent};
   }
 }

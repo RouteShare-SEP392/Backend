@@ -3,6 +3,9 @@ import { Trip } from '../entities/trip.entity';
 
 @ObjectType()
 export class TripSearchMatch {
+  @Field(() => String, { nullable: true }) originalEstimatedTotalAmount?: string;
+  @Field(() => String, { nullable: true }) estimatedTotalAmount?: string;
+  @Field(() => Int, { nullable: true }) repeatPassengerDiscountPercent?: number;
   @Field(() => Int) protectedSeatsOnSegment:number;
   @Field(() => Trip, { description: 'Chuyến đi PUBLISHED khớp tiêu chí tìm kiếm' })
   trip: Trip;
