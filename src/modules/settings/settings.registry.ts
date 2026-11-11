@@ -1,5 +1,8 @@
 import { BadRequestException } from "@nestjs/common";
 export const SETTINGS_REGISTRY = {
+  recurringPassengerPriorityMinutes: {key: 'recurring.passenger_priority_minutes',defaultValue:360,min:1,max:2147483647,integer:true},
+  recurringDriverCheckLocalTime: {key:'recurring.driver_check_local_time',defaultValue:'18:00'},
+  recurringDriverReminderLeadMinutes: {key:'recurring.driver_reminder_lead_minutes',defaultValue:2880,min:1,max:10080,integer:true},
   tripEditCutoffMinutes: {
     key: "trip.edit_cutoff_minutes",
     defaultValue: 30,
@@ -128,7 +131,8 @@ export const SETTINGS_REGISTRY = {
   },
 } as const;
 export type SettingField = keyof typeof SETTINGS_REGISTRY;
-export type EffectiveSettings = Record<SettingField, number> & {
+export type EffectiveSettings = Record<Exclude<SettingField, "recurringDriverCheckLocalTime">, number> & {
+  recurringDriverCheckLocalTime: string;
   maxSearchRadiusMeters: number;
 };
 export const SETTING_FIELDS = Object.keys(SETTINGS_REGISTRY) as SettingField[];
@@ -138,6 +142,14 @@ export function resolveSettings(
   const values = new Map(rows.map((row) => [row.settingKey, row.settingValue]));
   const result = { maxSearchRadiusMeters: 5000 } as EffectiveSettings;
   for (const field of SETTING_FIELDS) {
+    if (field === 'recurringDriverCheckLocalTime') {
+      const raw = values.get(SETTINGS_REGISTRY[field].key);
+      const value = raw === undefined ? SETTINGS_REGISTRY[field].defaultValue : raw;
+      if (typeof value !== 'string' || !/^([01]\d|2[0-3]):[0-5]\d$/.test(value))
+        throw new BadRequestException('Giờ kiểm tra lịch định kỳ không hợp lệ.');
+      result.recurringDriverCheckLocalTime = value;
+      continue;
+    }
     const rule = SETTINGS_REGISTRY[field];
     const raw = values.get(rule.key);
     const value =

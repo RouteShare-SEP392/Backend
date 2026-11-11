@@ -75,3 +75,24 @@ Implemented in the shared PostgreSQL/BullMQ path: immediate enqueue, recovery ev
 ### Planned per-booking dropoff finalization
 
 The draft `docs/superpowers/specs/2026-10-28-journey-completion-fare-settlement-design.md` moves consumption of the published `platformFeePercent` snapshot from whole-trip finalization to per-booking ALIGHT finalization. This is planned, not implemented; no new setting, seed or admin field is introduced. Early-dropoff coverage applies fees only to newly assigned base cost; fully covered zero bookings add no duplicate fee. Driver fee-remittance scheduling is outside this slice.
+
+## Recurring configuration
+
+The typed registry provides defaults and validation for transactional ADMIN updates. Publication snapshots the priority deadline for each eligible recurring passenger.
+
+| GraphQL field | Internal DB key | Default | Validation | Consumer |
+|---|---|---:|---|---|
+| `recurringPassengerPriorityMinutes` | `recurring.passenger_priority_minutes` | 360 min | positive integer within GraphQL Int range | recurring passenger priority in both enrollment modes at publication |
+
+Persist the applied priority deadline for each eligible dated enrollment when publishing. Configuration changes affect new publication only and do not shorten a previously announced deadline. FE consumes the typed server contract; authorization and transactional admin updates follow the existing settings API. The priority deadline is capped at scheduled trip departure; actual start/cancellation ends remaining priority immediately. The configured duration never authorizes booking on an active/terminal trip.
+
+### Recurring driver scheduling configuration
+
+The daily scheduler reads these settings for reminder and automatic publication checks.
+
+| GraphQL field | Internal DB key | Default | Validation | Consumer |
+|---|---|---|---|---|
+| `recurringDriverCheckLocalTime` | `recurring.driver_check_local_time` | `18:00` Vietnam time | strict `HH:mm`, 00:00 through 23:59 | daily template due schedule, automatic publication and reminder checks |
+| `recurringDriverReminderLeadMinutes` | `recurring.driver_reminder_lead_minutes` | 2880 min (48 hours) | integer 1 through 10080 (seven days) | reminder-only nearing-end evaluation with actual dates to review |
+
+The reminder bound is an implementation validation choice within the approved seven-day horizon. Reminder-only is the default template mode; automatic publication requires explicit owner opt-in, and the initial batch still requires preview/confirmation. Admin writes remain authorized and transactional; mobile/admin clients use typed fields. Reschedule future checks after configuration changes without dropping unfinished work or extending existing priority deadlines. Technical retries never authorize dates beyond the confirmed seven-day horizon.
