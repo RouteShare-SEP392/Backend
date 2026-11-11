@@ -1,9 +1,15 @@
+import { RecurringPriorityService } from './recurring-priority.service';
+import { RecurringWorkDispatcherService } from './recurring-work-dispatcher.service';
+import { nextRecurringCheck } from '../../engines/recurring-check.engine';
+import { NotificationDeliveryService, CreatedNotification } from '../../../notifications/services/notification-delivery.service';
+import { applyTemplateEnrollmentPolicy } from './recurring-template-enrollment-policy';
 import { AppSettings } from "../../../settings/dto/app-settings.dto";
 import {
   BadRequestException,
   ForbiddenException,
   HttpException,
   Injectable,
+  Optional,
   ServiceUnavailableException,
 } from "@nestjs/common";
 import { createHash } from "crypto";
@@ -59,6 +65,9 @@ export class RecurringTripsService {
     private readonly publication: TripPublicationService,
     private readonly schedule: TripScheduleService,
     private readonly lifecycle: TripLifecycleSchedulerService,
+    private readonly delivery: NotificationDeliveryService,
+    private readonly priority: RecurringPriorityService = new RecurringPriorityService(),
+    @Optional() private readonly dispatcher?: RecurringWorkDispatcherService,
   ) {}
   private view(template: RecurringTripTemplate): RecurringTemplateView {
     return {
@@ -68,6 +77,9 @@ export class RecurringTripsService {
       localTime: template.localTime,
       originName: template.prepared.input.origin.stopName,
       destinationName: template.prepared.input.destination.stopName,
+      publicationMode:template.publicationMode,
+      nextCheckAt:template.nextCheckAt,
+      automationAuthorizedAt:template.automationAuthorizedAt,
     };
   }
   private async owned(
@@ -154,7 +166,8 @@ export class RecurringTripsService {
       localTime,
       prepared.settings.minDepartureLeadMinutes,
     );
-    return this.db.transaction(async (manager) => {
+    const notices: CreatedNotification[] = [];
+    const result = await this.db.transaction(async (manager) => {
       await this.lockTemplateRequest(manager, ownerId, input.clientRequestId);
       const replay = await this.templateReplay(
         manager,
@@ -176,6 +189,7 @@ export class RecurringTripsService {
         version: template.version + 1,
       });
       const saved = await manager.save(RecurringTripTemplate, template);
+      if(before) notices.push(...await applyTemplateEnrollmentPolicy(manager,saved,before,this.delivery));
       return this.recordTemplateChange(
         manager,
         ownerId,
@@ -186,6 +200,8 @@ export class RecurringTripsService {
         saved,
       );
     });
+    await this.delivery.enqueueCreated(notices);
+    return result;
   }
   async updateSchedule(
     ownerId: string,
@@ -197,7 +213,8 @@ export class RecurringTripsService {
       clientRequestId: undefined,
       weekdays: [...input.weekdays].sort(),
     });
-    return this.db.transaction(async (manager) => {
+    const notices: CreatedNotification[] = [];
+    const result = await this.db.transaction(async (manager) => {
       await this.lockTemplateRequest(manager, ownerId, input.clientRequestId);
       const replay = await this.templateReplay(
         manager,
@@ -227,6 +244,7 @@ export class RecurringTripsService {
       template.localTime = input.localTime;
       template.version += 1;
       const saved = await manager.save(RecurringTripTemplate, template);
+      if(before) notices.push(...await applyTemplateEnrollmentPolicy(manager,saved,before,this.delivery));
       return this.recordTemplateChange(
         manager,
         ownerId,
@@ -237,6 +255,8 @@ export class RecurringTripsService {
         saved,
       );
     });
+    await this.delivery.enqueueCreated(notices);
+    return result;
   }
   private templateSnapshot(
     template: RecurringTripTemplate,
@@ -312,12 +332,14 @@ export class RecurringTripsService {
     template: RecurringTripTemplate,
     selected?: Set<string>,
     policy?: AppSettings,
+    now = Date.now(),
   ): Promise<RecurringDateOutcome[]> {
     const appliedPolicy = policy ?? (await this.publication.getPolicy(manager));
     const dates = recurringDates(
       template.weekdays,
       template.localTime,
       appliedPolicy.minDepartureLeadMinutes,
+      now,
     );
     const existing = await manager.find(RecurringTripOccurrence, {
       where: { templateId: template.id, localDate: In(dates) },
@@ -478,107 +500,12 @@ export class RecurringTripsService {
       throw new BadRequestException("Danh sách ngày đăng chuyến không hợp lệ.");
     const fingerprint = this.fingerprint(input);
     const generated: Trip[] = [];
+    const workIds:string[]=[];
     try {
-      const result = await this.db.transaction(async (manager) => {
-        await manager.query(
-          "SELECT pg_advisory_xact_lock(hashtextextended($1, 0))",
-          [`recurring-request:${ownerId}:${input.clientRequestId}`],
-        );
-        const template = await this.owned(
-          manager,
-          ownerId,
-          input.templateId,
-          true,
-        );
-        const previous = await manager.findOne(RecurringTripBatch, {
-          where: { ownerId, clientRequestId: input.clientRequestId },
-        });
-        if (previous && previous.fingerprint !== fingerprint)
-          throw new BadRequestException(
-            "Mã yêu cầu đã được dùng cho một đợt đăng khác.",
-          );
-        if (previous?.state === "PUBLISHED") return this.result(previous);
-        if (template.version !== input.expectedVersion)
-          throw new BadRequestException(
-            "Lịch đã thay đổi. Vui lòng xem trước lại.",
-          );
-        await this.schedule.lockResources(manager, ownerId, [
-          template.prepared.input.vehicleId,
-        ]);
-        const policy = await this.publication.getPolicy(manager);
-        const selected = new Set(input.dates);
-        const outcomes = await this.dateOutcomes(
-          manager,
-          ownerId,
-          template,
-          selected,
-          policy,
-        );
-        const chosen = outcomes.filter((row) => selected.has(row.localDate));
-        const invalid = chosen.some((row) => row.state !== "ELIGIBLE");
-        const batch = manager.create(RecurringTripBatch, {
-          ...(previous ?? {}),
-          ownerId,
-          templateId: template.id,
-          templateVersion: template.version,
-          clientRequestId: input.clientRequestId,
-          fingerprint,
-          windowStart: this.window().windowStart,
-          state: invalid ? "BLOCKED" : "PUBLISHED",
-          outcomes,
-          tripIds: [],
-        });
-        const saved = await manager.save(RecurringTripBatch, batch);
-        if (invalid) {
-          await this.recordAttempt(
-            manager,
-            ownerId,
-            template.id,
-            "BLOCKED",
-            outcomes,
-            [],
-            saved.id,
-          );
-          return this.result(saved);
-        }
-        for (const row of chosen.sort((a, b) =>
-          a.localDate.localeCompare(b.localDate),
-        )) {
-          const trip = await this.publication.write(
-            manager,
-            ownerId,
-            rebasePreparedTrip(template.prepared, row.departureTime),
-            policy,
-          );
-          generated.push(trip);
-          row.state = "PUBLISHED";
-          row.tripId = trip.id;
-          await manager.save(
-            RecurringTripOccurrence,
-            manager.create(RecurringTripOccurrence, {
-              templateId: template.id,
-              localDate: row.localDate,
-              batchId: saved.id,
-              currentTripId: trip.id,
-            }),
-          );
-        }
-        saved.tripIds = generated.map((trip) => trip.id);
-        saved.outcomes = outcomes;
-        await manager.save(RecurringTripBatch, saved);
-        await this.recordAttempt(
-          manager,
-          ownerId,
-          template.id,
-          "PUBLISHED",
-          outcomes,
-          saved.tripIds,
-          saved.id,
-        );
-        return this.result(saved);
-      });
+      const result = await this.db.transaction(manager => this.publishInTransaction(manager,ownerId,input,generated,workIds));
       for (const trip of generated)
         await this.lifecycle.scheduleTripLifecycleJobs(trip, ownerId);
+      await this.dispatcher?.enqueue(workIds);
       return result;
     } catch (error) {
       try {
@@ -611,4 +538,112 @@ export class RecurringTripsService {
       );
     }
   }
+  /** Caller owns transaction and post-commit lifecycle/work dispatch. */
+  async publishInTransaction(manager:EntityManager,ownerId:string,input:PublishRecurringBatchInput,generated:Trip[],workIds:string[]):Promise<RecurringBatchResult> {
+    const fingerprint=this.fingerprint(input);
+  await manager.query(
+    "SELECT pg_advisory_xact_lock(hashtextextended($1, 0))",
+    [`recurring-request:${ownerId}:${input.clientRequestId}`],
+  );
+  const template = await this.owned(
+    manager,
+    ownerId,
+    input.templateId,
+    true,
+  );
+  const previous = await manager.findOne(RecurringTripBatch, {
+    where: { ownerId, clientRequestId: input.clientRequestId },
+  });
+  if (previous && previous.fingerprint !== fingerprint)
+    throw new BadRequestException(
+      "Mã yêu cầu đã được dùng cho một đợt đăng khác.",
+    );
+  if (previous?.state === "PUBLISHED") return this.result(previous);
+  if (template.version !== input.expectedVersion)
+    throw new BadRequestException(
+      "Lịch đã thay đổi. Vui lòng xem trước lại.",
+    );
+  await this.schedule.lockResources(manager, ownerId, [
+    template.prepared.input.vehicleId,
+  ]);
+  const policy = await this.publication.getPolicy(manager);
+  const selected = new Set(input.dates);
+  const outcomes = await this.dateOutcomes(
+    manager,
+    ownerId,
+    template,
+    selected,
+    policy,
+    new Date((await manager.query('SELECT clock_timestamp() AS now'))[0].now).getTime(),
+  );
+  const chosen = outcomes.filter((row) => selected.has(row.localDate));
+  const invalid = chosen.some((row) => row.state !== "ELIGIBLE");
+  const batch = manager.create(RecurringTripBatch, {
+    ...(previous ?? {}),
+    ownerId,
+    templateId: template.id,
+    templateVersion: template.version,
+    clientRequestId: input.clientRequestId,
+    fingerprint,
+    windowStart: this.window().windowStart,
+    state: invalid ? "BLOCKED" : "PUBLISHED",
+    outcomes,
+    tripIds: [],
+  });
+  const saved = await manager.save(RecurringTripBatch, batch);
+  if (invalid) {
+    await this.recordAttempt(
+      manager,
+      ownerId,
+      template.id,
+      "BLOCKED",
+      outcomes,
+      [],
+      saved.id,
+    );
+    return this.result(saved);
+  }
+  for (const row of chosen.sort((a, b) =>
+    a.localDate.localeCompare(b.localDate),
+  )) {
+    const trip = await this.publication.write(
+      manager,
+      ownerId,
+      rebasePreparedTrip(template.prepared, row.departureTime),
+      policy,
+    );
+    generated.push(trip);
+    row.state = "PUBLISHED";
+    row.tripId = trip.id;
+    const occurrence=await manager.save(RecurringTripOccurrence,manager.create(RecurringTripOccurrence,{
+      templateId:template.id,localDate:row.localDate,batchId:saved.id,currentTripId:trip.id,
+    }));
+    const publishedAt=new Date((await manager.query('SELECT clock_timestamp() AS now'))[0].now);
+    await this.priority.initialize(manager,trip,occurrence.id,publishedAt,policy);
+    const work=await manager.query("SELECT id FROM recurring_work_outbox WHERE occurrence_id=$1 AND state='PENDING'",[occurrence.id]);
+    workIds.push(...work.map(row=>row.id));
+  }
+  if(!template.nextCheckAt) {
+    template.nextCheckAt=nextRecurringCheck(policy.recurringDriverCheckLocalTime,new Date((await manager.query('SELECT clock_timestamp() AS now'))[0].now));
+    await manager.save(template);
+  }
+  saved.tripIds = generated.map((trip) => trip.id);
+  saved.outcomes = outcomes;
+  await manager.save(RecurringTripBatch, saved);
+  await this.recordAttempt(
+    manager,
+    ownerId,
+    template.id,
+    "PUBLISHED",
+    outcomes,
+    saved.tripIds,
+    saved.id,
+  );
+  return this.result(saved);
+  }
+  async afterPublication(generated:Trip[],workIds:string[]):Promise<void> {
+    for(const trip of generated) await this.lifecycle.scheduleTripLifecycleJobs(trip,trip.driverId);
+    await this.dispatcher?.enqueue(workIds);
+  }
+
 }

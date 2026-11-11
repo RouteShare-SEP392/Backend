@@ -1,4 +1,8 @@
 import { BookingWriterService } from "./services/booking-writer.service";
+import { RecurringEnrollmentService } from './services/recurring/recurring-enrollment.service';
+import { RecurringBookingService } from './services/recurring/recurring-booking.service';
+import { RecurringEnrollmentsResolver } from './recurring-enrollments.resolver';
+import { RecurringEnrollmentProcessor } from './queues/recurring-enrollment.processor';
 import { RecurringTripEnrollment } from "./entities/recurring-trip-enrollment.entity";
 import { RecurringTripEnrollmentException } from "./entities/recurring-trip-enrollment-exception.entity";
 import { RecurringTripEnrollmentOccurrence } from "./entities/recurring-trip-enrollment-occurrence.entity";
@@ -38,6 +42,10 @@ import { DriverTripSummaryService } from "./services/driver-trip-summary.service
     NotificationsModule,
   ],
   providers: [
+    RecurringEnrollmentService,
+    RecurringBookingService,
+    RecurringEnrollmentsResolver,
+    RecurringEnrollmentProcessor,
     BoardingCodeService,
     BookingOperationContextService,
     BookingOperationService,
