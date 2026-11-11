@@ -1,0 +1,14 @@
+[Unit]
+Description=Restore last healthy RouteShare release after boot
+Requires=docker.service
+After=docker.service network-online.target
+Wants=network-online.target
+ConditionPathExists=/var/lib/routeshare/applied
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/routeshare-deploy --restore
+TimeoutStartSec=20min
+
+[Install]
+WantedBy=multi-user.target
