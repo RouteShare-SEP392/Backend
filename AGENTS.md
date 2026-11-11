@@ -24,6 +24,8 @@
 
 ## Backend architecture and security
 
+- Deploy approved GHCR digests from the protected release manifest through GitHub Actions and SSM. EC2 reads runtime secrets from Parameter Store SecureString parameters using its instance role. See deploy/README.md.
+
 - Keep module services and their unit tests in `src/modules/<module>/services/`; keep queue processors in `queues/`.
 - Use a NestJS/GraphQL code-first modular monolith with TypeORM/PostgreSQL/PostGIS. Keep resolvers thin; business logic belongs in services/domain engines.
 - Keep core/events for meaningful business milestones; notification delivery may be called directly from its owning BullMQ job. Never emit events for pure CRUD. Do not introduce microservices or Kafka; retain Redis for OTP and BullMQ for lifecycle/notification recovery.

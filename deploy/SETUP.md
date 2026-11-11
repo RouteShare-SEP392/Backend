@@ -1,0 +1,38 @@
+# Configure RouteShare CD
+
+Use Singapore (ap-southeast-1) for EC2, SSM and Parameter Store. Replace all placeholders in the policy examples before saving them.
+
+## AWS
+
+1. In IAM, create or reuse the GitHub OIDC provider with audience sts.amazonaws.com. Create the GitHub deployment role using [the trust policy](ssm/github-oidc-trust.example.json) and [the permissions policy](ssm/github-deploy-permissions.example.json). Verify the OIDC subject matches the Backend repository's subject format. Save the role ARN.
+2. Register [RouteShareDeploy.yml](ssm/RouteShareDeploy.yml) as a Command document named RouteShareDeploy. The workflow explicitly invokes version 1. If you registered a different first version, update the workflow to use the reviewed document version.
+3. In **Systems Manager → Parameter Store → Create parameter**, create the three parameters below with type **SecureString**. Use **Standard** when each JSON value is at most 4 KB. Use Advanced for a value over 4 KB and up to 8 KB. Enter values directly on AWS. Set DB_SSL to true and configure Azure PostgreSQL access over TLS.
+4. Add [the parameter read policy](ssm/ec2-parameter-permissions.example.json) to the EC2 instance role and replace AWS_ACCOUNT_ID in every ARN. Keep its SSM agent permissions. The explicit deny narrows broader parameter read permissions from AmazonSSMManagedInstanceCore. Use a dedicated EC2 role for this deployment. For a customer-managed KMS key, grant the role kms:Decrypt on that key, scoped to Parameter Store and the parameter encryption contexts.
+
+| Name | SecureString value |
+| --- | --- |
+| `/routeshare/production/backend-runtime` | [Backend runtime JSON](runtime-secret.example.json) with string values for required settings and enabled providers. |
+| `/routeshare/production/firebase` | Firebase service account JSON object. |
+| `/routeshare/production/ghcr-pull` | [GHCR JSON](ghcr-secret.example.json) with username and classic PAT with read:packages. |
+
+## EC2
+
+1. Verify Docker Compose, AWS CLI, jq, git, flock, curl and SSM Agent are installed. Use an agent version that supports SSM ENV_VAR parameter interpolation. Check the instance shows Online. Set up the Backend read-only Git deploy key for root and verify GitHub's SSH host key. Clone the Backend repository into /var/lib/routeshare/backend.
+2. Create /etc/routeshare as root with mode 0700. Copy [host.env.example](host.env.example) to /etc/routeshare/host.env with mode 0600 and fill the API domain. The deployment script reads the three fixed parameter names through the EC2 instance role.
+3. Point DNS at the instance. Before the first deployment, issue the certificate for API_DOMAIN. Use a temporary Nginx container on port 80 serving /var/lib/routeshare/acme as its webroot. Run Certbot with `certonly --webroot -w /var/lib/routeshare/acme --cert-name "$domain" -d "$domain"`. Stop the temporary container. Enable Certbot renewal and use a deploy hook to test and reload the Compose proxy after a successful renewal. Verify with a dry run after deploy.
+4. From a trusted checkout containing the reviewed deployment files, install the script and boot unit:
+
+```bash
+sudo install -m 0755 deploy/deploy.sh /usr/local/sbin/routeshare-deploy
+sudo install -m 0644 deploy/systemd/routeshare-restore.service /etc/systemd/system/
+sudo systemctl daemon-reload
+sudo systemctl enable routeshare-restore.service
+```
+
+The unit starts on boot and restores the last healthy release. The SSM document invokes deployments separately.
+
+## GitHub and first release
+
+1. In Backend, create the production Actions environment, restrict it to main and configure EC2_INSTANCE_ID and AWS_DEPLOY_ROLE_ARN as environment variables. Require release and workflow review on main.
+2. After CI publishes an image, copy the approved BACKEND_IMAGE line from its summary into deploy/release.env in a release PR. Merge the release PR after database backup and migration verification. The deploy workflow waits for SSM success and verifies local Nginx HTTPS readiness.
+3. Check the public /health/ready endpoint and verify the running image. For a retry or secret rotation, dispatch Deploy Backend to EC2 from main. If a migration fails, inspect /var/lib/routeshare/migration.log as an administrator. For rollback, promote the previous compatible digest with a release PR.

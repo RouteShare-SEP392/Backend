@@ -1,5 +1,6 @@
 import { DataSource } from 'typeorm';
 import * as dotenv from 'dotenv';
+import { join } from 'node:path';
 
 dotenv.config();
 
@@ -10,9 +11,11 @@ export const AppDataSource = new DataSource({
   username: process.env.DB_USERNAME,
   password: process.env.DB_PASSWORD,
   database: process.env.DB_DATABASE,
-  entities: ['src/**/*.entity.ts'],
-  migrations: ['src/core/database/migrations/*.ts'],
-  ssl: process.env.DB_SSL === 'true' ? { rejectUnauthorized: false } : false,
+  entities: [join(__dirname, '../../**/*.entity.{ts,js}').replace(/\\/g, '/')],
+  migrations: [join(__dirname, 'migrations/*.{ts,js}').replace(/\\/g, '/')],
+  ssl: process.env.DB_SSL === 'true'
+    ? { rejectUnauthorized: process.env.DB_SSL_VERIFY === 'true' || process.env.NODE_ENV === 'production' }
+    : false,
   uuidExtension: 'pgcrypto',
   synchronize: false,
 });

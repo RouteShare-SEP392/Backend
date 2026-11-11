@@ -1,0 +1,58 @@
+services:
+  api:
+    image: ${BACKEND_IMAGE:?Set the approved GHCR digest}
+    env_file:
+      - path: ${ROUTESHARE_RUNTIME_DIR:?Set the runtime directory}/runtime.env
+        format: raw
+    volumes:
+      - ${ROUTESHARE_RUNTIME_DIR:?Set the runtime directory}/firebase.json:/run/routeshare/firebase.json:ro
+    environment:
+      NODE_ENV: production
+      PORT: 3000
+      REDIS_HOST: redis
+      REDIS_PORT: 6379
+      FIREBASE_CREDENTIALS_PATH: /run/routeshare/firebase.json
+    depends_on:
+      redis:
+        condition: service_healthy
+    restart: on-failure
+    stop_grace_period: 45s
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/health/ready').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 30s
+    logging: &logging
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+  redis:
+    image: redis:7-alpine
+    command: ["redis-server", "--appendonly", "yes", "--appendfsync", "everysec", "--maxmemory-policy", "noeviction"]
+    volumes:
+      - redis-data:/data
+    restart: unless-stopped
+    stop_grace_period: 30s
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    logging: *logging
+  proxy:
+    image: nginx:stable-alpine
+    environment:
+      API_DOMAIN: ${API_DOMAIN:?Set API_DOMAIN in host.env}
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./nginx/default.conf.template:/etc/nginx/templates/default.conf.template:ro
+      - /etc/letsencrypt:/etc/letsencrypt:ro
+      - /var/lib/routeshare/acme:/var/www/acme:ro
+    restart: unless-stopped
+    logging: *logging
+volumes:
+  redis-data:
