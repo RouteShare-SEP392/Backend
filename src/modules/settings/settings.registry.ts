@@ -17,6 +17,13 @@ export const SETTINGS_REGISTRY = {
     max: 2147483647,
     integer: true,
   },
+  repeatPassengerDiscountMaxPercent: {
+    key: "repeat_passenger_discount_max_percent",
+    defaultValue: 30,
+    min: 5,
+    max: 100,
+    integer: true,
+  },
   platformFeePercent: {
     key: "platform_fee_percent",
     defaultValue: 10,
@@ -164,6 +171,7 @@ export function resolveSettings(
       value < rule.min ||
       value > rule.max ||
       (rule.integer && !Number.isInteger(value)) ||
+      (field === "repeatPassengerDiscountMaxPercent" && value % 5 !== 0) ||
       (field === "platformFeePercent" &&
         Math.abs(value * 100 - Math.round(value * 100)) > 1e-7)
     ) {

@@ -93,6 +93,7 @@ type AppSettings {
   minCostPerKm: Float!
   minDepartureLeadMinutes: Int!
   platformFeePercent: Float!
+  repeatPassengerDiscountMaxPercent: Int!
   tripEditCutoffMinutes: Int!
   tripScheduleChangeToleranceMinutes: Int!
 }
@@ -1168,6 +1169,7 @@ input UpdateSystemSettingsInput {
   minCostPerKm: Float
   minDepartureLeadMinutes: Int
   platformFeePercent: Float
+  repeatPassengerDiscountMaxPercent: Int
   tripEditCutoffMinutes: Int
   tripScheduleChangeToleranceMinutes: Int
 }

@@ -1,5 +1,5 @@
 import { Field, Float, InputType, Int } from "@nestjs/graphql";
-import { IsNumber, IsString, Matches, ValidateIf } from "class-validator";
+import { IsInt, IsNumber, IsString, Matches, ValidateIf } from "class-validator";
 const numeric = { message: "Giá trị cấu hình phải là số hợp lệ." };
 @InputType()
 export class UpdateSystemSettingsInput {
@@ -22,6 +22,10 @@ export class UpdateSystemSettingsInput {
   @ValidateIf((_, v) => v !== undefined)
   @IsNumber({ maxDecimalPlaces: 2 }, numeric)
   platformFeePercent?: number;
+  @Field(() => Int, { nullable: true })
+  @ValidateIf((_, v) => v !== undefined)
+  @IsInt(numeric)
+  repeatPassengerDiscountMaxPercent?: number;
   @Field(() => Float, { nullable: true })
   @ValidateIf((_, v) => v !== undefined)
   @IsNumber({}, numeric)
