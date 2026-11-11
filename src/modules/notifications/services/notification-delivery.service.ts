@@ -1,3 +1,4 @@
+import { notificationSubject, NotificationSubject } from "../notification-subject";
 import { Injectable } from "@nestjs/common";
 import { randomUUID } from "crypto";
 import { EntityManager } from "typeorm";
@@ -9,7 +10,7 @@ export interface NotificationMessage {
   body: string;
 }
 
-export interface NotificationBatch {
+export interface NotificationBatch extends NotificationSubject {
   eventId: string;
   type: string;
   bookingId?: string;
@@ -18,7 +19,7 @@ export interface NotificationBatch {
   messages: NotificationMessage[];
 }
 
-export interface CreatedNotification {
+export interface CreatedNotification extends NotificationSubject {
   title: string;
   body: string;
   id: string;
@@ -38,18 +39,18 @@ export class NotificationDeliveryService {
     if (
       !batch.eventId ||
       !batch.type ||
-      !!batch.bookingId === !!batch.tripId ||
       !Number.isInteger(batch.aggregateVersion) ||
       batch.aggregateVersion < 1
     )
       throw new Error("Dữ liệu thông báo không hợp lệ.");
+    const subject = notificationSubject(batch);
     const created: CreatedNotification[] = [];
     for (const message of batch.messages) {
       const id = randomUUID();
       const rows = await manager.query(
         `WITH inserted AS (INSERT INTO notifications
-        (id,event_id,recipient_id,notification_type,booking_id,trip_id,aggregate_version,title,body)
-        VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9)
+        (id,event_id,recipient_id,notification_type,booking_id,trip_id,aggregate_version,title,body,recurring_template_id,recurring_enrollment_id)
+        VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)
         ON CONFLICT(event_id,recipient_id,notification_type) DO NOTHING RETURNING id), intents AS (
           INSERT INTO notification_push_outbox(notification_id) SELECT id FROM inserted
           ON CONFLICT(notification_id) DO NOTHING RETURNING notification_id)
@@ -64,6 +65,8 @@ export class NotificationDeliveryService {
           batch.aggregateVersion,
           message.title,
           message.body,
+          batch.recurringTemplateId ?? null,
+          batch.recurringEnrollmentId ?? null,
         ],
       );
       if (rows.length)
@@ -72,9 +75,7 @@ export class NotificationDeliveryService {
           recipientId: message.recipientId,
           title: message.title,
           body: message.body,
-          ...(batch.bookingId
-            ? { bookingId: batch.bookingId }
-            : { tripId: batch.tripId }),
+          ...subject,
         });
     }
     return created;

@@ -16,7 +16,7 @@ function setup(status = TripStatus.PUBLISHED, clock = deadline) {
   const manager = {
     findOne: jest.fn(async () => trip),
     find: jest.fn(async () => bookings),
-    query: jest.fn(async () => [{ now: clock, origin: 'A', destination: 'B', suspendedUntil: new Date('2026-10-22T15:45:00Z') }]),
+    query: jest.fn(async (sql:string) => sql.includes('recurring_trip_enrollment_occurrences')?[]:[{ now: clock, origin: 'A', destination: 'B', suspendedUntil: new Date('2026-10-22T15:45:00Z') }]),
     save: jest.fn(async (_entity, value) => value),
   };
   let committed = false;

@@ -1,5 +1,13 @@
 import { SettingsService } from "./settings.service";
 import { ServiceUnavailableException } from "@nestjs/common";
+it('updates a valid Vietnam clock and numeric priority together without numeric coercion', async () => {
+  const {service} = setup();
+  await expect(service.updateSettings('admin', {recurringDriverCheckLocalTime:'19:30',recurringPassengerPriorityMinutes:90} as never)).resolves.toMatchObject({recurringDriverCheckLocalTime:'19:30',recurringPassengerPriorityMinutes:90});
+});
+it('rejects null clocks and invalid recurring updates instead of defaulting', async () => {
+  const {service} = setup();
+  for (const value of [null,123,'24:00','19:3']) await expect(service.updateSettings('admin',{recurringDriverCheckLocalTime:value} as never)).rejects.toThrow();
+});
 function setup(rows: { settingKey: string; settingValue: string }[] = []) {
   const repo = { find: jest.fn().mockResolvedValue(rows), upsert: jest.fn() };
   const manager = {

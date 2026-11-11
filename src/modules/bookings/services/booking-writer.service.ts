@@ -1,0 +1,210 @@
+import { assertRecurringBookingAuthority, finalizeRecurringBookingAuthority, sameRecurringSpans } from './recurring/recurring-booking-authority';
+import { BookingRejectionReason } from '../enums/booking-rejection-reason.enum';
+import { availableWithPriority } from '../../trips/engines/recurring-priority.engine';
+import { readRecurringPriority, lockRecurringTripFence, lockPassengerSchedule, consumeConfirmedRecurringRights } from '../../trips/services/recurring/recurring-priority-data';
+import { BadRequestException, ConflictException, Injectable, NotFoundException, ServiceUnavailableException } from '@nestjs/common';
+import { randomBytes, randomUUID } from 'crypto';
+import { EntityManager } from 'typeorm';
+import { Trip } from '../../trips/entities/trip.entity';
+import { TripStatus } from '../../trips/enums/trip-status.enum';
+import { Booking } from '../entities/booking.entity';
+import { BookingSegment } from '../entities/booking-segment.entity';
+import { BookingStatus } from '../enums/booking-status.enum';
+import { BOOKING_EVENTS } from '../events/booking-event.constants';
+import { CreateBookingInput } from '../dto/create-booking.input';
+import { BookingNotificationWork } from '../events/booking-notification-work';
+import { estimateBookingFare } from '../engines/estimated-fare.engine';
+import { minimumAvailableSeats } from '../engines/seat-capacity.engine';
+import { BookingRouteService } from './booking-route.service';
+import { PendingCapacityService } from './pending-capacity.service';
+import { BookingNotificationService } from '../../notifications/services/booking-notification.service';
+import { CreatedNotification } from '../../notifications/services/notification-delivery.service';
+import { bookingFingerprint, matchBookingRequest, confirmedSegments, fareSpans as loadFareSpans, capacityRejectionWork } from './booking-write-data';
+export interface BookingWriteResult { booking: Booking; notices: CreatedNotification[] }
+export type BookingWriteAuthority = {kind:'ORDINARY'} | {kind:'RECURRING';enrollmentOccurrenceId:string;actorId?:string|null};
+@Injectable()
+export class BookingWriterService {
+  constructor(private readonly routes: BookingRouteService, private readonly notifications: BookingNotificationService,
+    private readonly pendingCapacity: PendingCapacityService) {}
+  async create(manager: EntityManager, passengerId: string, input: CreateBookingInput, authority: BookingWriteAuthority): Promise<BookingWriteResult> {
+    if (!(input.acceptedPickupTime instanceof Date) || !Number.isFinite(input.acceptedPickupTime.getTime()) ||
+      !Number.isInteger(input.seatsBooked) || input.seatsBooked<1 || input.seatsBooked>4 || !input.pickupLabel?.trim() || !input.dropoffLabel?.trim())
+      throw new BadRequestException('Thông tin đặt chỗ không hợp lệ.');
+    const fingerprint = bookingFingerprint(input);
+        await lockRecurringTripFence(manager,input.tripId);
+        const trip = await manager.getRepository(Trip).findOne({
+          where: { id: input.tripId },
+          lock: { mode: "pessimistic_write" },
+        });
+        if (!trip || trip.status !== TripStatus.PUBLISHED)
+          throw new NotFoundException(
+            "Không tìm thấy chuyến đi đang mở đặt chỗ.",
+          );
+        await lockPassengerSchedule(manager,passengerId);
+        // Another request may have committed the same key while this one waited for the trip lock.
+        const committed = await manager.getRepository(Booking).findOne({
+          where: { passengerId, clientRequestId: input.clientRequestId },
+        });
+        if (committed)
+          return {
+            booking: matchBookingRequest(committed, fingerprint),
+            notices: [],
+          };
+        if (trip.driverId === passengerId)
+          throw new BadRequestException(
+            "Bạn không thể đặt chỗ trên chuyến của mình.",
+          );
+        const [{ now }] = await manager.query(
+          "SELECT clock_timestamp() AS now",
+        );
+        const route = await this.routes.resolve(
+          { ...input, tripId: trip.id },
+          manager,
+        );
+        // Both times originate from the saved schedule; tolerate only millisecond
+        // projection/serialization rounding, never search time or live GPS ETA.
+        if (
+          Math.abs(
+            route.pickup.plannedAt.getTime() -
+              input.acceptedPickupTime.getTime(),
+          ) > 1
+        )
+          throw new ConflictException(
+            "Giờ đón đã thay đổi. Vui lòng xem lại chặng đi và xác nhận giờ đón mới.",
+          );
+        if (route.pickup.plannedAt <= new Date(now))
+          throw new ConflictException("Đã qua thời gian đón dự kiến.");
+        const confirmed = await confirmedSegments(manager, trip.id);
+        const rights=(await readRecurringPriority(manager,[trip.id])).get(trip.id)?.rights??[];
+        if (
+          availableWithPriority(trip.totalSeatsOffered,route.spans,confirmed,rights,passengerId) < input.seatsBooked
+        )
+          throw new ConflictException(
+            "Không còn đủ ghế trên toàn bộ chặng đã chọn.",
+          );
+        const fareSpans = await loadFareSpans(manager, route.spans);
+        if(authority.kind==='RECURRING') await assertRecurringBookingAuthority(manager,authority.enrollmentOccurrenceId,passengerId,trip,
+          route.spans,input.seatsBooked,route.pickup.plannedAt,String(Math.max(...fareSpans.map(span=>Number(span.costPerKm)))));
+        const estimate = await estimateBookingFare(
+          manager,
+          fareSpans,
+          confirmed,
+          input.seatsBooked,
+        );
+        const status = authority.kind==='RECURRING' || trip.isInstantBooking
+          ? BookingStatus.CONFIRMED
+          : BookingStatus.PENDING;
+        const booking = manager.getRepository(Booking).create({
+          clientRequestId: input.clientRequestId,
+          requestFingerprint: fingerprint,
+          transitionVersion: 1,
+          bookingCode: `RS${randomBytes(6).toString("hex").toUpperCase()}`,
+          tripId: trip.id,
+          passengerId,
+          pickupTripLegId: route.pickup.tripLegId,
+          pickupFraction: route.pickup.fraction,
+          pickupLocation: {
+            type: "Point",
+            coordinates: [route.pickup.longitude, route.pickup.latitude],
+          },
+          pickupLabel: input.pickupLabel.trim(),
+          plannedPickupTime: input.acceptedPickupTime,
+          originalAcceptedPickupTime: input.acceptedPickupTime,
+          dropoffTripLegId: route.dropoff.tripLegId,
+          dropoffFraction: route.dropoff.fraction,
+          dropoffLocation: {
+            type: "Point",
+            coordinates: [route.dropoff.longitude, route.dropoff.latitude],
+          },
+          dropoffLabel: input.dropoffLabel.trim(),
+          plannedDropoffTime: route.dropoff.plannedAt,
+          seatsBooked: input.seatsBooked,
+          status,
+          estimatedTotalAmount: estimate,
+          expiresAt:
+            status === BookingStatus.PENDING ? input.acceptedPickupTime : null,
+          confirmedAt:
+            status === BookingStatus.CONFIRMED ? new Date(now) : null,
+        });
+        await manager.getRepository(Booking).save(booking);
+        await manager.getRepository(BookingSegment).save(
+          route.spans.map((span) =>
+            manager.getRepository(BookingSegment).create({
+              bookingId: booking.id,
+              tripId: trip.id,
+              tripLegId: span.tripLegId,
+              startFraction: span.startFraction,
+              endFraction: span.endFraction,
+              seatsBooked: input.seatsBooked,
+            }),
+          ),
+        );
+        if(status===BookingStatus.CONFIRMED) {
+          if(authority.kind==='RECURRING') await finalizeRecurringBookingAuthority(manager,authority.enrollmentOccurrenceId,booking.id);
+          else await consumeConfirmedRecurringRights(manager,booking.id);
+        }
+        const work: BookingNotificationWork = {
+          id: randomUUID(),
+          bookingId: booking.id,
+          transitionVersion: 1,
+          type:
+            status === BookingStatus.PENDING
+              ? BOOKING_EVENTS.REQUESTED
+              : BOOKING_EVENTS.CONFIRMED,
+          tripId: trip.id,
+          passengerId,
+          driverId: trip.driverId,
+          actorId: authority.kind==='RECURRING' ? authority.actorId??null : passengerId,
+          status,
+          bookingCode: booking.bookingCode,
+          estimatedTotalAmount: estimate,
+        };
+        const displaced =
+          status === BookingStatus.CONFIRMED
+            ? await this.pendingCapacity.rejectUnfillable(
+                manager,
+                trip,
+                new Date(now),
+              )
+            : [];
+        const notices: CreatedNotification[] = [];
+        for (const noticeWork of [work,...displaced.map((b) => capacityRejectionWork(b,trip))]) {
+          notices.push(...await this.notifications.persistForBoth(manager,noticeWork));
+        }
+        return {booking,notices};
+  }
+  async confirmRecurring(manager:EntityManager,passengerId:string,bookingId:string,rightId:string,actorId:string|null=null):Promise<BookingWriteResult> {
+    const hint=await manager.findOneBy(Booking,{id:bookingId});
+    if(!hint || hint.passengerId!==passengerId) throw new NotFoundException('Không tìm thấy đặt chỗ.');
+    await lockRecurringTripFence(manager,hint.tripId);
+    const trip=await manager.findOne(Trip,{where:{id:hint.tripId},lock:{mode:'pessimistic_write'}});
+    await lockPassengerSchedule(manager,passengerId);
+    const booking=await manager.findOne(Booking,{where:{id:bookingId},lock:{mode:'pessimistic_write'}});
+    if(booking.status===BookingStatus.CONFIRMED) return {booking,notices:[]};
+    const [{now}]=await manager.query('SELECT clock_timestamp() AS now');
+    if(!trip || trip.status!==TripStatus.PUBLISHED || booking.status!==BookingStatus.PENDING || !booking.expiresAt || booking.expiresAt<=new Date(now))
+      throw new ConflictException('Yêu cầu không còn đủ điều kiện xác nhận định kỳ.');
+    const route=await this.routes.resolve({tripId:trip.id,pickup:{longitude:booking.pickupLocation.coordinates[0],latitude:booking.pickupLocation.coordinates[1]},
+      dropoff:{longitude:booking.dropoffLocation.coordinates[0],latitude:booking.dropoffLocation.coordinates[1]},pickupTripLegId:booking.pickupTripLegId,
+      dropoffTripLegId:booking.dropoffTripLegId,pickupFraction:booking.pickupFraction,dropoffFraction:booking.dropoffFraction},manager);
+    const saved=await manager.find(BookingSegment,{where:{bookingId}});
+    if(!sameRecurringSpans(saved,route.spans) || Math.abs(route.pickup.plannedAt.getTime()-booking.plannedPickupTime.getTime())>1)
+      throw new ConflictException('Chặng hoặc giờ hẹn đã đổi; cần xem lại đặt chỗ.');
+    const confirmed=await confirmedSegments(manager,trip.id),rights=(await readRecurringPriority(manager,[trip.id])).get(trip.id)?.rights??[];
+    if(availableWithPriority(trip.totalSeatsOffered,route.spans,confirmed,rights,passengerId)<booking.seatsBooked)
+      throw new ConflictException('Không còn đủ ghế trên toàn chặng.');
+    const fare=await loadFareSpans(manager,route.spans);
+    await assertRecurringBookingAuthority(manager,rightId,passengerId,trip,route.spans,booking.seatsBooked,route.pickup.plannedAt,String(Math.max(...fare.map(span=>Number(span.costPerKm)))));
+    booking.estimatedTotalAmount=await estimateBookingFare(manager,fare,confirmed,booking.seatsBooked);
+    booking.status=BookingStatus.CONFIRMED;booking.transitionVersion+=1;booking.confirmedAt=new Date(now);
+    await manager.save(booking);
+    await finalizeRecurringBookingAuthority(manager,rightId,booking.id);
+    const displaced=await this.pendingCapacity.rejectUnfillable(manager,trip,new Date(now));
+    const work:BookingNotificationWork={id:randomUUID(),bookingId:booking.id,transitionVersion:booking.transitionVersion,type:BOOKING_EVENTS.CONFIRMED,
+      tripId:trip.id,passengerId,driverId:trip.driverId,actorId,status:BookingStatus.CONFIRMED,bookingCode:booking.bookingCode,estimatedTotalAmount:booking.estimatedTotalAmount};
+    const notices:CreatedNotification[]=[];
+    for(const item of [work,...displaced.map(row=>capacityRejectionWork(row,trip))]) notices.push(...await this.notifications.persistForBoth(manager,item));
+    return {booking,notices};
+  }
+
+}

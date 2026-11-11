@@ -1,3 +1,4 @@
+import { terminateRecurringPriority } from "../recurring/recurring-priority-notifications";
 import { lifecycleNotificationId } from "../../../notifications/utils/lifecycle-notification-id";
 import { compactLabel, segmentSummary, vietnamNotificationTime } from '../../../notifications/services/notification-content';
 import { VerificationStatus } from '../../../../common/enums/verification-status.enum';
@@ -75,7 +76,8 @@ export class TripNoShowService {
         trip.status = TripStatus.EXPIRED;
       }
       await manager.save(Trip, trip);
-      const notifications: CreatedNotification[] = [];
+      const recurringCreated=await terminateRecurringPriority(manager,trip,this.delivery);
+      const notifications: CreatedNotification[] = [...recurringCreated];
       const reason = noShow
         ? 'Tài xế không khởi hành đúng giờ'
         : 'Chuyến đi đã hết hạn do chưa khởi hành';

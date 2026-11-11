@@ -1,3 +1,7 @@
+import { availableWithPriority } from '../../trips/engines/recurring-priority.engine';
+import { readRecurringPriority, lockRecurringTripFence, lockPassengerSchedule, consumeConfirmedRecurringRights } from '../../trips/services/recurring/recurring-priority-data';
+import { BookingWriterService } from './booking-writer.service';
+import { bookingFingerprint, matchBookingRequest, confirmedSegments, fareSpans, capacityRejectionWork } from './booking-write-data';
 import { BoardingCodeService } from "./boarding-code.service";
 import { TripPositionService } from "../../trips/services/active/trip-position.service";
 import {
@@ -6,7 +10,7 @@ import {
   Injectable,
   NotFoundException,
 } from "@nestjs/common";
-import { createHash, randomBytes, randomUUID } from "crypto";
+import { randomUUID } from "crypto";
 import { DataSource, EntityManager } from "typeorm";
 import { Trip } from "../../trips/entities/trip.entity";
 import { TripStatus } from "../../trips/enums/trip-status.enum";
@@ -16,7 +20,6 @@ import { BookingStatus } from "../enums/booking-status.enum";
 import { BookingRejectionReason } from "../enums/booking-rejection-reason.enum";
 import { BOOKING_EVENTS } from "../events/booking-event.constants";
 import { CreateBookingInput } from "../dto/create-booking.input";
-import { BookingRouteService } from "./booking-route.service";
 import { BookingNotificationService } from "../../notifications/services/booking-notification.service";
 import {
   NotificationDeliveryService,
@@ -37,7 +40,7 @@ import { PendingCapacityService } from "./pending-capacity.service";
 export class BookingCommandService {
   constructor(
     private readonly db: DataSource,
-    private readonly routes: BookingRouteService,
+    private readonly writer: BookingWriterService,
     private readonly notifications: BookingNotificationService,
     private readonly delivery: NotificationDeliveryService,
     private readonly pendingCapacity: PendingCapacityService = new PendingCapacityService(),
@@ -45,195 +48,23 @@ export class BookingCommandService {
     private readonly boardingCodes?: BoardingCodeService,
   ) {}
 
-  fingerprint(input: CreateBookingInput): string {
-    const canonical = {
-      tripId: input.tripId,
-      acceptedPickupTime: input.acceptedPickupTime.toISOString(),
-      pickup: [
-        Number(input.pickup.longitude).toFixed(6),
-        Number(input.pickup.latitude).toFixed(6),
-      ],
-      pickupLabel: input.pickupLabel.trim(),
-      pickupTripLegId: input.pickupTripLegId,
-      pickupFraction: Number(input.pickupFraction).toFixed(9),
-      dropoff: [
-        Number(input.dropoff.longitude).toFixed(6),
-        Number(input.dropoff.latitude).toFixed(6),
-      ],
-      dropoffLabel: input.dropoffLabel.trim(),
-      dropoffTripLegId: input.dropoffTripLegId,
-      dropoffFraction: Number(input.dropoffFraction).toFixed(9),
-      seatsBooked: input.seatsBooked,
-    };
-    return createHash("sha256").update(JSON.stringify(canonical)).digest("hex");
-  }
+  fingerprint(input: CreateBookingInput): string { return bookingFingerprint(input); }
 
-  async create(
-    passengerId: string,
-    input: CreateBookingInput,
-  ): Promise<Booking> {
-    if (
-      !(input.acceptedPickupTime instanceof Date) ||
-      !Number.isFinite(input.acceptedPickupTime.getTime()) ||
-      !Number.isInteger(input.seatsBooked) ||
-      input.seatsBooked < 1 ||
-      input.seatsBooked > 4 ||
-      !input.pickupLabel?.trim() ||
-      !input.dropoffLabel?.trim()
-    )
-      throw new BadRequestException("Thông tin đặt chỗ không hợp lệ.");
-    const fingerprint = this.fingerprint(input);
-    const existing = await this.db.getRepository(Booking).findOne({
-      where: { passengerId, clientRequestId: input.clientRequestId },
-    });
-    if (existing) return this.matchRequest(existing, fingerprint);
+  async create(passengerId: string, input: CreateBookingInput): Promise<Booking> {
+    if (!(input.acceptedPickupTime instanceof Date) || !Number.isFinite(input.acceptedPickupTime.getTime()) ||
+      !Number.isInteger(input.seatsBooked) || input.seatsBooked<1 || input.seatsBooked>4 || !input.pickupLabel?.trim() || !input.dropoffLabel?.trim())
+      throw new BadRequestException('Thông tin đặt chỗ không hợp lệ.');
+    const fingerprint = bookingFingerprint(input);
+    const existing = await this.db.getRepository(Booking).findOne({where:{passengerId,clientRequestId:input.clientRequestId}});
+    if (existing) return matchBookingRequest(existing,fingerprint);
     try {
-      const result = await this.notificationTransaction(async (manager) => {
-        const trip = await manager.getRepository(Trip).findOne({
-          where: { id: input.tripId },
-          lock: { mode: "pessimistic_write" },
-        });
-        if (!trip || trip.status !== TripStatus.PUBLISHED)
-          throw new NotFoundException(
-            "Không tìm thấy chuyến đi đang mở đặt chỗ.",
-          );
-        // Another request may have committed the same key while this one waited for the trip lock.
-        const committed = await manager.getRepository(Booking).findOne({
-          where: { passengerId, clientRequestId: input.clientRequestId },
-        });
-        if (committed)
-          return {
-            booking: this.matchRequest(committed, fingerprint),
-            work: null,
-          };
-        if (trip.driverId === passengerId)
-          throw new BadRequestException(
-            "Bạn không thể đặt chỗ trên chuyến của mình.",
-          );
-        const [{ now }] = await manager.query(
-          "SELECT clock_timestamp() AS now",
-        );
-        const route = await this.routes.resolve(
-          { ...input, tripId: trip.id },
-          manager,
-        );
-        // Both times originate from the saved schedule; tolerate only millisecond
-        // projection/serialization rounding, never search time or live GPS ETA.
-        if (
-          Math.abs(
-            route.pickup.plannedAt.getTime() -
-              input.acceptedPickupTime.getTime(),
-          ) > 1
-        )
-          throw new ConflictException(
-            "Giờ đón đã thay đổi. Vui lòng xem lại chặng đi và xác nhận giờ đón mới.",
-          );
-        if (route.pickup.plannedAt <= new Date(now))
-          throw new ConflictException("Đã qua thời gian đón dự kiến.");
-        const confirmed = await this.confirmedSegments(manager, trip.id);
-        if (
-          minimumAvailableSeats(
-            trip.totalSeatsOffered,
-            route.spans,
-            confirmed,
-          ) < input.seatsBooked
-        )
-          throw new ConflictException(
-            "Không còn đủ ghế trên toàn bộ chặng đã chọn.",
-          );
-        const fareSpans = await this.fareSpans(manager, route.spans);
-        const estimate = await estimateBookingFare(
-          manager,
-          fareSpans,
-          confirmed,
-          input.seatsBooked,
-        );
-        const status = trip.isInstantBooking
-          ? BookingStatus.CONFIRMED
-          : BookingStatus.PENDING;
-        const booking = manager.getRepository(Booking).create({
-          clientRequestId: input.clientRequestId,
-          requestFingerprint: fingerprint,
-          transitionVersion: 1,
-          bookingCode: `RS${randomBytes(6).toString("hex").toUpperCase()}`,
-          tripId: trip.id,
-          passengerId,
-          pickupTripLegId: route.pickup.tripLegId,
-          pickupFraction: route.pickup.fraction,
-          pickupLocation: {
-            type: "Point",
-            coordinates: [route.pickup.longitude, route.pickup.latitude],
-          },
-          pickupLabel: input.pickupLabel.trim(),
-          plannedPickupTime: input.acceptedPickupTime,
-          originalAcceptedPickupTime: input.acceptedPickupTime,
-          dropoffTripLegId: route.dropoff.tripLegId,
-          dropoffFraction: route.dropoff.fraction,
-          dropoffLocation: {
-            type: "Point",
-            coordinates: [route.dropoff.longitude, route.dropoff.latitude],
-          },
-          dropoffLabel: input.dropoffLabel.trim(),
-          plannedDropoffTime: route.dropoff.plannedAt,
-          seatsBooked: input.seatsBooked,
-          status,
-          estimatedTotalAmount: estimate,
-          expiresAt:
-            status === BookingStatus.PENDING ? input.acceptedPickupTime : null,
-          confirmedAt:
-            status === BookingStatus.CONFIRMED ? new Date(now) : null,
-        });
-        await manager.getRepository(Booking).save(booking);
-        await manager.getRepository(BookingSegment).save(
-          route.spans.map((span) =>
-            manager.getRepository(BookingSegment).create({
-              bookingId: booking.id,
-              tripId: trip.id,
-              tripLegId: span.tripLegId,
-              startFraction: span.startFraction,
-              endFraction: span.endFraction,
-              seatsBooked: input.seatsBooked,
-            }),
-          ),
-        );
-        const work: BookingNotificationWork = {
-          id: randomUUID(),
-          bookingId: booking.id,
-          transitionVersion: 1,
-          type:
-            status === BookingStatus.PENDING
-              ? BOOKING_EVENTS.REQUESTED
-              : BOOKING_EVENTS.CONFIRMED,
-          tripId: trip.id,
-          passengerId,
-          driverId: trip.driverId,
-          actorId: passengerId,
-          status,
-          bookingCode: booking.bookingCode,
-          estimatedTotalAmount: estimate,
-        };
-        const displaced =
-          status === BookingStatus.CONFIRMED
-            ? await this.pendingCapacity.rejectUnfillable(
-                manager,
-                trip,
-                new Date(now),
-              )
-            : [];
-        return {
-          booking,
-          work,
-          extraWork: displaced.map((b) => this.capacityRejectionWork(b, trip)),
-        };
-      });
-      await this.delivery.enqueueCreated(result.created);
+      const result = await this.db.transaction(manager => this.writer.create(manager,passengerId,input,{kind:'ORDINARY'}));
+      await this.delivery.enqueueCreated(result.notices);
       return result.booking;
-    } catch (error) {
-      if ((error as { code?: string }).code === "23505") {
-        const raced = await this.db.getRepository(Booking).findOne({
-          where: { passengerId, clientRequestId: input.clientRequestId },
-        });
-        if (raced) return this.matchRequest(raced, fingerprint);
+    } catch(error) {
+      if ((error as {code?:string}).code==='23505') {
+        const existing = await this.db.getRepository(Booking).findOne({where:{passengerId,clientRequestId:input.clientRequestId}});
+        if(existing) return matchBookingRequest(existing,fingerprint);
       }
       throw error;
     }
@@ -295,10 +126,12 @@ export class BookingCommandService {
       .findOne({ where: { id: bookingId } });
     if (!reference) throw new NotFoundException("Không tìm thấy đặt chỗ.");
     const result = await this.notificationTransaction(async (manager) => {
+      await lockRecurringTripFence(manager,reference.tripId);
       const trip = await manager.getRepository(Trip).findOne({
         where: { id: reference.tripId },
         lock: { mode: "pessimistic_write" },
       });
+      await lockPassengerSchedule(manager,reference.passengerId);
       const booking = await manager.getRepository(Booking).findOne({
         where: { id: bookingId },
         lock: { mode: "pessimistic_write" },
@@ -392,9 +225,10 @@ export class BookingCommandService {
           startFraction: s.startFraction,
           endFraction: s.endFraction,
         }));
-        const confirmed = await this.confirmedSegments(manager, trip.id);
+        const confirmed = await confirmedSegments(manager, trip.id);
+        const rights=(await readRecurringPriority(manager,[trip.id])).get(trip.id)?.rights??[];
         if (
-          minimumAvailableSeats(trip.totalSeatsOffered, spans, confirmed) <
+          availableWithPriority(trip.totalSeatsOffered,spans,confirmed,rights,booking.passengerId) <
           booking.seatsBooked
         )
           throw new ConflictException(
@@ -402,7 +236,7 @@ export class BookingCommandService {
           );
         booking.estimatedTotalAmount = await estimateBookingFare(
           manager,
-          await this.fareSpans(manager, spans),
+          await fareSpans(manager, spans),
           confirmed,
           booking.seatsBooked,
         );
@@ -423,7 +257,7 @@ export class BookingCommandService {
           booking,
           expired: false,
           work,
-          extraWork: displaced.map((b) => this.capacityRejectionWork(b, trip)),
+          extraWork: displaced.map((b) => capacityRejectionWork(b, trip)),
         };
       }
       if (action === "reject" && booking.status === BookingStatus.PENDING) {
@@ -486,6 +320,12 @@ export class BookingCommandService {
           actorId,
           clock,
         );
+        if(actorId===booking.passengerId) await manager.query(`INSERT INTO recurring_trip_enrollment_exceptions
+          (enrollment_id,from_local_date,through_local_date,reason,actor_id)
+          SELECT DISTINCT e.id,o.local_date,o.local_date,'CANCELLED',$2::uuid
+          FROM recurring_trip_enrollments e JOIN recurring_trip_occurrences o ON o.template_id=e.template_id
+          WHERE e.passenger_id=$2 AND (o.current_trip_id=$1 OR EXISTS(SELECT 1 FROM recurring_trip_enrollment_occurrences r
+            WHERE r.enrollment_id=e.id AND r.occurrence_id=o.id AND r.trip_id=$1)) ON CONFLICT DO NOTHING`,[trip.id,actorId]);
         return { booking, expired: false, work };
       }
       throw new ConflictException(
@@ -522,25 +362,6 @@ export class BookingCommandService {
     });
   }
 
-  private capacityRejectionWork(
-    booking: Booking,
-    trip: Trip,
-  ): BookingNotificationWork {
-    return {
-      id: randomUUID(),
-      bookingId: booking.id,
-      transitionVersion: booking.transitionVersion,
-      type: BOOKING_EVENTS.REJECTED,
-      tripId: trip.id,
-      passengerId: booking.passengerId,
-      driverId: trip.driverId,
-      actorId: null,
-      status: BookingStatus.REJECTED,
-      bookingCode: booking.bookingCode,
-      estimatedTotalAmount: booking.estimatedTotalAmount,
-      rejectionReasonCode: BookingRejectionReason.SEATS_UNAVAILABLE,
-    };
-  }
 
   private async applyTransition(
     manager: EntityManager,
@@ -558,6 +379,7 @@ export class BookingCommandService {
       booking.cancelledBy = actorId;
     }
     await manager.getRepository(Booking).save(booking);
+    if(status===BookingStatus.CONFIRMED) await consumeConfirmedRecurringRights(manager,booking.id);
     const type = {
       [BookingStatus.CONFIRMED]: BOOKING_EVENTS.CONFIRMED,
       [BookingStatus.REJECTED]: BOOKING_EVENTS.REJECTED,
@@ -583,52 +405,7 @@ export class BookingCommandService {
     };
   }
 
-  private matchRequest(existing: Booking, fingerprint: string): Booking {
-    if (existing.requestFingerprint !== fingerprint)
-      throw new ConflictException("Mã yêu cầu đã được dùng cho đặt chỗ khác.");
-    return existing;
-  }
 
-  private async confirmedSegments(
-    manager: EntityManager,
-    tripId: string,
-  ): Promise<Array<LegSpan & { seatsBooked: number }>> {
-    const rows = await manager.query(
-      `SELECT s.trip_leg_id,s.start_fraction,s.end_fraction,s.seats_booked
-      FROM booking_segments s JOIN bookings b ON b.id=s.booking_id
-      WHERE s.trip_id=$1 AND b.status='CONFIRMED'`,
-      [tripId],
-    );
-    return rows.map((r: any) => ({
-      tripLegId: r.trip_leg_id,
-      startFraction: r.start_fraction,
-      endFraction: r.end_fraction,
-      seatsBooked: Number(r.seats_booked),
-    }));
-  }
 
-  private async fareSpans(
-    manager: EntityManager,
-    spans: readonly LegSpan[],
-  ): Promise<FareSpan[]> {
-    const rows: Array<{
-      id: string;
-      distance_meters: number;
-      cost_per_km: string;
-    }> = await manager.query(
-      "SELECT id,distance_meters,cost_per_km FROM trip_legs WHERE id=ANY($1::uuid[])",
-      [spans.map((s) => s.tripLegId)],
-    );
-    const byId = new Map(rows.map((r) => [r.id, r]));
-    return spans.map((s) => {
-      const row = byId.get(s.tripLegId);
-      if (!row)
-        throw new BadRequestException("Chặng đã chọn không còn hợp lệ.");
-      return {
-        ...s,
-        distanceMeters: Number(row.distance_meters),
-        costPerKm: row.cost_per_km,
-      };
-    });
-  }
+
 }

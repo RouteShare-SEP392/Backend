@@ -1,4 +1,15 @@
 import { resolveSettings, SETTINGS_REGISTRY } from "./settings.registry";
+it('provides recurring defaults and keeps a configured Vietnam clock as a string', () => {
+  expect(resolveSettings([])).toMatchObject({recurringPassengerPriorityMinutes: 360, recurringDriverCheckLocalTime: '18:00', recurringDriverReminderLeadMinutes: 2880});
+  expect(resolveSettings([{settingKey:'recurring.driver_check_local_time',settingValue:'00:05'}])).toMatchObject({recurringDriverCheckLocalTime: '00:05'});
+});
+it.each([
+  ['recurring.driver_check_local_time','24:00'], ['recurring.driver_check_local_time','8:00'],
+  ['recurring.driver_check_local_time','18:60'], ['recurring.passenger_priority_minutes','0'],
+  ['recurring.passenger_priority_minutes','1.5'], ['recurring.driver_reminder_lead_minutes','10081'],
+])('rejects invalid recurring configuration %s=%s', (settingKey,settingValue) => {
+  expect(() => resolveSettings([{settingKey,settingValue}])).toThrow();
+});
 describe("typed effective settings", () => {
   it("defaults each missing row, including the stop limit", () => {
     expect(resolveSettings([])).toMatchObject({

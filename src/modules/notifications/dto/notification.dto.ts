@@ -7,6 +7,8 @@ export class InboxNotification {
     bookingId: string | null;
     @Field(() => ID, { nullable: true })
     tripId: string | null;
+    @Field(() => ID, {nullable:true}) recurringTemplateId: string | null;
+    @Field(() => ID, {nullable:true}) recurringEnrollmentId: string | null;
     @Field()
     title: string;
     @Field()

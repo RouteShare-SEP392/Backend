@@ -47,6 +47,14 @@ function parseCursor(after?: string): [string, string] | null {
   }
 }
 
+function actorFields(actorParameter:string):string {
+  return `${FIELDS},CASE WHEN t.driver_id=${actorParameter} THEN (SELECT jsonb_build_object('enrollmentId',e.id,'status',e.status,'mode',e.mode)
+    FROM recurring_trip_enrollments e WHERE e.passenger_id=b.passenger_id AND (
+      EXISTS(SELECT 1 FROM recurring_trip_occurrences o WHERE o.template_id=e.template_id AND o.current_trip_id=t.id)
+      OR EXISTS(SELECT 1 FROM recurring_trip_enrollment_occurrences r WHERE r.enrollment_id=e.id AND r.booking_id=b.id))
+    ORDER BY e.created_at DESC,e.id DESC LIMIT 1) ELSE NULL END AS "recurringEnrollment"`;
+}
+
 function page(rows: any[], first: number): BookingPage {
   const items = rows
     .slice(0, first)
@@ -69,7 +77,7 @@ export class BookingQueryService {
 
   async findForActor(actorId: string, bookingId: string): Promise<BookingDto> {
     const rows = await this.db.query(
-      `SELECT ${FIELDS} FROM bookings b JOIN trips t ON t.id=b.trip_id
+      `SELECT ${actorFields("$2")} FROM bookings b JOIN trips t ON t.id=b.trip_id
       JOIN users u ON u.id=b.passenger_id JOIN users d ON d.id=t.driver_id
       LEFT JOIN vehicles v ON v.id=t.vehicle_id
       WHERE b.id=$1 AND (b.passenger_id=$2 OR t.driver_id=$2)`,
@@ -91,7 +99,7 @@ export class BookingQueryService {
       throw new BadRequestException("Phạm vi đặt chỗ không hợp lệ.");
     const cursor = parseCursor(after);
     const rows = await this.db.query(
-      `SELECT ${FIELDS},
+      `SELECT ${actorFields("$1")},
       to_char(b.requested_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS cursor_time
       FROM bookings b JOIN trips t ON t.id=b.trip_id JOIN users u ON u.id=b.passenger_id
       JOIN users d ON d.id=t.driver_id LEFT JOIN vehicles v ON v.id=t.vehicle_id
@@ -105,7 +113,7 @@ export class BookingQueryService {
 
   async upcomingForPassenger(passengerId: string): Promise<BookingDto[]> {
     return this.db.query(
-      `SELECT ${FIELDS}
+      `SELECT ${actorFields("$1")}
       FROM bookings b JOIN trips t ON t.id=b.trip_id JOIN users u ON u.id=b.passenger_id
       JOIN users d ON d.id=t.driver_id LEFT JOIN vehicles v ON v.id=t.vehicle_id
       WHERE b.passenger_id=$1 AND b.status IN ('PENDING','CONFIRMED')
@@ -132,7 +140,7 @@ export class BookingQueryService {
     );
     if (!owned.length) throw new NotFoundException("Không tìm thấy chuyến đi.");
     const rows = await this.db.query(
-      `SELECT ${FIELDS},
+      `SELECT ${actorFields("$2")},
       to_char(b.planned_pickup_time AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS cursor_time
       FROM bookings b JOIN trips t ON t.id=b.trip_id JOIN users u ON u.id=b.passenger_id
       JOIN users d ON d.id=t.driver_id LEFT JOIN vehicles v ON v.id=t.vehicle_id

@@ -1,3 +1,4 @@
+import { terminateRecurringPriority } from "../recurring/recurring-priority-notifications";
 import {
   ConflictException,
   Injectable,
@@ -45,6 +46,7 @@ export class TripOperationService {
       trip.journeyFarePolicyVersion = 2;
       trip.actualStartedAt = clock;
       await repo.save(trip);
+      const recurringCreated=await terminateRecurringPriority(manager,trip,this.delivery);
       const passengers: Array<{
         passengerId: string;
         pickupLabel: string;
@@ -76,6 +78,7 @@ export class TripOperationService {
           };
         }),
       });
+      created.push(...recurringCreated);
       return { trip, created };
     });
     if (created.length) await this.delivery.enqueueCreated(created);

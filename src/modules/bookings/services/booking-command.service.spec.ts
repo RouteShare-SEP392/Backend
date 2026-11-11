@@ -1,3 +1,5 @@
+import { PendingCapacityService } from "./pending-capacity.service";
+import { BookingWriterService } from "./booking-writer.service";
 jest.mock("@nestjs/bullmq", () => ({ InjectQueue: () => () => {} }));
 import { ConflictException } from "@nestjs/common";
 import { BookingCommandService } from "./booking-command.service";
@@ -67,7 +69,7 @@ describe("BookingCommandService.create", () => {
     return {
       service: new BookingCommandService(
         db as never,
-        routes as never,
+        new BookingWriterService(routes as never,queue as never,new PendingCapacityService()),
         queue as never,
         queue as never,
       ),

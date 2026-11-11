@@ -13,7 +13,8 @@ function setup(now = "2026-10-23T02:45:00Z") {
       save: async (v: unknown) => v,
     }),
     query: jest.fn(async (sql: string) =>
-      sql.includes("clock_timestamp")
+      sql.includes('recurring_trip_enrollment_occurrences')?[]:
+      (sql.includes("clock_timestamp") && !sql.includes("recurring_trip_enrollment_occurrences"))
         ? [{ now }]
         : [{ passengerId: "passenger" }],
     ),

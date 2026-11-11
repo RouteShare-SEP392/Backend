@@ -1,6 +1,8 @@
+import { availableWithPriority } from '../../trips/engines/recurring-priority.engine';
+import { readRecurringPriority } from '../../trips/services/recurring/recurring-priority-data';
 import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import { DataSource } from 'typeorm';
-import { TripRouteCandidatesService } from '../../trips/services/search/trip-route-candidates.service';
+import { RouteCandidatePair, TripRouteCandidatesService } from '../../trips/services/search/trip-route-candidates.service';
 import { SettingsService } from '../../settings/services/settings.service';
 import { BookingPreviewInput } from '../dto/booking-preview.input';
 import { BookingPreviewDto } from '../dto/booking-preview.dto';
@@ -23,22 +25,34 @@ export class BookingPreviewService {
     if (!trip || trip.status !== TripStatus.PUBLISHED) throw new NotFoundException('Không tìm thấy chuyến đi đang mở đặt chỗ.');
     if (trip.driverId === passengerId) throw new BadRequestException('Bạn không thể đặt chỗ trên chuyến của mình.');
     const radius = Math.min((await this.settings.getAppSettings()).maxSearchRadiusMeters, 5000);
-    const pair = await this.candidates.findForTrip(trip.id, input.pickup, input.dropoff, radius);
-    if (!pair) throw new BadRequestException('Điểm đón hoặc trả không khớp tuyến chuyến đi.');
+    let pairs = await this.candidates.findForTripCandidates(trip.id,input.pickup,input.dropoff,radius);
+    if (!pairs.length) throw new BadRequestException('Điểm đón hoặc trả không khớp tuyến chuyến đi.');
     const [{now}] = await this.db.query('SELECT clock_timestamp() AS now');
-    if (pair.pickup.plannedAt <= new Date(now)) throw new ConflictException('Đã qua thời gian đón dự kiến.');
     const legRows: Array<{id: string; sequence_order: number; distance_meters: number; cost_per_km: string}> =
       await this.db.query('SELECT id,sequence_order,distance_meters,cost_per_km FROM trip_legs WHERE trip_id=$1 ORDER BY sequence_order', [trip.id]);
-    const spans = buildLegSpans(pair.pickup, pair.dropoff,
-      legRows.map(row => ({id: row.id, sequenceOrder: Number(row.sequence_order)})));
     const occupiedRows: Array<{trip_leg_id: string; start_fraction: string; end_fraction: string; seats_booked: number}> =
       await this.db.query(`SELECT s.trip_leg_id,s.start_fraction,s.end_fraction,s.seats_booked
         FROM booking_segments s JOIN bookings b ON b.id=s.booking_id
         WHERE s.trip_id=$1 AND b.status='CONFIRMED'`, [trip.id]);
     const confirmed = occupiedRows.map(row => ({tripLegId: row.trip_leg_id, startFraction: row.start_fraction,
       endFraction: row.end_fraction, seatsBooked: Number(row.seats_booked)}));
-    const available = minimumAvailableSeats(trip.totalSeatsOffered, spans, confirmed);
-    if (available < input.seatsBooked) throw new ConflictException('Không còn đủ ghế trên toàn bộ chặng đã chọn.');
+    const rights=(await readRecurringPriority(this.db,[trip.id])).get(trip.id)?.rights??[];
+    let pair:RouteCandidatePair|undefined;
+    let spans:ReturnType<typeof buildLegSpans>=[];
+    let available=0;
+    let future=false;
+    for(let offset=0;offset<1000;offset+=100) {
+      if(offset) pairs=await this.candidates.findForTripCandidates(trip.id,input.pickup,input.dropoff,radius,offset);
+      for(const candidate of pairs) {
+        if(candidate.pickup.plannedAt<=new Date(now)) continue;
+        future=true;
+        const selected=buildLegSpans(candidate.pickup,candidate.dropoff,legRows.map(row=>({id:row.id,sequenceOrder:Number(row.sequence_order)})));
+        const seats=availableWithPriority(trip.totalSeatsOffered,selected,confirmed,rights,passengerId);
+        if(seats>=input.seatsBooked) {pair=candidate;spans=selected;available=seats;break;}
+      }
+      if(pair || pairs.length<100) break;
+    }
+    if(!pair) throw new ConflictException(future?'Không còn đủ ghế trên toàn bộ chặng đã chọn.':'Đã qua thời gian đón dự kiến.');
     const fareSpans = spans.map(span => {
       const row = legRows.find(leg => leg.id === span.tripLegId);
       if (!row) throw new BadRequestException('Chặng đã chọn không hợp lệ.');
@@ -64,6 +78,6 @@ export class BookingPreviewService {
       plannedPickupTime: pair.pickup.plannedAt, dropoffTripLegId: pair.dropoff.tripLegId,
       dropoffFraction: pair.dropoff.fraction, dropoffLatitude: pair.dropoff.latitude,
       dropoffLongitude: pair.dropoff.longitude, plannedDropoffTime: pair.dropoff.plannedAt,
-      availableSeatsOnSegment: available, seatsBooked: input.seatsBooked, estimatedTotalAmount};
+      availableSeatsOnSegment: available, protectedSeatsOnSegment:minimumAvailableSeats(trip.totalSeatsOffered,spans,confirmed)-available, seatsBooked: input.seatsBooked, estimatedTotalAmount};
   }
 }

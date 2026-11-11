@@ -1,3 +1,6 @@
+import { availableWithPriority } from '../../engines/recurring-priority.engine';
+import { attachRecurringTripTags } from '../recurring/recurring-trip-tags';
+import { readRecurringPriority } from '../recurring/recurring-priority-data';
 import { Injectable } from '@nestjs/common';
 import { DataSource, In } from 'typeorm';
 import { SearchTripsInput } from '../../dto/search-trips.input';
@@ -34,12 +37,13 @@ export class TripSearchService {
       if (!pairs.length) break;
       offset += pairs.length;
       const ids = [...new Set(pairs.map(pair => pair.tripId))];
-      const [trips, legs, occupied] = await Promise.all([
+      const [trips, legs, occupied, priority] = await Promise.all([
       this.dataSource.getRepository(Trip).find({ where: { id: In(ids), status: TripStatus.PUBLISHED }, relations: ['stops','pricing','vehicle','vehicle.driverProfile','driver'] }),
       this.dataSource.getRepository(TripLeg).find({ where: { tripId: In(ids) }, order: { sequenceOrder: 'ASC' } }),
       this.dataSource.query(`SELECT s.trip_id,s.trip_leg_id,s.start_fraction,s.end_fraction,s.seats_booked
         FROM booking_segments s JOIN bookings b ON b.id=s.booking_id AND b.trip_id=s.trip_id
         WHERE s.trip_id=ANY($1::uuid[]) AND b.status='CONFIRMED'`, [ids]),
+      readRecurringPriority(this.dataSource,ids),
       ]);
       const byTrip = new Map(trips.map(trip => [trip.id, trip]));
       for (const pair of pairs) {
@@ -51,7 +55,7 @@ export class TripSearchService {
       const confirmed = occupied.filter((row: any) => row.trip_id === pair.tripId).map((row: any) => ({
         tripLegId: row.trip_leg_id, startFraction: row.start_fraction, endFraction: row.end_fraction, seatsBooked: Number(row.seats_booked),
       }));
-      const available = minimumAvailableSeats(trip.totalSeatsOffered, spans, confirmed);
+      const available = availableWithPriority(trip.totalSeatsOffered,spans,confirmed,priority.get(trip.id)?.rights??[]);
       if (available < (input.seatsNeeded ?? 1)) continue;
       // Candidates are ranked by distance, then pickup time. Keep the first
       // seat-qualified pair, allowing later pairs when an earlier interval is full.
@@ -65,11 +69,12 @@ export class TripSearchService {
         plannedPickupTime: pair.pickup.plannedAt,
         dropoffTripLegId: pair.dropoff.tripLegId, dropoffFraction: pair.dropoff.fraction,
         dropoffLatitude: pair.dropoff.latitude, dropoffLongitude: pair.dropoff.longitude,
-        plannedDropoffTime: pair.dropoff.plannedAt, availableSeatsOnSegment: available });
+        plannedDropoffTime: pair.dropoff.plannedAt, availableSeatsOnSegment: available, protectedSeatsOnSegment:minimumAvailableSeats(trip.totalSeatsOffered,spans,confirmed)-available });
       if (result.length === 100) break;
       }
       if (pairs.length < 100) break;
     }
+    await attachRecurringTripTags(this.dataSource,result.map(row=>row.trip));
     return result;
   }
 }

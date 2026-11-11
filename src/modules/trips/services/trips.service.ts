@@ -1,4 +1,5 @@
 import { TripLifecycleSchedulerService } from "./lifecycle/trip-lifecycle-scheduler.service";
+import { attachRecurringTripTags } from './recurring/recurring-trip-tags';
 import {
   Injectable,
   NotFoundException,
@@ -59,11 +60,13 @@ export class TripsService {
       where.status = status;
     }
 
-    return this.dataSource.getRepository(Trip).find({
+    const trips=await this.dataSource.getRepository(Trip).find({
       where,
       relations: ["stops", "pricing", "vehicle", "vehicle.driverProfile"],
       order: { departureTime: "DESC" },
     });
+    await attachRecurringTripTags(this.dataSource,trips);
+    return trips;
   }
 
   async findTripById(id: string): Promise<Trip> {
@@ -81,7 +84,7 @@ export class TripsService {
     if (!trip) {
       throw new NotFoundException("Không tìm thấy chuyến đi");
     }
-
+    await attachRecurringTripTags(this.dataSource,[trip]);
     return trip;
   }
 }

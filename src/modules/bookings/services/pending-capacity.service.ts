@@ -1,3 +1,5 @@
+import { availableWithPriority } from '../../trips/engines/recurring-priority.engine';
+import { readRecurringPriority } from '../../trips/services/recurring/recurring-priority-data';
 import { Injectable } from '@nestjs/common';
 import { EntityManager } from 'typeorm';
 import { Trip } from '../../trips/entities/trip.entity';
@@ -26,12 +28,13 @@ export class PendingCapacityService {
       spans.push({tripLegId: row.trip_leg_id, startFraction: row.start_fraction, endFraction: row.end_fraction});
       pendingSpans.set(row.booking_id, spans);
     }
+    const rights=(await readRecurringPriority(manager,[trip.id])).get(trip.id)?.rights??[];
     const rejected: Booking[] = [];
     for (const booking of pending) {
       if (booking.expiresAt && booking.expiresAt <= now) continue;
       const spans = pendingSpans.get(booking.id);
       if (!spans?.length) throw new Error(`Booking ${booking.id} không có chặng.`);
-      if (minimumAvailableSeats(trip.totalSeatsOffered, spans, confirmed) >= booking.seatsBooked) continue;
+      if (availableWithPriority(trip.totalSeatsOffered,spans,confirmed,rights,booking.passengerId) >= booking.seatsBooked) continue;
       booking.status = BookingStatus.REJECTED;
       booking.rejectionReasonCode = BookingRejectionReason.SEATS_UNAVAILABLE;
       booking.driverRejectionExplanation = null;

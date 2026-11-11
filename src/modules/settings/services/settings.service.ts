@@ -44,7 +44,9 @@ export class SettingsService {
       !fields.length ||
       Object.keys(input).some((f) => !SETTING_FIELDS.includes(f as never)) ||
       fields.some(
-        (f) => typeof input[f] !== "number" || !Number.isFinite(input[f]),
+        (f) => f === 'recurringDriverCheckLocalTime'
+          ? typeof input[f] !== 'string'
+          : typeof input[f] !== "number" || !Number.isFinite(input[f]),
       )
     )
       throw new BadRequestException(

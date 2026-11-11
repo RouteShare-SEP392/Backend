@@ -42,7 +42,7 @@ describe("atomic recurring confirmation", () => {
       },
     };
     const manager: any = {
-      query: jest.fn().mockResolvedValue([]),
+      query: jest.fn(async sql=>sql==='SELECT clock_timestamp() AS now'?[{now:new Date(Date.now())}]:[]),
       findOne: jest.fn(async (entity) =>
         entity === RecurringTripTemplate
           ? template
@@ -52,10 +52,10 @@ describe("atomic recurring confirmation", () => {
       ),
       find: jest.fn().mockResolvedValue([]),
       create: jest.fn((_, data) => data),
-      save: jest.fn(async (_, data) => ({ id: "batch", ...data })),
+      save: jest.fn(async (entity, data) => ({ id: "batch", ...(data??entity) })),
     };
     const publication: any = {
-      getPolicy: jest.fn().mockResolvedValue({ minDepartureLeadMinutes: 15 }),
+      getPolicy: jest.fn().mockResolvedValue({ minDepartureLeadMinutes: 15,recurringDriverCheckLocalTime:'18:00' }),
       assertReady: jest.fn().mockResolvedValue({}),
       write: jest.fn().mockImplementation(async () => ({
         id: `trip-${publication.write.mock.calls.length}`,
@@ -70,6 +70,8 @@ describe("atomic recurring confirmation", () => {
       publication,
       { lockResources: jest.fn(), assertNoConflict: jest.fn() } as any,
       lifecycle as any,
+      {persist:async()=>[],enqueueCreated:async()=>{}} as never,
+      {initialize:async()=>{}} as never,
     );
     const input = {
       templateId: "template",

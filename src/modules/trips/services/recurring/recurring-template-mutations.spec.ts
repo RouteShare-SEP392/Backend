@@ -1,6 +1,7 @@
 jest.mock("../publication/trip-publication.service", () => ({
   TripPublicationService: class {},
 }));
+jest.mock('@nestjs/bullmq',()=>({InjectQueue:()=>()=>{}}));
 jest.mock("../publication/trip-schedule.service", () => ({
   TripScheduleService: class {},
   SCHEDULE_CONFLICT_BUFFER_MINUTES: 30,
@@ -64,6 +65,7 @@ function fixture() {
     publication as never,
     {} as never,
     {} as never,
+    {persist:async()=>[],enqueueCreated:async()=>{}} as never,
   );
   return { service, input, publication, templates, changes };
 }

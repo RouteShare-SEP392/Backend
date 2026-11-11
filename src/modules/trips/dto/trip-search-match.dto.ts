@@ -3,6 +3,7 @@ import { Trip } from '../entities/trip.entity';
 
 @ObjectType()
 export class TripSearchMatch {
+  @Field(() => Int) protectedSeatsOnSegment:number;
   @Field(() => Trip, { description: 'Chuyến đi PUBLISHED khớp tiêu chí tìm kiếm' })
   trip: Trip;
 

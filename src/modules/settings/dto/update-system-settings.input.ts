@@ -1,8 +1,15 @@
 import { Field, Float, InputType, Int } from "@nestjs/graphql";
-import { IsNumber, ValidateIf } from "class-validator";
+import { IsNumber, IsString, Matches, ValidateIf } from "class-validator";
 const numeric = { message: "Giá trị cấu hình phải là số hợp lệ." };
 @InputType()
 export class UpdateSystemSettingsInput {
+  @Field(() => Int, {nullable:true}) @ValidateIf((_,v)=>v!==undefined) @IsNumber({},numeric)
+  recurringPassengerPriorityMinutes?: number;
+  @Field({nullable:true}) @ValidateIf((_,v)=>v!==undefined) @IsString({message:'Giờ kiểm tra lịch không hợp lệ.'})
+  @Matches(/^([01]\d|2[0-3]):[0-5]\d$/, {message:'Nhập giờ theo định dạng HH:mm.'})
+  recurringDriverCheckLocalTime?: string;
+  @Field(() => Int, {nullable:true}) @ValidateIf((_,v)=>v!==undefined) @IsNumber({},numeric)
+  recurringDriverReminderLeadMinutes?: number;
   @Field(() => Int, { nullable: true })
   @ValidateIf((_, v) => v !== undefined)
   @IsNumber({}, numeric)
