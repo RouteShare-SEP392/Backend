@@ -21,6 +21,8 @@ import { TripPricing } from "./trip-pricing.entity";
 @ObjectType()
 @Entity("trips")
 export class Trip {
+  @Field(()=>ID,{nullable:true}) recurringTemplateId?:string|null;
+  @Field(()=>ID,{nullable:true}) recurringOccurrenceId?:string|null;
   @Field(() => Int) @Column({ type: "integer", default: 1 }) revision: number;
   @Field(() => Date, { nullable: true })
   @Column({

@@ -1,5 +1,6 @@
 import { BookingWriterService } from "./services/booking-writer.service";
 import { RecurringEnrollmentService } from './services/recurring/recurring-enrollment.service';
+import { RecurringEnrollmentQueryService } from './services/recurring/recurring-enrollment-query.service';
 import { RecurringEnrollmentCancellationService } from './services/recurring/recurring-enrollment-cancellation.service';
 import { RecurringBookingService } from './services/recurring/recurring-booking.service';
 import { RecurringEnrollmentsResolver } from './recurring-enrollments.resolver';
@@ -44,6 +45,7 @@ import { DriverTripSummaryService } from "./services/driver-trip-summary.service
   ],
   providers: [
     RecurringEnrollmentService,
+    RecurringEnrollmentQueryService,
     RecurringEnrollmentCancellationService,
     RecurringBookingService,
     RecurringEnrollmentsResolver,

@@ -2,6 +2,12 @@ import { Field, Float, ID, Int, ObjectType } from "@nestjs/graphql";
 import { BookingStatus } from "../enums/booking-status.enum";
 import { BookingRejectionReason } from "../enums/booking-rejection-reason.enum";
 import { Booking } from "../entities/booking.entity";
+@ObjectType()
+export class DriverRecurringPassengerTag {
+  @Field(()=>ID) enrollmentId:string;
+  @Field() status:string;
+  @Field() mode:string;
+}
 import {
   BookingCollectionState,
   collectionState,
@@ -9,6 +15,7 @@ import {
 
 @ObjectType()
 export class BookingDto {
+  @Field(()=>DriverRecurringPassengerTag,{nullable:true}) recurringEnrollment?:DriverRecurringPassengerTag;
   @Field(() => BookingCollectionState) collectionState: BookingCollectionState;
   @Field(() => Date, { nullable: true }) receiptConfirmedAt?: Date;
   @Field({ nullable: true }) exemptionReason?: string;

@@ -1,4 +1,5 @@
 import { availableWithPriority } from '../../engines/recurring-priority.engine';
+import { attachRecurringTripTags } from '../recurring/recurring-trip-tags';
 import { readRecurringPriority } from '../recurring/recurring-priority-data';
 import { Injectable } from '@nestjs/common';
 import { DataSource, In } from 'typeorm';
@@ -73,6 +74,7 @@ export class TripSearchService {
       }
       if (pairs.length < 100) break;
     }
+    await attachRecurringTripTags(this.dataSource,result.map(row=>row.trip));
     return result;
   }
 }

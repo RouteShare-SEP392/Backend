@@ -22,6 +22,10 @@ import { recurringInvitationIsCurrent } from '../src/modules/notifications/servi
 import { RecurringAutomationService } from '../src/modules/trips/services/recurring/recurring-automation.service';
 import { PublicationMode, RecurringWorkKind } from '../src/modules/trips/recurring-work.types';
 import { RecurringTripTemplate } from '../src/modules/trips/entities/recurring-trip-template.entity';
+import { RecurringCalendarService } from '../src/modules/trips/services/recurring/recurring-calendar.service';
+import { RecurringEnrollmentQueryService } from '../src/modules/bookings/services/recurring/recurring-enrollment-query.service';
+import { RecurringAuditService } from '../src/modules/trips/services/recurring/recurring-audit.service';
+import { BookingQueryService } from '../src/modules/bookings/services/booking-query.service';
 
 const withLocalRedis = process.env.ROUTESHARE_RECURRING_TEST_REDIS === '1' ? it : it.skip;
 withLocalRedis('dispatches persisted enrollment work through local BullMQ and confirms a real booking', async () => {
@@ -943,4 +947,48 @@ it('uses actual occurrence publication time when enrollment approval follows tra
     expect(await db.getRepository(RecurringTripEnrollmentOccurrence).countBy({enrollmentId:requested.id,tripId:result.tripIds[0]})).toBe(1);
     expect(workIds).toHaveLength(1);
   } finally {if(runner.isTransactionActive)await runner.rollbackTransaction();await runner.release();}
+});
+it('pages only the requested public recurring schedule and binds private enrollment cursors to their JWT owner',async()=>{
+  const {right,enrollmentId}=await protectedRecurringTrip(),calendar=new RecurringCalendarService(db),queries=new RecurringEnrollmentQueryService(db);
+  const own=await queries.detail(passenger.id,enrollmentId);
+  const publicPage=await calendar.schedule(passenger.id,own.templateId,1);
+  expect(publicPage.items).toHaveLength(1);expect(publicPage.hasNextPage).toBe(true);
+  expect(publicPage.template).not.toHaveProperty('prepared');
+  expect(publicPage.template).not.toHaveProperty('publicationMode');
+  const next=await calendar.schedule(passenger.id,own.templateId,1,publicPage.endCursor);
+  expect(next.items[0].id).not.toBe(publicPage.items[0].id);
+  await expect(queries.detail(randomUUID(),enrollmentId)).rejects.toThrow();
+  await expect(queries.driver(passenger.id,own.templateId)).rejects.toThrow();
+  const mine=await queries.mine(passenger.id,1);
+  expect(mine.items[0].id).toBe(enrollmentId);
+  await expect(queries.mine(driver.id,1,mine.endCursor)).rejects.toThrow();
+  const dates=await queries.occurrences(passenger.id,enrollmentId);
+  expect(dates.items[0].id).toBe(right.id);
+});
+it('shows recurring tags from persisted associations while restricting enrollment tags and oversight',async()=>{
+  const {trip,right,enrollmentId}=await protectedRecurringTrip();
+  const result=await recurringBookings().process((await passengerWork(enrollmentId,right.occurrenceId)).id);
+  const detail=await trips.findTripById(trip.id);
+  expect(detail.recurringOccurrenceId).toBe(right.occurrenceId);
+  const queries=new BookingQueryService(db);
+  expect((await queries.findForActor(passenger.id,result.bookingId)).recurringEnrollment).toBeNull();
+  expect((await queries.findForActor(driver.id,result.bookingId)).recurringEnrollment).toMatchObject({enrollmentId,status:'APPROVED',mode:'AUTO_BOOK'});
+  const audit=new RecurringAuditService(db);
+  await expect(audit.enrollmentChanges(UserRole.USER,{})).rejects.toThrow();
+  const changes=await audit.enrollmentChanges(UserRole.ADMIN,{templateId:detail.recurringTemplateId,first:1});
+  expect(changes.hasNextPage).toBe(true);expect(changes.items[0].notices.scope).toBe('ENROLLMENT');
+  const work=await audit.work(UserRole.ADMIN,{templateId:detail.recurringTemplateId});
+  expect(work.items[0].state).toBe('DONE');expect(work.items[0].notices.providerAcceptedCount).toBe(0);
+});
+it('retains historical recurring association while the public calendar follows a real replacement trip',async()=>{
+  const {trip,right,enrollmentId}=await protectedRecurringTrip();
+  const request={tripId:trip.id,expectedRevision:1,departureTime:new Date(trip.departureTime.getTime()+31*60000)};
+  const preview=await changes.previewTripChange(driver.id,request);
+  const replaced=await changes.changeTrip(driver.id,{...request,clientRequestId:randomUUID(),previewFingerprint:preview.previewFingerprint,confirmReplacement:true});
+  const old=await trips.findTripById(trip.id),current=await trips.findTripById(replaced.replacementTripId);
+  expect(old.recurringOccurrenceId).toBe(right.occurrenceId);expect(current.recurringOccurrenceId).toBe(right.occurrenceId);
+  const schedule=await new RecurringCalendarService(db).schedule(passenger.id,current.recurringTemplateId);
+  expect(schedule.items.some(row=>row.tripId===current.id)).toBe(true);expect(schedule.items.some(row=>row.tripId===old.id)).toBe(false);
+  const dated=await new RecurringEnrollmentQueryService(db).occurrences(passenger.id,enrollmentId);
+  expect(dated.items[0]).toMatchObject({tripId:old.id,currentTripId:current.id,state:'OBSOLETE'});
 });

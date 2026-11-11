@@ -1,6 +1,9 @@
 import { RecurringPriorityService } from "./services/recurring/recurring-priority.service";
 import { RecurringAutomationService } from './services/recurring/recurring-automation.service';
 import { RecurringSchedulerService } from './services/recurring/recurring-scheduler.service';
+import { RecurringCalendarService } from './services/recurring/recurring-calendar.service';
+import { RecurringAuditService } from './services/recurring/recurring-audit.service';
+import { RecurringAdminResolver } from './recurring-admin.resolver';
 import { RecurringWorkOutboxService } from './services/recurring/recurring-work-outbox.service';
 import { RecurringWorkDispatcherService } from './services/recurring/recurring-work-dispatcher.service';
 import { RecurringPublicationProcessor } from './queues/recurring-publication.processor';
@@ -82,6 +85,9 @@ import { TripLifecycleProcessor } from "./queues/trip-lifecycle.processor";
     RecurringPriorityService,
     RecurringAutomationService,
     RecurringSchedulerService,
+    RecurringCalendarService,
+    RecurringAuditService,
+    RecurringAdminResolver,
     RecurringWorkOutboxService,
     RecurringWorkDispatcherService,
     RecurringPublicationProcessor,

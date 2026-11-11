@@ -8,12 +8,35 @@ import { ChangeRecurringEnrollmentModeInput, EnrollmentMutationInput, RejectRecu
 import { RecurringEnrollmentView, RecurringEnrollmentOutcomeView, RecurringCancellationPreviewView, RecurringCancellationResultView } from './dto/recurring-enrollment.dto';
 import { RecurringBookingService } from './services/recurring/recurring-booking.service';
 import { RecurringEnrollmentCancellationService } from './services/recurring/recurring-enrollment-cancellation.service';
+import { RecurringEnrollmentQueryService } from './services/recurring/recurring-enrollment-query.service';
+import { RecurringEnrollmentPage, RecurringEnrollmentDatePage, RecurringEnrollmentExceptionView } from './dto/recurring-enrollment.dto';
 
 @Resolver()
 @UseGuards(GqlJwtGuard)
 export class RecurringEnrollmentsResolver {
   constructor(private readonly enrollments:RecurringEnrollmentService,private readonly bookings:RecurringBookingService,
-    private readonly cancellations:RecurringEnrollmentCancellationService) {}
+    private readonly cancellations:RecurringEnrollmentCancellationService,private readonly queries:RecurringEnrollmentQueryService) {}
+  @Query(()=>RecurringEnrollmentView)
+  recurringEnrollment(@CurrentUser('id') actorId:string,@Args('enrollmentId',{type:()=>ID}) enrollmentId:string) {
+    return this.queries.detail(actorId,enrollmentId);
+  }
+  @Query(()=>RecurringEnrollmentPage)
+  myRecurringEnrollments(@CurrentUser('id') passengerId:string,@Args('first',{type:()=>Int,defaultValue:20}) first:number,
+    @Args('after',{type:()=>String,nullable:true}) after?:string) {return this.queries.mine(passengerId,first,after);}
+  @Query(()=>RecurringEnrollmentPage)
+  driverRecurringEnrollments(@CurrentUser('id') driverId:string,@Args('templateId',{type:()=>ID}) templateId:string,
+    @Args('first',{type:()=>Int,defaultValue:20}) first:number,@Args('after',{type:()=>String,nullable:true}) after?:string) {
+    return this.queries.driver(driverId,templateId,first,after);
+  }
+  @Query(()=>RecurringEnrollmentDatePage)
+  recurringEnrollmentOccurrences(@CurrentUser('id') actorId:string,@Args('enrollmentId',{type:()=>ID}) enrollmentId:string,
+    @Args('first',{type:()=>Int,defaultValue:20}) first:number,@Args('after',{type:()=>String,nullable:true}) after?:string) {
+    return this.queries.occurrences(actorId,enrollmentId,first,after);
+  }
+  @Query(()=>[RecurringEnrollmentExceptionView])
+  recurringEnrollmentExceptions(@CurrentUser('id') actorId:string,@Args('enrollmentId',{type:()=>ID}) enrollmentId:string) {
+    return this.queries.exceptions(actorId,enrollmentId);
+  }
   @Mutation(()=>RecurringEnrollmentView)
   requestRecurringEnrollment(@CurrentUser('id') passengerId:string,@Args('input') input:RequestRecurringEnrollmentInput) {
     return this.enrollments.request(passengerId,input);
