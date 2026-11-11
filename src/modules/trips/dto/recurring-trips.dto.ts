@@ -1,4 +1,6 @@
-import { Field, ID, Int, ObjectType } from "@nestjs/graphql";
+import { Field, ID, Int, ObjectType, registerEnumType } from "@nestjs/graphql";
+import { PublicationMode } from '../recurring-work.types';
+registerEnumType(PublicationMode,{name:'RecurringPublicationMode'});
 @ObjectType()
 export class RecurringTemplateView {
   @Field(() => ID) id: string;
@@ -7,6 +9,9 @@ export class RecurringTemplateView {
   @Field() localTime: string;
   @Field() originName: string;
   @Field() destinationName: string;
+  @Field(()=>PublicationMode,{nullable:true}) publicationMode?:PublicationMode;
+  @Field(()=>Date,{nullable:true}) nextCheckAt?:Date;
+  @Field(()=>Date,{nullable:true}) automationAuthorizedAt?:Date;
 }
 @ObjectType()
 export class RecurringDateView {

@@ -1,3 +1,9 @@
+import { RecurringPriorityService } from "./services/recurring/recurring-priority.service";
+import { RecurringWorkOutboxService } from './services/recurring/recurring-work-outbox.service';
+import { RecurringWorkDispatcherService } from './services/recurring/recurring-work-dispatcher.service';
+import { RECURRING_PUBLICATION_QUEUE } from './queues/recurring-publication.queue';
+import { RECURRING_ENROLLMENT_QUEUE } from '../bookings/queues/recurring-enrollment.queue';
+import { RecurringWorkOutbox } from "./entities/recurring-work-outbox.entity";
 import { TripLifecycleSchedulerService } from "./services/lifecycle/trip-lifecycle-scheduler.service";
 import { TripChangeItineraryService } from "./services/changes/trip-change-itinerary.service";
 import { TripChangeEffectsService } from "./services/changes/trip-change-effects.service";
@@ -58,10 +64,11 @@ import { TripLifecycleProcessor } from "./queues/trip-lifecycle.processor";
       RecurringTripBatch,
       RecurringTripOccurrence,
       RecurringTripTemplateChange,
+      RecurringWorkOutbox,
     ]),
     BullModule.registerQueue({
       name: TRIP_LIFECYCLE_QUEUE,
-    }),
+    },{name:RECURRING_PUBLICATION_QUEUE},{name:RECURRING_ENROLLMENT_QUEUE}),
     VehiclesModule,
     MapsModule,
     SettingsModule,
@@ -69,6 +76,9 @@ import { TripLifecycleProcessor } from "./queues/trip-lifecycle.processor";
     NotificationsModule,
   ],
   providers: [
+    RecurringPriorityService,
+    RecurringWorkOutboxService,
+    RecurringWorkDispatcherService,
     TripChangeService,
     TripChangeItineraryService,
     TripChangeEffectsService,
@@ -97,6 +107,8 @@ import { TripLifecycleProcessor } from "./queues/trip-lifecycle.processor";
     TripLifecycleRecovery,
   ],
   exports: [
+    RecurringPriorityService,
+    RecurringWorkOutboxService,
     TripRouteCandidatesService,
     TripsService,
     BullModule,

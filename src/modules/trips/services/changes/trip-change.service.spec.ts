@@ -33,7 +33,7 @@ function setup(boarded = false) {
         ? boarded
           ? [{ id: "board" }]
           : []
-        : sql.includes("clock_timestamp")
+        : (sql.includes("clock_timestamp") && !sql.includes("recurring_trip_enrollment_occurrences"))
           ? [{ now: new Date("2026-11-05T01:05:00Z") }]
           : [],
     ),
@@ -114,7 +114,7 @@ function editable() {
   let now = new Date("2026-11-05T00:00:00Z");
   const query = ctx.manager.query.getMockImplementation();
   ctx.manager.query.mockImplementation(async (sql, ...args) =>
-    sql.includes("clock_timestamp") ? [{ now }] : query(sql, ...args),
+    (sql.includes("clock_timestamp") && !sql.includes("recurring_trip_enrollment_occurrences")) ? [{ now }] : query(sql, ...args),
   );
   const prepared: any = {
     ownerId: "d",

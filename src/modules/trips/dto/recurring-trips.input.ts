@@ -5,6 +5,7 @@ import {
   ArrayUnique,
   IsArray,
   IsInt,
+  IsEnum,
   IsUUID,
   IsString,
   Matches,
@@ -14,6 +15,14 @@ import {
 } from "class-validator";
 import { Type } from "class-transformer";
 import { CreateTripInput } from "./create-trip.input";
+import { PublicationMode } from '../recurring-work.types';
+@InputType()
+export class RecurringPublicationModeInput {
+  @Field(()=>ID) @IsUUID() templateId:string;
+  @Field() @IsUUID() clientRequestId:string;
+  @Field(()=>Int) @IsInt() @Min(1) expectedVersion:number;
+  @Field(()=>PublicationMode) @IsEnum(PublicationMode) mode:PublicationMode;
+}
 @InputType()
 export class SaveRecurringTemplateInput {
   @Field(() => ID) @IsUUID("4") clientRequestId: string;

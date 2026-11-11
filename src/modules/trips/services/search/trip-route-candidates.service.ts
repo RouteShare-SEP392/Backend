@@ -14,15 +14,18 @@ export interface RouteCandidatePair { tripId: string; pickup: RouteCandidatePosi
 export class TripRouteCandidatesService {
   constructor(private readonly dataSource: DataSource) {}
 
-  async findForTrip(tripId: string, pickup: LatLngInput, dropoff: LatLngInput,
-    radiusMeters: number): Promise<RouteCandidatePair | null> {
+  async findForTrip(tripId:string,pickup:LatLngInput,dropoff:LatLngInput,radiusMeters:number):Promise<RouteCandidatePair|null> {
+    return (await this.findForTripCandidates(tripId,pickup,dropoff,radiusMeters))[0]??null;
+  }
+  async findForTripCandidates(tripId: string, pickup: LatLngInput, dropoff: LatLngInput,
+    radiusMeters: number, offset=0): Promise<RouteCandidatePair[]> {
     const rows = await this.dataSource.query(`SELECT departure_time,estimated_arrival_time FROM trips
       WHERE id=$1 AND status='PUBLISHED'`, [tripId]);
-    if (!rows.length) return null;
+    if (!rows.length) return [];
     const matches = await this.findCandidates({origin: pickup, destination: dropoff} as SearchTripsInput,
       radiusMeters, radiusMeters, new Date(Math.max(Date.now(), Date.parse(rows[0].departure_time))),
-      new Date(rows[0].estimated_arrival_time), 0, tripId);
-    return matches[0] ?? null;
+      new Date(rows[0].estimated_arrival_time), offset, tripId);
+    return matches;
   }
 
   async findCandidates(input: SearchTripsInput, pickupRadiusMeters: number, dropoffRadiusMeters: number, windowStart: Date, windowEnd: Date, offset = 0, tripId?: string): Promise<RouteCandidatePair[]> {

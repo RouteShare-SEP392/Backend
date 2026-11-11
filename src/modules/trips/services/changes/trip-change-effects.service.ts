@@ -1,3 +1,4 @@
+import { terminateRecurringPriority, retimeRecurringPriority } from "../recurring/recurring-priority-notifications";
 import { Injectable } from "@nestjs/common";
 import { EntityManager } from "typeorm";
 import { RedisService } from "../../../../core/redis/redis.service";
@@ -60,6 +61,7 @@ export class TripChangeEffectsService {
     trip.replacementTripId = replacementId;
     trip.revision = (trip.revision ?? 1) + 1;
     await m.save(Trip, trip);
+      created.push(...await terminateRecurringPriority(m,trip,this.delivery));
     const cause =
       reason === "DRIVER_ROUTE_CHANGED"
         ? "Tài xế đã cập nhật tuyến đường."
@@ -126,6 +128,7 @@ export class TripChangeEffectsService {
     clock: Date,
   ): Promise<CreatedNotification[]> {
     const created: CreatedNotification[] = [];
+    created.push(...await retimeRecurringPriority(m,trip,this.delivery));
     for (const b of bookings) {
       if (
         b.status === BookingStatus.PENDING &&

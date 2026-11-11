@@ -1,3 +1,8 @@
+import { BookingWriterService } from "./services/booking-writer.service";
+import { RecurringTripEnrollment } from "./entities/recurring-trip-enrollment.entity";
+import { RecurringTripEnrollmentException } from "./entities/recurring-trip-enrollment-exception.entity";
+import { RecurringTripEnrollmentOccurrence } from "./entities/recurring-trip-enrollment-occurrence.entity";
+import { RecurringTripEnrollmentChange } from "./entities/recurring-trip-enrollment-change.entity";
 import { BoardingCodeService } from "./services/boarding-code.service";
 import { BookingOperationContextService } from "./services/booking-operation-context.service";
 import { BookingOperationService } from "./services/booking-operation.service";
@@ -28,7 +33,7 @@ import { DriverTripSummaryService } from "./services/driver-trip-summary.service
 @Module({
   imports: [
     TripsModule,
-    TypeOrmModule.forFeature([Booking, BookingSegment]),
+    TypeOrmModule.forFeature([Booking, BookingSegment, RecurringTripEnrollment, RecurringTripEnrollmentException, RecurringTripEnrollmentOccurrence, RecurringTripEnrollmentChange]),
     SettingsModule,
     NotificationsModule,
   ],
@@ -45,6 +50,7 @@ import { DriverTripSummaryService } from "./services/driver-trip-summary.service
     BookingOperationsResolver,
     BookingsResolver,
     BookingCommandService,
+    BookingWriterService,
     BookingQueryService,
     DriverTripSummaryService,
     BookingRouteService,

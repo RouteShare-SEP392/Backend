@@ -20,6 +20,7 @@ export class BookingPreviewDto {
   @Field(() => Float) dropoffLatitude: number;
   @Field(() => Float) dropoffLongitude: number;
   @Field(() => Date) plannedDropoffTime: Date;
+  @Field(() => Int) protectedSeatsOnSegment:number;
   @Field(() => Int) availableSeatsOnSegment: number;
   @Field(() => Int) seatsBooked: number;
   @Field(() => String) estimatedTotalAmount: string;

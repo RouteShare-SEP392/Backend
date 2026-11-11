@@ -21,7 +21,7 @@ export class RecurringTripTemplateChange {
   @Column({ name: "template_id", type: "uuid" }) templateId: string;
   @Column({ name: "client_request_id", type: "uuid" }) clientRequestId: string;
   @Column({ type: "varchar", length: 64 }) fingerprint: string;
-  @Column({ type: "varchar", length: 16 }) operation: "SAVE" | "SCHEDULE";
+  @Column({ type: "varchar", length: 16 }) operation: "SAVE" | "SCHEDULE" | "AUTOMATION";
   @Column({ name: "before_values", type: "jsonb", nullable: true })
   beforeValues: RecurringTemplateSnapshot | null;
   @Column({ name: "after_values", type: "jsonb" })
