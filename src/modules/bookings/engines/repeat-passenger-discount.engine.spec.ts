@@ -1,0 +1,16 @@
+import { discountedEstimate, effectiveRepeatPassengerRate } from "./repeat-passenger-discount.engine";
+
+it.each([
+  [30, 20, "10.00", 20],
+  [30, 30, "75.00", 25],
+  [30, 30, "77.01", 20],
+  [30, 30, "95.01", 0],
+  [0, 30, "10.00", 0],
+])("limits saved rate %s with cap %s and trip fee %s", (saved, cap, fee, expected) => {
+  expect(effectiveRepeatPassengerRate(saved, cap, fee)).toBe(expected);
+});
+
+it("rounds the discount on the full booking share to cents", () => {
+  expect(discountedEstimate("100.10", 15)).toBe("85.08");
+  expect(discountedEstimate("200000.00", 15)).toBe("170000.00");
+});

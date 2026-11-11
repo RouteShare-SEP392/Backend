@@ -1,6 +1,6 @@
 import { Field, ID, InputType, Int } from '@nestjs/graphql';
 import { Type } from 'class-transformer';
-import { IsDate, IsInt, IsString, IsUUID, Max, Min, ValidateNested } from 'class-validator';
+import { IsDate, IsInt, IsString, IsUUID, Max, Min, ValidateIf, ValidateNested } from 'class-validator';
 import { LatLngInput } from '../../maps/dto/lat-lng.input';
 
 @InputType()
@@ -17,4 +17,10 @@ export class CreateBookingInput {
   @Field(() => ID) @IsUUID() dropoffTripLegId: string;
   @Field(() => String) @IsString() dropoffFraction: string;
   @Field(() => Int) @IsInt() @Min(1) @Max(4) seatsBooked: number;
+  @Field(() => Int, { nullable: true })
+  @ValidateIf((_, value) => value !== undefined)
+  @IsInt()
+  @Min(0)
+  @Max(100)
+  acceptedRepeatPassengerDiscountPercent?: number;
 }

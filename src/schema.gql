@@ -58,6 +58,11 @@ type ActiveTripView {
 }
 
 type ActiveUncollectedBooking {
+  baseAmount: String
+  discountPercent: String
+  discountAmount: String
+  platformFee: String
+  driverEarnings: String
   bookingId: ID!
   passengerName: String!
   totalAmount: String!
@@ -116,6 +121,11 @@ enum BookingCollectionState {
 }
 
 type BookingDto {
+  driverEarnings: String
+  baseAmount: String
+  discountPercent: String
+  discountAmount: String
+  platformFee: String
   alightedAt: DateTime
   boardedAt: DateTime
   bookingCode: String!
@@ -163,6 +173,8 @@ type BookingPage {
 }
 
 type BookingPreviewDto {
+  originalEstimatedTotalAmount: String!
+  repeatPassengerDiscountPercent: Int!
   availableSeatsOnSegment: Int!
   dropoffFraction: String!
   dropoffLabel: String!
@@ -265,6 +277,7 @@ type ComputedRoute {
 }
 
 input CreateBookingInput {
+  acceptedRepeatPassengerDiscountPercent: Int
   acceptedPickupTime: DateTime!
   clientRequestId: ID!
   dropoff: LatLngInput!
@@ -466,6 +479,8 @@ enum LuggageCapacity {
 }
 
 type Mutation {
+  disableRepeatPassengerPreference(passengerId: ID!): RepeatPassengerPreference!
+  saveRepeatPassengerPreference(bookingId: ID!, discountPercent: Int!): SaveRepeatPassengerPreferenceResult!
   acceptEarlyDropoff(quoteId: ID!, revision: String!): EarlyDropoffQuoteDto!
   acknowledgeReviewInvitation(invitationId: ID!): Boolean!
 
@@ -635,6 +650,9 @@ input PublishRecurringBatchInput {
 }
 
 type Query {
+  repeatPassengerPreferenceForBooking(bookingId: ID!): SaveRepeatPassengerPreferenceResult!
+  searchTripsForPassenger(input: SearchTripsInput!): [TripSearchMatch!]!
+  repeatPassengers(after: ID, limit: Int! = 20): RepeatPassengerPage!
   activeTrip(bookingId: ID, tripId: ID!): ActiveTripView!
 
   """Dành cho Admin: Lấy danh sách giấy tờ tài xế đang chờ duyệt"""
@@ -712,6 +730,36 @@ type Query {
   """Chi tiết chuyến đi"""
   tripDetail(id: ID!): Trip!
   tripReviewCandidates(tripId: ID!): [ReviewOpportunity!]!
+}
+
+type RepeatPassengerPreference {
+  active: Boolean!
+  discountPercent: Int!
+  passengerId: ID!
+}
+
+type SavedRepeatPassenger {
+  avatarUrl: String
+  active: Boolean!
+  bookingId: ID!
+  discountPercent: Int!
+  dropoffLabel: String!
+  latestRideAt: DateTime!
+  name: String!
+  passengerId: ID!
+  pickupLabel: String!
+  pickupTime: DateTime!
+}
+
+type RepeatPassengerPage {
+  items: [SavedRepeatPassenger!]!
+  maxPercent: Int!
+  nextCursor: ID
+}
+
+type SaveRepeatPassengerPreferenceResult {
+  maxPercent: Int!
+  preference: RepeatPassengerPreference
 }
 
 type RecurringBatchAudit {
@@ -1061,6 +1109,9 @@ type TripRoutePreview {
 }
 
 type TripSearchMatch {
+  originalEstimatedTotalAmount: String
+  estimatedTotalAmount: String
+  repeatPassengerDiscountPercent: Int
   """Số ghế còn trống nhỏ nhất trên toàn quãng đón–trả này"""
   availableSeatsOnSegment: Int!
   dropoffFraction: String!

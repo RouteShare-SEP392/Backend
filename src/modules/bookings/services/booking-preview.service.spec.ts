@@ -35,16 +35,17 @@ describe('BookingPreviewService', () => {
       : sql.includes('ST_LineSubstring') ? [{distance_meters: 500}]
         : sql.includes('FROM trip_legs') ? [{id: 'ab', sequence_order: 0, distance_meters: 1000, cost_per_km: '1000'},
         {id: 'bc', sequence_order: 1, distance_meters: 1000, cost_per_km: '1000'}]
-        : []);
+        : sql.includes('driver_passenger_preferences') ? [{discount_percent: 15}] : []);
     const db = {query, manager: {query}, getRepository: () => ({findOne: async () => ({id: 'trip', status: 'PUBLISHED',
       totalSeatsOffered: 2, driverId: 'driver'})})};
     const candidates = {findForTripCandidates: jest.fn(async () => [pair])};
-    const settings = {getAppSettings: async () => ({maxSearchRadiusMeters: 3000})};
+    const settings = {getAppSettings: async () => ({maxSearchRadiusMeters: 3000, repeatPassengerDiscountMaxPercent: 30})};
     const preview = await new BookingPreviewService(db as never, candidates as never, settings as never)
       .preview('passenger', input as never);
     expect(preview).toMatchObject({pickupTripLegId: 'ab', pickupFraction: '0.500000000',
       dropoffTripLegId: 'bc', dropoffFraction: '0.500000000',
-      availableSeatsOnSegment: 2, estimatedTotalAmount: '1000.00'});
+      availableSeatsOnSegment: 2, originalEstimatedTotalAmount: '1000.00',
+      estimatedTotalAmount: '850.00', repeatPassengerDiscountPercent: 15});
     expect(candidates.findForTripCandidates).toHaveBeenCalledWith('trip', input.pickup, input.dropoff, 3000);
     expect(db).not.toHaveProperty('transaction');
     expect(decodePolyline(preview.segmentPolyline!)).toEqual([

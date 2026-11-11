@@ -22,6 +22,11 @@ export class BookingDto {
   @Field({ nullable: true }) supportsDropoffSettlement?: boolean;
   @Field({ nullable: true }) fareStatus?: string;
   @Field({ nullable: true }) totalAmount?: string;
+  @Field(() => String, { nullable: true }) baseAmount?: string | null;
+  @Field(() => String, { nullable: true }) discountPercent?: string;
+  @Field(() => String, { nullable: true }) discountAmount?: string;
+  @Field(() => String, { nullable: true }) platformFee?: string | null;
+  @Field(() => String, { nullable: true }) driverEarnings?: string | null;
   @Field(() => Date, { nullable: true }) boardedAt?: Date;
   @Field(() => Date, { nullable: true }) alightedAt?: Date;
   @Field({ nullable: true }) cancellationReasonCode?: string;
@@ -55,6 +60,8 @@ export class BookingDto {
 
   static from(booking: Booking): BookingDto {
     const dto = Object.assign(new BookingDto(), booking);
+    dto.platformFee = undefined;
+    dto.driverEarnings = undefined;
     dto.collectionState = collectionState(booking);
     dto.pickupLongitude = booking.pickupLocation?.coordinates[0] ?? null;
     dto.pickupLatitude = booking.pickupLocation?.coordinates[1] ?? null;

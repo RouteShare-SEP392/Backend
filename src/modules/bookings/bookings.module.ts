@@ -35,6 +35,8 @@ import { BookingExpiryPoller } from "./services/booking-expiry-poller.service";
 import { PendingCapacityService } from "./services/pending-capacity.service";
 import { BookingPreviewService } from "./services/booking-preview.service";
 import { DriverTripSummaryService } from "./services/driver-trip-summary.service";
+import { RepeatPassengerPreferencesResolver } from "./repeat-passenger-preferences.resolver";
+import { RepeatPassengerPreferencesService } from "./services/repeat-passenger-preferences.service";
 
 @Module({
   imports: [
@@ -44,6 +46,8 @@ import { DriverTripSummaryService } from "./services/driver-trip-summary.service
     NotificationsModule,
   ],
   providers: [
+    RepeatPassengerPreferencesResolver,
+    RepeatPassengerPreferencesService,
     RecurringEnrollmentService,
     RecurringEnrollmentQueryService,
     RecurringEnrollmentCancellationService,

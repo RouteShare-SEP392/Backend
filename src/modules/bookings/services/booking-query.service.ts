@@ -14,6 +14,7 @@ import { BookingListScope } from "../enums/booking-list-scope.enum";
 const FIELDS = `CASE WHEN b.fare_status<>'FINALIZED' THEN 'UNFINALIZED' WHEN b.no_payment_reason IS NOT NULL OR b.total_amount=0 THEN 'NOT_REQUIRED' WHEN b.receipt_confirmed_at IS NOT NULL THEN 'RECEIVED' ELSE 'UNCONFIRMED' END AS "collectionState",
  b.receipt_confirmed_at AS "receiptConfirmedAt",b.no_payment_reason AS "exemptionReason",coalesce(t.journey_fare_policy_version,0)=2 AS "supportsDropoffSettlement",
  b.fare_status AS "fareStatus",b.total_amount AS "totalAmount",b.cancellation_reason_code AS "cancellationReasonCode",
+ b.base_amount AS "baseAmount", b.discount_percent AS "discountPercent", b.discount_amount AS "discountAmount",
  (SELECT occurred_at FROM booking_stop_events e WHERE e.booking_id=b.id AND event_type='BOARD') AS "boardedAt",
  (SELECT occurred_at FROM booking_stop_events e WHERE e.booking_id=b.id AND event_type='ALIGHT') AS "alightedAt",b.id,b.booking_code AS "bookingCode",b.trip_id AS "tripId",b.status,
   b.seats_booked AS "seatsBooked",b.estimated_total_amount AS "estimatedTotalAmount",
@@ -48,7 +49,10 @@ function parseCursor(after?: string): [string, string] | null {
 }
 
 function actorFields(actorParameter:string):string {
-  return `${FIELDS},CASE WHEN t.driver_id=${actorParameter} THEN (SELECT jsonb_build_object('enrollmentId',e.id,'status',e.status,'mode',e.mode)
+  return `${FIELDS},
+    CASE WHEN t.driver_id=${actorParameter} THEN b.platform_fee END AS "platformFee",
+    CASE WHEN t.driver_id=${actorParameter} THEN b.driver_earnings END AS "driverEarnings",
+    CASE WHEN t.driver_id=${actorParameter} THEN (SELECT jsonb_build_object('enrollmentId',e.id,'status',e.status,'mode',e.mode)
     FROM recurring_trip_enrollments e WHERE e.passenger_id=b.passenger_id AND (
       EXISTS(SELECT 1 FROM recurring_trip_occurrences o WHERE o.template_id=e.template_id AND o.current_trip_id=t.id)
       OR EXISTS(SELECT 1 FROM recurring_trip_enrollment_occurrences r WHERE r.enrollment_id=e.id AND r.booking_id=b.id))

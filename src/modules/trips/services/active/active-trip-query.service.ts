@@ -162,7 +162,7 @@ export class ActiveTripQueryService {
       uncollectedBookings:
         driver && trip.journey_fare_policy_version === 2
           ? await this.db.query(
-              `SELECT b.id AS "bookingId",coalesce(nullif(u.full_name,''),'Hành khách') AS "passengerName",b.total_amount::text AS "totalAmount" FROM bookings b JOIN users u ON u.id=b.passenger_id WHERE b.trip_id=$1 AND b.fare_status='FINALIZED' AND b.total_amount>0 AND b.receipt_confirmed_at IS NULL AND b.no_payment_reason IS NULL AND EXISTS(SELECT 1 FROM booking_stop_events e WHERE e.booking_id=b.id AND event_type='ALIGHT') ORDER BY b.completed_at,b.id`,
+              `SELECT b.id AS "bookingId",coalesce(nullif(u.full_name,''),'Hành khách') AS "passengerName",b.total_amount::text AS "totalAmount", b.base_amount::text AS "baseAmount", b.discount_percent::text AS "discountPercent", b.discount_amount::text AS "discountAmount", b.platform_fee::text AS "platformFee", b.driver_earnings::text AS "driverEarnings" FROM bookings b JOIN users u ON u.id=b.passenger_id WHERE b.trip_id=$1 AND b.fare_status='FINALIZED' AND b.total_amount>0 AND b.receipt_confirmed_at IS NULL AND b.no_payment_reason IS NULL AND EXISTS(SELECT 1 FROM booking_stop_events e WHERE e.booking_id=b.id AND event_type='ALIGHT') ORDER BY b.completed_at,b.id`,
               [tripId],
             )
           : [],

@@ -12,12 +12,13 @@ import { assertTripHorizon, tripHorizon } from '../../utils/trip-horizon';
 import { buildLegSpans, minimumAvailableSeats } from '../../../bookings/engines/seat-capacity.engine';
 import { TripRouteCandidatesService } from './trip-route-candidates.service';
 import { TripStatus } from '../../enums/trip-status.enum';
+import { attachSearchFares } from './trip-search-fares';
 
 @Injectable()
 export class TripSearchService {
   constructor(private readonly dataSource: DataSource, private readonly settingsService: SettingsService, private readonly candidates: TripRouteCandidatesService) {}
 
-  async search(input: SearchTripsInput): Promise<TripSearchMatch[]> {
+  async search(input: SearchTripsInput, passengerId?: string): Promise<TripSearchMatch[]> {
     const now = Date.now();
     const requestedAt = new Date(input.departureTime);
     assertTripHorizon(requestedAt, now);
@@ -30,6 +31,7 @@ export class TripSearchService {
     if (windowStart > windowEnd) return [];
     const result: TripSearchMatch[] = [];
     const selectedTripIds = new Set<string>();
+    const intervals = new Map<string, ReturnType<typeof buildLegSpans>>();
     let offset = 0;
     // Bound work for a public search while allowing full first pages to be skipped.
     while (result.length < 100 && offset < 1000) {
@@ -60,6 +62,7 @@ export class TripSearchService {
       // Candidates are ranked by distance, then pickup time. Keep the first
       // seat-qualified pair, allowing later pairs when an earlier interval is full.
       selectedTripIds.add(pair.tripId);
+      intervals.set(pair.tripId, spans);
       result.push({ trip, nearestPickupDistanceKm: pair.pickup.distanceMeters / 1000,
         nearestDropoffDistanceKm: pair.dropoff.distanceMeters / 1000,
         nearestPickupLabel: 'Điểm đón trên tuyến',
@@ -75,6 +78,10 @@ export class TripSearchService {
       if (pairs.length < 100) break;
     }
     await attachRecurringTripTags(this.dataSource,result.map(row=>row.trip));
+    if (passengerId) {
+      await attachSearchFares(this.dataSource, result, intervals, input.seatsNeeded ?? 1,
+        settings.repeatPassengerDiscountMaxPercent, passengerId);
+    }
     return result;
   }
 }
