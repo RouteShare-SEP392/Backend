@@ -6,6 +6,7 @@ import { CurrentUser } from "../../common/decorators/current-user.decorator";
 import { RecurringTripsService } from "./services/recurring/recurring-trips.service";
 import { RecurringTemplateDraftView } from "./dto/recurring-template-draft.dto";
 import {
+  ArchiveRecurringTemplateInput,
   PublishRecurringBatchInput,
   SaveRecurringTemplateInput,
   UpdateRecurringScheduleInput,
@@ -31,6 +32,13 @@ export class RecurringTripsResolver {
   @Mutation(()=>RecurringTemplateView)
   setRecurringPublicationMode(@CurrentUser('id') driverId:string,@Args('input') input:RecurringPublicationModeInput) {
     return this.automation.setMode(driverId,input);
+  }
+  @Mutation(() => RecurringTemplateView)
+  archiveRecurringTripTemplate(
+    @CurrentUser("id") ownerId: string,
+    @Args("input") input: ArchiveRecurringTemplateInput,
+  ) {
+    return this.automation.archive(ownerId, input);
   }
   @Query(() => RecurringTemplateDraftView)
   recurringTripTemplateDraft(

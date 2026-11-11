@@ -39,7 +39,7 @@ export class RecurringAutomationService {
         const replay=await manager.findOneBy(RecurringTripTemplateChange,{ownerId:driverId,clientRequestId:input.clientRequestId});
         if(replay) {if(replay.fingerprint!==fingerprint) throw new ConflictException('Mã yêu cầu đã dùng cho thay đổi khác.');return replay.result;}
         const template=await manager.findOne(RecurringTripTemplate,{where:{id:input.templateId,ownerId:driverId},lock:{mode:'pessimistic_write'}});
-        if(!template) throw new ForbiddenException('Bạn không sở hữu lịch định kỳ này.');
+        if(!template || template.archivedAt) throw new ForbiddenException('Bạn không sở hữu lịch định kỳ này.');
         if(input.mode===PublicationMode.AUTOMATIC && template.version!==input.expectedVersion) throw new ConflictException('Lịch đã đổi. Hãy xem lại trước khi bật tự động.');
         const [{confirmed}]=await manager.query("SELECT EXISTS(SELECT 1 FROM recurring_trip_batches WHERE template_id=$1 AND state='PUBLISHED' AND jsonb_array_length(trip_ids)>0) AS confirmed",[template.id]);
         if(input.mode===PublicationMode.AUTOMATIC && !confirmed) throw new ConflictException('Cần xác nhận đăng đợt đầu trước khi bật tự động.');
@@ -66,9 +66,69 @@ export class RecurringAutomationService {
     } catch(error) {if(error instanceof HttpException) throw error;throw new ServiceUnavailableException('Không thể cập nhật tự động đăng lịch. Hãy thử lại cùng yêu cầu.');}
   }
 
+  async archive(driverId: string, input: Omit<ModeInput, 'mode'>): Promise<RecurringTemplateView> {
+    const fingerprint = recurringTemplateFingerprint({ operation: 'ARCHIVE', ...input, clientRequestId: undefined });
+    const { result, notices } = await this.db.transaction(async (manager) => {
+      await manager.query('SELECT pg_advisory_xact_lock(hashtextextended($1,0))',
+        [`recurring-template:${driverId}:${input.clientRequestId}`]);
+      const replay = await manager.findOneBy(RecurringTripTemplateChange, {
+        ownerId: driverId, clientRequestId: input.clientRequestId,
+      });
+      if (replay) {
+        if (replay.fingerprint !== fingerprint) throw new ConflictException('Mã yêu cầu đã dùng cho thay đổi khác.');
+        return { result: replay.result, notices: [] };
+      }
+      const template = await manager.findOne(RecurringTripTemplate, {
+        where: { id: input.templateId, ownerId: driverId }, lock: { mode: 'pessimistic_write' },
+      });
+      if (!template) throw new ForbiddenException('Bạn không sở hữu lịch định kỳ này.');
+      if (template.archivedAt) return { result: this.view(template), notices: [] };
+      if (template.version !== input.expectedVersion) throw new ConflictException('Mẫu lịch đã thay đổi. Vui lòng xem lại.');
+
+      const before = { ...this.view(template), prepared: template.prepared, archivedAt: null };
+      template.archivedAt = await this.now(manager);
+      template.nextCheckAt = null;
+      template.automationAuthorizedAt = null;
+      template.automationAuthorizationVersion += 1;
+      template.version += 1;
+      await manager.save(template);
+      await manager.query(`UPDATE recurring_work_outbox SET state='OBSOLETE', lease_token=NULL, lease_until=NULL,
+        result='{"state":"OBSOLETE","tripIds":[],"reasonCode":"TEMPLATE_ARCHIVED"}'::jsonb, updated_at=clock_timestamp()
+        WHERE template_id=$1 AND state IN ('PENDING','RUNNING','FAILED')`, [template.id]);
+      const followers: { passengerId: string }[] = await manager.query(`
+        WITH stopped AS (
+          UPDATE recurring_trip_enrollments SET status='STOPPED', stopped_at=$2, stopped_by=$3,
+            version=version+1, updated_at=$2
+          WHERE template_id=$1 AND status IN ('PENDING_APPROVAL','APPROVED','NEEDS_CONSENT')
+          RETURNING passenger_id
+        ) SELECT DISTINCT passenger_id AS "passengerId" FROM stopped`, [template.id, template.archivedAt, driverId]);
+      await manager.query(`UPDATE recurring_trip_enrollment_occurrences
+        SET released_at=$2, release_reason='STOPPED', state='OBSOLETE', reason_code='STOPPED', updated_at=$2
+        WHERE template_id=$1 AND booking_id IS NULL AND released_at IS NULL`, [template.id, template.archivedAt]);
+      const result = this.view(template);
+      const afterValues = { ...result, prepared: template.prepared, archivedAt: template.archivedAt };
+      await manager.save(RecurringTripTemplateChange, manager.create(RecurringTripTemplateChange, {
+        ownerId: driverId, templateId: template.id, clientRequestId: input.clientRequestId,
+        fingerprint, operation: 'ARCHIVE', beforeValues: before, afterValues, result,
+      }));
+      const type = 'recurring.template.archived';
+      const notices = followers.length ? await this.delivery.persist(manager, {
+        eventId: lifecycleNotificationId(type, template.id), type, recurringTemplateId: template.id,
+        aggregateVersion: template.version,
+        messages: followers.map(({ passengerId }) => ({
+          recipientId: passengerId, title: 'Mẫu lịch định kỳ đã ngừng',
+          body: `Tài xế đã ngừng mẫu ${result.originName} → ${result.destinationName}. Các đặt chỗ đã tạo vẫn được giữ.`,
+        })),
+      }) : [];
+      return { result, notices };
+    });
+    await this.delivery.enqueueCreated(notices);
+    return result;
+  }
+
   async scheduleDue():Promise<string[]> {
     const clock=await this.settings.getAppSettings();
-    const candidates=await this.db.query(`SELECT t.id FROM recurring_trip_templates t WHERE
+    const candidates=await this.db.query(`SELECT t.id FROM recurring_trip_templates t WHERE t.archived_at IS NULL AND
       EXISTS(SELECT 1 FROM recurring_trip_batches b WHERE b.template_id=t.id AND b.state='PUBLISHED' AND jsonb_array_length(b.trip_ids)>0)
       AND (t.next_check_at IS NULL OR ((t.next_check_at AT TIME ZONE 'Asia/Ho_Chi_Minh')::date+$1::time) AT TIME ZONE 'Asia/Ho_Chi_Minh'<=clock_timestamp())
       ORDER BY t.next_check_at NULLS FIRST,t.id LIMIT 100`,[clock.recurringDriverCheckLocalTime]);
@@ -79,6 +139,7 @@ export class RecurringAutomationService {
         const locked=await manager.query('SELECT id FROM recurring_trip_templates WHERE id=$1 FOR UPDATE SKIP LOCKED',[candidate.id]);
         if(!locked.length) return null;
         const template=await manager.findOneBy(RecurringTripTemplate,{id:candidate.id}),now=await this.now(manager);
+        if (!template || template.archivedAt) return null;
         const policy=await this.settings.getAppSettings(manager);
         if(!template.nextCheckAt) {template.nextCheckAt=nextRecurringCheck(policy.recurringDriverCheckLocalTime,now);await manager.save(template);return null;}
         const due=adjustedRecurringCheck(template.nextCheckAt,policy.recurringDriverCheckLocalTime);
@@ -133,7 +194,7 @@ export class RecurringAutomationService {
         const template=await manager.findOne(RecurringTripTemplate,{where:{id:work.templateId},lock:{mode:'pessimistic_write'}});
         let outcome:AutomationOutcome={state:'OBSOLETE',tripIds:[],reasonCode:'AUTHORIZATION_CHANGED'},notices:CreatedNotification[]=[];
         const expectedMode=kind===RecurringWorkKind.GENERATE_BATCH?PublicationMode.AUTOMATIC:PublicationMode.REMINDER_ONLY;
-        if(template && template.version===work.templateVersion && template.automationAuthorizationVersion===work.authorizationVersion && template.publicationMode===expectedMode) {
+        if(template && !template.archivedAt && template.version===work.templateVersion && template.automationAuthorizationVersion===work.authorizationVersion && template.publicationMode===expectedMode) {
           const now=await this.now(manager),policy=await this.settings.getAppSettings(manager);
           const eligible=recurringDates(template.weekdays,template.localTime,policy.minDepartureLeadMinutes,now.getTime());
           if(work.dates.some(date=>!eligible.includes(date))) outcome={state:'OBSOLETE',tripIds:[],reasonCode:'STALE_DATES'};

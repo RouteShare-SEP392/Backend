@@ -59,12 +59,12 @@ type ActiveTripView {
 
 type ActiveUncollectedBooking {
   baseAmount: String
-  discountPercent: String
-  discountAmount: String
-  platformFee: String
-  driverEarnings: String
   bookingId: ID!
+  discountAmount: String
+  discountPercent: String
+  driverEarnings: String
   passengerName: String!
+  platformFee: String
   totalAmount: String!
 }
 
@@ -98,9 +98,18 @@ type AppSettings {
   minCostPerKm: Float!
   minDepartureLeadMinutes: Int!
   platformFeePercent: Float!
+  recurringDriverCheckLocalTime: String!
+  recurringDriverReminderLeadMinutes: Int!
+  recurringPassengerPriorityMinutes: Int!
   repeatPassengerDiscountMaxPercent: Int!
   tripEditCutoffMinutes: Int!
   tripScheduleChangeToleranceMinutes: Int!
+}
+
+input ArchiveRecurringTemplateInput {
+  clientRequestId: ID!
+  expectedVersion: Int!
+  templateId: ID!
 }
 
 type AuthResponse {
@@ -121,17 +130,16 @@ enum BookingCollectionState {
 }
 
 type BookingDto {
-  driverEarnings: String
-  baseAmount: String
-  discountPercent: String
-  discountAmount: String
-  platformFee: String
   alightedAt: DateTime
+  baseAmount: String
   boardedAt: DateTime
   bookingCode: String!
   cancellationReasonCode: String
   collectionState: BookingCollectionState!
+  discountAmount: String
+  discountPercent: String
   driverDisplayName: String
+  driverEarnings: String
   driverRejectionExplanation: String
   dropoffLabel: String!
   dropoffLatitude: Float
@@ -148,7 +156,9 @@ type BookingDto {
   pickupLongitude: Float
   plannedDropoffTime: DateTime!
   plannedPickupTime: DateTime!
+  platformFee: String
   receiptConfirmedAt: DateTime
+  recurringEnrollment: DriverRecurringPassengerTag
   rejectionReasonCode: BookingRejectionReason
   replacementTripId: String
   requestedAt: DateTime!
@@ -173,8 +183,6 @@ type BookingPage {
 }
 
 type BookingPreviewDto {
-  originalEstimatedTotalAmount: String!
-  repeatPassengerDiscountPercent: Int!
   availableSeatsOnSegment: Int!
   dropoffFraction: String!
   dropoffLabel: String!
@@ -182,6 +190,7 @@ type BookingPreviewDto {
   dropoffLongitude: Float!
   dropoffTripLegId: ID!
   estimatedTotalAmount: String!
+  originalEstimatedTotalAmount: String!
   pickupFraction: String!
   pickupLabel: String!
   pickupLatitude: Float!
@@ -189,6 +198,8 @@ type BookingPreviewDto {
   pickupTripLegId: ID!
   plannedDropoffTime: DateTime!
   plannedPickupTime: DateTime!
+  protectedSeatsOnSegment: Int!
+  repeatPassengerDiscountPercent: Int!
   requestedDropoffLatitude: Float!
   requestedDropoffLongitude: Float!
   requestedPickupLatitude: Float!
@@ -239,6 +250,20 @@ input CancelDriverTripInput {
   tripId: ID!
 }
 
+input CancelRecurringBookingsInput {
+  bookingIds: [ID!]!
+  clientRequestId: String!
+  enrollmentId: ID!
+  previewToken: ID!
+}
+
+input ChangeRecurringEnrollmentModeInput {
+  clientRequestId: String!
+  enrollmentId: ID!
+  expectedVersion: Int!
+  mode: RecurringEnrollmentMode!
+}
+
 input ChangeTripInput {
   clientRequestId: ID!
   confirmReplacement: Boolean
@@ -277,8 +302,8 @@ type ComputedRoute {
 }
 
 input CreateBookingInput {
-  acceptedRepeatPassengerDiscountPercent: Int
   acceptedPickupTime: DateTime!
+  acceptedRepeatPassengerDiscountPercent: Int
   clientRequestId: ID!
   dropoff: LatLngInput!
   dropoffFraction: String!
@@ -364,6 +389,12 @@ type DriverProfile {
   verifiedAt: DateTime
 }
 
+type DriverRecurringPassengerTag {
+  enrollmentId: ID!
+  mode: String!
+  status: String!
+}
+
 input DriverReviewsInput {
   entries: [ReviewEntryInput!]!
   tripId: ID!
@@ -429,6 +460,12 @@ type EarlyDropoffQuoteDto {
   tripLegId: ID!
 }
 
+input EnrollmentMutationInput {
+  clientRequestId: String!
+  enrollmentId: ID!
+  expectedVersion: Int!
+}
+
 """User gender: MALE, FEMALE, OTHER"""
 enum Gender {
   FEMALE
@@ -448,6 +485,8 @@ type InboxNotification {
   createdAt: DateTime!
   id: ID!
   readAt: DateTime
+  recurringEnrollmentId: ID
+  recurringTemplateId: ID
   title: String!
   tripId: ID
 }
@@ -479,9 +518,8 @@ enum LuggageCapacity {
 }
 
 type Mutation {
-  disableRepeatPassengerPreference(passengerId: ID!): RepeatPassengerPreference!
-  saveRepeatPassengerPreference(bookingId: ID!, discountPercent: Int!): SaveRepeatPassengerPreferenceResult!
   acceptEarlyDropoff(quoteId: ID!, revision: String!): EarlyDropoffQuoteDto!
+  acceptRecurringInvitation(input: RecurringInvitationActionInput!): RecurringEnrollmentOutcomeView!
   acknowledgeReviewInvitation(invitationId: ID!): Boolean!
 
   """Dành cho Admin: Phê duyệt hoặc từ chối giấy tờ xác thực tài xế"""
@@ -492,11 +530,14 @@ type Mutation {
   """
   adminReviewVehicleVerification(input: AdminReviewVehicleVerificationInput!): VehicleVerification!
   alightBooking(bookingId: ID!): Boolean!
+  approveRecurringEnrollment(input: EnrollmentMutationInput!): RecurringEnrollmentView!
+  archiveRecurringTripTemplate(input: ArchiveRecurringTemplateInput!): RecurringTemplateView!
   arriveAtPickup(bookingId: ID!): Boolean!
   arriveAtRest(stopId: ID!, tripId: ID!): Boolean!
   boardBooking(bookingId: ID!, code: String!): Boolean!
   cancelBooking(explanation: String, id: ID!): BookingDto!
   cancelDriverTrip(input: CancelDriverTripInput!): TripChangeResult!
+  cancelRecurringBookings(input: CancelRecurringBookingsInput!): RecurringCancellationResultView!
   changeDriverTrip(input: ChangeTripInput!): TripChangeResult!
   completeEarlyDropoff(quoteId: ID!, revision: String!): BookingSettlementDto!
 
@@ -512,7 +553,9 @@ type Mutation {
 
   """Đăng ký phương tiện di chuyển mới"""
   createVehicle(input: CreateVehicleInput!): Vehicle!
+  declineRecurringInvitation(input: RecurringInvitationActionInput!): RecurringEnrollmentOutcomeView!
   departRest(stopId: ID!, tripId: ID!): Boolean!
+  disableRepeatPassengerPreference(passengerId: ID!): RepeatPassengerPreference!
   interruptTripForBreakdown(explanation: String, tripId: ID!): Boolean!
 
   """Đăng nhập với Google ID Token"""
@@ -520,6 +563,7 @@ type Mutation {
 
   """Đánh dấu thông báo đã đọc"""
   markNotificationRead(id: ID!): InboxNotification!
+  prepareRecurringCancellation(enrollmentId: ID!): RecurringCancellationPreviewView!
   proposeEarlyDropoff(bookingId: ID!, latitude: Float!, longitude: Float!, reason: String): EarlyDropoffQuoteDto!
   publishRecurringBatch(input: PublishRecurringBatchInput!): RecurringBatchResult!
 
@@ -529,6 +573,8 @@ type Mutation {
   """Đăng ký hoặc cập nhật FCM Push Token cho thiết bị"""
   registerPushToken(deviceType: String, token: String!): Boolean!
   rejectBooking(explanation: String, id: ID!): BookingDto!
+  rejectRecurringEnrollment(input: RejectRecurringEnrollmentInput!): RecurringEnrollmentView!
+  renewRecurringEnrollmentConsent(input: RenewRecurringConsentInput!): RecurringEnrollmentView!
   reportBookingUnpaid(bookingId: ID!, note: String): BookingSettlementDto!
   reportPassengerAbsence(bookingId: ID!, explanation: String): Boolean!
 
@@ -540,6 +586,7 @@ type Mutation {
 
   """Yêu cầu gửi mã OTP SMS xác thực số điện thoại qua SpeedSMS"""
   requestPhoneVerificationOtp(phone: String!): GenericResponse!
+  requestRecurringEnrollment(input: RequestRecurringEnrollmentInput!): RecurringEnrollmentView!
 
   """Yêu cầu gửi mã OTP xác thực email khi đăng ký tài khoản"""
   requestRegisterOtp(email: String!, phone: String): GenericResponse!
@@ -547,16 +594,20 @@ type Mutation {
   """Xác thực và đặt lại mật khẩu mới"""
   resetPassword(input: ResetPasswordInput!): GenericResponse!
   saveRecurringTripTemplate(expectedVersion: Int, id: ID, input: SaveRecurringTemplateInput!): RecurringTemplateView!
+  saveRepeatPassengerPreference(bookingId: ID!, discountPercent: Int!): SaveRepeatPassengerPreferenceResult!
 
   """Gửi thử nghiệm Push Notification cho chính người dùng hiện tại"""
   sendTestNotification(body: String = "Đây là thông báo thử nghiệm từ hệ thống Firebase Cloud Messaging!", title: String = "RouteShare: Thử nghiệm thông báo 🔔"): Boolean!
+  setRecurringPublicationMode(input: RecurringPublicationModeInput!): RecurringTemplateView!
 
   """Đăng nhập bằng Email hoặc Số điện thoại và Mật khẩu"""
   signIn(input: SignInInput!): AuthResponse!
 
   """Hoàn tất đăng ký tài khoản với mã xác thực OTP"""
   signUp(input: SignUpInput!): AuthResponse!
+  skipRecurringDates(input: SkipRecurringDatesInput!): RecurringEnrollmentView!
   startTrip(tripId: ID!): Trip!
+  stopRecurringEnrollment(input: EnrollmentMutationInput!): RecurringEnrollmentView!
   submitDriverReviews(input: DriverReviewsInput!): Boolean!
 
   """Nộp giấy tờ xác thực tài xế (CCCD hoặc Bằng lái xe)"""
@@ -574,6 +625,7 @@ type Mutation {
 
   """Cập nhật thông tin cá nhân và ảnh đại diện"""
   updateProfile(input: UpdateProfileInput!): User!
+  updateRecurringEnrollmentMode(input: ChangeRecurringEnrollmentModeInput!): RecurringEnrollmentView!
   updateRecurringSchedule(input: UpdateRecurringScheduleInput!): RecurringTemplateView!
   updateSystemSettings(input: UpdateSystemSettingsInput!): AppSettings!
   updateTripPosition(input: DriverPositionInput!, tripId: ID!): String!
@@ -642,6 +694,18 @@ input PreviewTripRouteInput {
   waypoints: [LatLngInput!]
 }
 
+type PublicRecurringTemplateView {
+  costPerKm: String!
+  destinationName: String!
+  id: ID!
+  localTime: String!
+  originName: String!
+  totalSeatsOffered: Int!
+  vehicleType: String!
+  version: Int!
+  weekdays: [Int!]!
+}
+
 input PublishRecurringBatchInput {
   clientRequestId: ID!
   dates: [String!]!
@@ -650,9 +714,6 @@ input PublishRecurringBatchInput {
 }
 
 type Query {
-  repeatPassengerPreferenceForBooking(bookingId: ID!): SaveRepeatPassengerPreferenceResult!
-  searchTripsForPassenger(input: SearchTripsInput!): [TripSearchMatch!]!
-  repeatPassengers(after: ID, limit: Int! = 20): RepeatPassengerPage!
   activeTrip(bookingId: ID, tripId: ID!): ActiveTripView!
 
   """Dành cho Admin: Lấy danh sách giấy tờ tài xế đang chờ duyệt"""
@@ -661,7 +722,10 @@ type Query {
   """Dành cho Admin: Lấy danh sách giấy tờ xe đang chờ duyệt"""
   adminPendingVehicleVerifications: [VehicleVerification!]!
   adminRecurringBatchAttempts(filter: TripAuditFilter): RecurringBatchAuditPage!
+  adminRecurringEnrollmentChanges(filter: TripAuditFilter): RecurringEnrollmentActionAuditPage!
+  adminRecurringTemplateChanges(filter: TripAuditFilter): RecurringTemplateChangeAuditPage!
   adminRecurringTemplates(filter: TripAuditFilter): RecurringTemplateAuditPage!
+  adminRecurringWork(filter: TripAuditFilter): RecurringWorkAuditPage!
   adminSystemSettings: AppSettings!
   adminTripChangePolicy: TripChangePolicy!
   adminTripChanges(filter: TripAuditFilter): TripChangeAuditPage!
@@ -673,6 +737,7 @@ type Query {
 
   """Tính tuyến đường lái xe qua Goong Maps (Direction API)"""
   computeRoute(destination: LatLngInput!, origin: LatLngInput!): ComputedRoute!
+  driverRecurringEnrollments(after: String, first: Int! = 20, templateId: ID!): RecurringEnrollmentPage!
   driverTripBookings(after: String, first: Int! = 20, status: BookingStatus, tripId: ID!): BookingPage!
   driverTripSummary(tripId: ID!): DriverTripSummary!
   earlyDropoffQuote(bookingId: ID!): EarlyDropoffQuoteDto
@@ -695,6 +760,7 @@ type Query {
 
   """Danh sách chuyến đi của tài xế hiện tại"""
   myPublishedTrips(status: TripStatus): [Trip!]!
+  myRecurringEnrollments(after: String, first: Int! = 20): RecurringEnrollmentPage!
   myRecurringTripTemplates: [RecurringTemplateView!]!
   myReviewInvitations: [ReviewOpportunity!]!
   myReviews(after: String, bookingId: ID, first: Int! = 20): ReviewHistoryPage!
@@ -714,6 +780,13 @@ type Query {
 
   """Xem tuyến và lịch dự kiến qua các điểm dừng nghỉ"""
   previewTripRoute(input: PreviewTripRouteInput!): TripRoutePreview!
+  recurringEnrollment(enrollmentId: ID!): RecurringEnrollmentView!
+  recurringEnrollmentExceptions(enrollmentId: ID!): [RecurringEnrollmentExceptionView!]!
+  recurringEnrollmentOccurrences(after: String, enrollmentId: ID!, first: Int! = 20): RecurringEnrollmentDatePage!
+  recurringSchedule(after: String, first: Int! = 20, templateId: ID!): RecurringCalendarPage!
+  recurringTripTemplateDraft(templateId: ID!): RecurringTemplateDraftView!
+  repeatPassengerPreferenceForBooking(bookingId: ID!): SaveRepeatPassengerPreferenceResult!
+  repeatPassengers(after: ID, limit: Int! = 20): RepeatPassengerPage!
 
   """Lấy địa chỉ từ tọa độ (reverse geocoding)"""
   reverseGeocode(latitude: Float!, longitude: Float!): PlaceResult
@@ -723,6 +796,7 @@ type Query {
 
   """Tìm chuyến và số ghế còn trống theo quãng đường đón–trả trên tuyến"""
   searchTrips(input: SearchTripsInput!): [TripSearchMatch!]!
+  searchTripsForPassenger(input: SearchTripsInput!): [TripSearchMatch!]!
 
   """Lấy tuyến đã xác nhận và giới hạn điểm nghỉ hiện tại"""
   tripBaseline(baselineRouteId: ID!): TripBaselineView!
@@ -732,34 +806,15 @@ type Query {
   tripReviewCandidates(tripId: ID!): [ReviewOpportunity!]!
 }
 
-type RepeatPassengerPreference {
-  active: Boolean!
-  discountPercent: Int!
-  passengerId: ID!
-}
-
-type SavedRepeatPassenger {
+type RecentRepeatPassenger {
   avatarUrl: String
-  active: Boolean!
   bookingId: ID!
-  discountPercent: Int!
   dropoffLabel: String!
   latestRideAt: DateTime!
   name: String!
   passengerId: ID!
   pickupLabel: String!
-  pickupTime: DateTime!
-}
-
-type RepeatPassengerPage {
-  items: [SavedRepeatPassenger!]!
-  maxPercent: Int!
-  nextCursor: ID
-}
-
-type SaveRepeatPassengerPreferenceResult {
-  maxPercent: Int!
-  preference: RepeatPassengerPreference
+  sharedRideCount: Int!
 }
 
 type RecurringBatchAudit {
@@ -793,12 +848,218 @@ type RecurringBatchResult {
   tripIds: [ID!]!
 }
 
+type RecurringCalendarOccurrenceView {
+  canBook: Boolean!
+  departureTime: DateTime!
+  estimatedArrivalTime: DateTime!
+  id: ID!
+  localDate: String!
+  publishedAt: DateTime!
+  status: TripStatus!
+  totalSeatsOffered: Int!
+  tripId: ID!
+}
+
+type RecurringCalendarPage {
+  endCursor: String
+  hasNextPage: Boolean!
+  items: [RecurringCalendarOccurrenceView!]!
+  template: PublicRecurringTemplateView!
+}
+
+type RecurringCancellationBookingView {
+  bookingId: ID!
+  eligible: Boolean!
+  localDate: String!
+  reason: String
+}
+
+type RecurringCancellationOutcomeView {
+  bookingId: ID!
+  reason: String
+  state: String!
+}
+
+type RecurringCancellationPreviewView {
+  bookings: [RecurringCancellationBookingView!]!
+  enrollmentId: ID!
+  previewToken: ID!
+}
+
+type RecurringCancellationResultView {
+  enrollmentId: ID!
+  outcomes: [RecurringCancellationOutcomeView!]!
+  stopped: Boolean!
+}
+
 type RecurringDateView {
   departureTime: DateTime!
   localDate: String!
   reason: String
   state: String!
   tripId: ID
+}
+
+type RecurringEnrollmentActionAudit {
+  actorId: ID!
+  actorName: String!
+  afterJson: String!
+  beforeJson: String
+  createdAt: DateTime!
+  enrollmentId: ID!
+  id: ID!
+  notices: RecurringNoticeEvidenceView!
+  operation: String!
+  resultJson: String!
+  templateId: ID!
+}
+
+type RecurringEnrollmentActionAuditPage {
+  endCursor: String
+  hasNextPage: Boolean!
+  items: [RecurringEnrollmentActionAudit!]!
+}
+
+type RecurringEnrollmentDatePage {
+  endCursor: String
+  hasNextPage: Boolean!
+  items: [RecurringEnrollmentDateView!]!
+}
+
+type RecurringEnrollmentDateView {
+  acceptedScope: RecurringScopeView!
+  bookingId: ID
+  bookingStatus: String
+  currentTripId: ID!
+  departureTime: DateTime!
+  id: ID!
+  localDate: String!
+  occurrenceId: ID!
+  plannedPickupTime: DateTime
+  priorityUntil: DateTime
+  reasonCode: String
+  releaseReason: String
+  releasedAt: DateTime
+  replacementTripId: ID
+  seatsBooked: Int!
+  state: String!
+  tripId: ID!
+  tripStatus: String!
+}
+
+type RecurringEnrollmentExceptionView {
+  fromLocalDate: String!
+  id: ID!
+  reason: String!
+  throughLocalDate: String!
+}
+
+enum RecurringEnrollmentMode {
+  AUTO_BOOK
+  REMIND_TO_BOOK
+}
+
+type RecurringEnrollmentOutcomeView {
+  bookingId: ID
+  enrollmentId: ID!
+  occurrenceId: ID!
+  reasonCode: String
+  state: String!
+}
+
+type RecurringEnrollmentPage {
+  endCursor: String
+  hasNextPage: Boolean!
+  items: [RecurringEnrollmentView!]!
+}
+
+input RecurringEnrollmentScopeInput {
+  dropoff: LatLngInput!
+  dropoffLabel: String!
+  maxCostPerKm: String!
+  pickup: LatLngInput!
+  pickupLabel: String!
+  pickupWindowEnd: String!
+  pickupWindowStart: String!
+  seatsBooked: Int!
+  weekdays: [Int!]!
+}
+
+enum RecurringEnrollmentStatus {
+  APPROVED
+  NEEDS_CONSENT
+  PENDING_APPROVAL
+  REJECTED
+  STOPPED
+}
+
+type RecurringEnrollmentView {
+  approvedAt: DateTime
+  approvedScope: RecurringScopeView
+  createdAt: DateTime!
+  destinationName: String
+  id: ID!
+  mode: RecurringEnrollmentMode!
+  originName: String
+  passengerId: ID!
+  passengerName: String
+  scope: RecurringScopeView!
+  status: RecurringEnrollmentStatus!
+  stoppedAt: DateTime
+  templateId: ID!
+  templateVersion: Int!
+  version: Int!
+}
+
+input RecurringInvitationActionInput {
+  clientRequestId: String!
+  enrollmentId: ID!
+  expectedVersion: Int!
+  occurrenceId: ID!
+}
+
+type RecurringNoticeEvidenceView {
+  inboxCount: Int!
+  providerAcceptedCount: Int!
+  readCount: Int!
+  scope: String!
+}
+
+type RecurringPointView {
+  latitude: Float!
+  longitude: Float!
+}
+
+enum RecurringPublicationMode {
+  AUTOMATIC
+  REMINDER_ONLY
+}
+
+input RecurringPublicationModeInput {
+  clientRequestId: String!
+  expectedVersion: Int!
+  mode: RecurringPublicationMode!
+  templateId: ID!
+}
+
+type RecurringScopeView {
+  dropoff: RecurringPointView!
+  dropoffLabel: String!
+  maxCostPerKm: String!
+  pickup: RecurringPointView!
+  pickupLabel: String!
+  pickupWindowEnd: String!
+  pickupWindowStart: String!
+  seatsBooked: Int!
+  weekdays: [Int!]!
+}
+
+type RecurringStopDraftView {
+  latitude: Float!
+  longitude: Float!
+  plannedDepartureTime: DateTime
+  stopAddress: String!
+  stopName: String!
 }
 
 type RecurringTemplateAudit {
@@ -820,18 +1081,132 @@ type RecurringTemplateAuditPage {
   items: [RecurringTemplateAudit!]!
 }
 
-type RecurringTemplateView {
+type RecurringTemplateChangeAudit {
+  after: RecurringTemplateRevisionView!
+  before: RecurringTemplateRevisionView
+  createdAt: DateTime!
+  id: ID!
+  operation: String!
+  ownerId: ID!
+  ownerName: String!
+  templateId: ID!
+}
+
+type RecurringTemplateChangeAuditPage {
+  endCursor: String
+  hasNextPage: Boolean!
+  items: [RecurringTemplateChangeAudit!]!
+}
+
+type RecurringTemplateDraftView {
+  template: RecurringTemplateView!
+  trip: RecurringTripDraftView!
+}
+
+type RecurringTemplateRevisionView {
+  automationAuthorizedAt: DateTime
   destinationName: String!
   id: ID!
   localTime: String!
+  maxStopWaitMinutes: Int!
+  maxWaypointDistanceMeters: Int!
+  nextCheckAt: DateTime
   originName: String!
+  publicationMode: RecurringPublicationMode
+  routePolyline: String!
+  trip: RecurringTripDraftView!
   version: Int!
   weekdays: [Int!]!
+}
+
+type RecurringTemplateView {
+  automationAuthorizedAt: DateTime
+  destinationName: String!
+  id: ID!
+  localTime: String!
+  nextCheckAt: DateTime
+  originName: String!
+  publicationMode: RecurringPublicationMode
+  version: Int!
+  weekdays: [Int!]!
+}
+
+type RecurringTripDraftView {
+  costPerKm: Float!
+  departureTime: DateTime!
+  destination: RecurringStopDraftView!
+  driverNotes: String
+  isInstantBooking: Boolean!
+  luggageAllowed: LuggageCapacity
+  origin: RecurringStopDraftView!
+  totalSeatsOffered: Int!
+  vehicleId: ID!
+  waypoints: [RecurringStopDraftView!]!
+}
+
+type RecurringWorkAudit {
+  attempts: Int!
+  authorizationVersion: Int!
+  createdAt: DateTime!
+  dates: [String!]!
+  dueAt: DateTime!
+  enrollmentId: ID
+  id: ID!
+  kind: String!
+  lastErrorCode: String
+  notices: RecurringNoticeEvidenceView!
+  occurrenceId: ID
+  resultJson: String
+  retryAt: DateTime!
+  state: String!
+  templateId: ID!
+  templateVersion: Int!
+}
+
+type RecurringWorkAuditPage {
+  endCursor: String
+  hasNextPage: Boolean!
+  items: [RecurringWorkAudit!]!
 }
 
 input RegisterDriverProfileInput {
   bio: String
   experienceYears: Int! = 0
+}
+
+input RejectRecurringEnrollmentInput {
+  clientRequestId: String!
+  enrollmentId: ID!
+  expectedVersion: Int!
+  explanation: String
+}
+
+input RenewRecurringConsentInput {
+  clientRequestId: String!
+  enrollmentId: ID!
+  expectedVersion: Int!
+  scope: RecurringEnrollmentScopeInput!
+}
+
+type RepeatPassengerPage {
+  items: [SavedRepeatPassenger!]!
+  maxPercent: Int!
+  nextCursor: ID
+  recent: [RecentRepeatPassenger!]!
+}
+
+type RepeatPassengerPreference {
+  active: Boolean!
+  discountPercent: Int!
+  passengerId: ID!
+}
+
+input RequestRecurringEnrollmentInput {
+  clientRequestId: String!
+  expectedVersion: Int!
+  mode: RecurringEnrollmentMode!
+  scope: RecurringEnrollmentScopeInput!
+  templateId: ID!
 }
 
 input ResetPasswordInput {
@@ -897,8 +1272,28 @@ type RoutePoint {
 }
 
 input SaveRecurringTemplateInput {
+  clientRequestId: ID!
   trip: CreateTripInput!
   weekdays: [Int!]!
+}
+
+type SaveRepeatPassengerPreferenceResult {
+  maxPercent: Int!
+  preference: RepeatPassengerPreference
+}
+
+type SavedRepeatPassenger {
+  active: Boolean!
+  avatarUrl: String
+  bookingId: ID!
+  discountPercent: Int!
+  dropoffLabel: String!
+  latestRideAt: DateTime!
+  name: String!
+  passengerId: ID!
+  pickupLabel: String!
+  pickupTime: DateTime!
+  sharedRideCount: Int!
 }
 
 type ScheduledTripStop {
@@ -951,6 +1346,14 @@ input SignUpInput {
   phone: String
 }
 
+input SkipRecurringDatesInput {
+  clientRequestId: String!
+  enrollmentId: ID!
+  expectedVersion: Int!
+  fromLocalDate: String!
+  throughLocalDate: String!
+}
+
 """Loại điểm dừng"""
 enum StopType {
   DESTINATION
@@ -991,6 +1394,8 @@ type Trip {
   luggageAllowed: LuggageCapacity!
   originalDepartureTime: DateTime
   pricing: TripPricing
+  recurringOccurrenceId: ID
+  recurringTemplateId: ID
   replacementTripId: ID
   revision: Int!
   routePolyline: String
@@ -1109,15 +1514,13 @@ type TripRoutePreview {
 }
 
 type TripSearchMatch {
-  originalEstimatedTotalAmount: String
-  estimatedTotalAmount: String
-  repeatPassengerDiscountPercent: Int
   """Số ghế còn trống nhỏ nhất trên toàn quãng đón–trả này"""
   availableSeatsOnSegment: Int!
   dropoffFraction: String!
   dropoffLatitude: Float!
   dropoffLongitude: Float!
   dropoffTripLegId: ID!
+  estimatedTotalAmount: String
 
   """Chuyến khớp tốt nhất (gần giờ + gần điểm đón/đến)"""
   isBestMatch: Boolean!
@@ -1130,12 +1533,15 @@ type TripSearchMatch {
 
   """Nhãn vị trí đón trên tuyến"""
   nearestPickupLabel: String!
+  originalEstimatedTotalAmount: String
   pickupFraction: String!
   pickupLatitude: Float!
   pickupLongitude: Float!
   pickupTripLegId: ID!
   plannedDropoffTime: DateTime!
   plannedPickupTime: DateTime!
+  protectedSeatsOnSegment: Int!
+  repeatPassengerDiscountPercent: Int
 
   """Chuyến đi PUBLISHED khớp tiêu chí tìm kiếm"""
   trip: Trip!
@@ -1197,6 +1603,7 @@ input UpdateProfileInput {
 }
 
 input UpdateRecurringScheduleInput {
+  clientRequestId: ID!
   expectedVersion: Int!
   localTime: String!
   templateId: ID!
@@ -1220,6 +1627,9 @@ input UpdateSystemSettingsInput {
   minCostPerKm: Float
   minDepartureLeadMinutes: Int
   platformFeePercent: Float
+  recurringDriverCheckLocalTime: String
+  recurringDriverReminderLeadMinutes: Int
+  recurringPassengerPriorityMinutes: Int
   repeatPassengerDiscountMaxPercent: Int
   tripEditCutoffMinutes: Int
   tripScheduleChangeToleranceMinutes: Int

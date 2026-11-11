@@ -25,6 +25,8 @@ import { TypeOrmModule } from "@nestjs/typeorm";
 import { SettingsModule } from "../settings/settings.module";
 import { Booking } from "./entities/booking.entity";
 import { BookingSegment } from "./entities/booking-segment.entity";
+import { DriverProfile } from "../drivers/entities/driver-profile.entity";
+import { Vehicle } from "../vehicles/entities/vehicle.entity";
 import { BookingsResolver } from "./bookings.resolver";
 import { BookingCommandService } from "./services/booking-command.service";
 import { BookingQueryService } from "./services/booking-query.service";
@@ -41,7 +43,16 @@ import { RepeatPassengerPreferencesService } from "./services/repeat-passenger-p
 @Module({
   imports: [
     TripsModule,
-    TypeOrmModule.forFeature([Booking, BookingSegment, RecurringTripEnrollment, RecurringTripEnrollmentException, RecurringTripEnrollmentOccurrence, RecurringTripEnrollmentChange]),
+    TypeOrmModule.forFeature([
+      Booking,
+      BookingSegment,
+      DriverProfile,
+      Vehicle,
+      RecurringTripEnrollment,
+      RecurringTripEnrollmentException,
+      RecurringTripEnrollmentOccurrence,
+      RecurringTripEnrollmentChange,
+    ]),
     SettingsModule,
     NotificationsModule,
   ],
