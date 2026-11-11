@@ -16,6 +16,9 @@ import { RecurringWorkOutboxService } from '../src/modules/trips/services/recurr
 import { RecurringWorkOutbox } from '../src/modules/trips/entities/recurring-work-outbox.entity';
 import { RecurringWorkDispatcherService } from '../src/modules/trips/services/recurring/recurring-work-dispatcher.service';
 import { Queue, QueueEvents, Worker } from 'bullmq';
+import { RecurringEnrollmentCancellationService } from '../src/modules/bookings/services/recurring/recurring-enrollment-cancellation.service';
+import { BookingCommandService } from '../src/modules/bookings/services/booking-command.service';
+import { recurringInvitationIsCurrent } from '../src/modules/notifications/services/recurring-invitation-query';
 
 const withLocalRedis = process.env.ROUTESHARE_RECURRING_TEST_REDIS === '1' ? it : it.skip;
 withLocalRedis('dispatches persisted enrollment work through local BullMQ and confirms a real booking', async () => {
@@ -781,4 +784,87 @@ it('preserves another confirmed appointment and skips automatic booking on its o
   expect(result).toMatchObject({state:'SKIPPED',reasonCode:'PASSENGER_SCHEDULE_CONFLICT'});
   expect(await db.getRepository(Booking).findOneByOrFail({id:existing.booking.id})).toMatchObject({status:BookingStatus.CONFIRMED,tripId:otherTrip.id});
   expect(await db.getRepository(Booking).count()).toBe(1);
+});
+
+function cancellation() {
+  const notices=new BookingNotificationService(delivery);
+  const commands=new BookingCommandService(db,bookingWriter(),notices,delivery);
+  return new RecurringEnrollmentCancellationService(db,commands,delivery);
+}
+it('stops follow under its owner fence, preserves bookings and invalidates queued work',async()=>{
+  const {trip,right,enrollmentId}=await protectedRecurringTrip();
+  const existing=await booking(trip);
+  const row=await db.getRepository(RecurringTripEnrollment).findOneByOrFail({id:enrollmentId});
+  await expect(cancellation().stop(randomUUID(),{enrollmentId,expectedVersion:row.version,clientRequestId:randomUUID()})).rejects.toThrow();
+  const request={enrollmentId,expectedVersion:row.version,clientRequestId:randomUUID()};
+  const result=await cancellation().stop(driver.id,request);
+  expect(result.status).toBe(EnrollmentStatus.STOPPED);
+  expect((await cancellation().stop(driver.id,request)).version).toBe(result.version);
+  expect((await db.getRepository(Booking).findOneByOrFail({id:existing.id})).status).toBe(BookingStatus.CONFIRMED);
+  expect((await passengerWork(enrollmentId,right.occurrenceId)).state).toBe('OBSOLETE');
+  await recurringBookings().process((await passengerWork(enrollmentId,right.occurrenceId)).id);
+  expect(await db.getRepository(Booking).count()).toBe(1);
+});
+it('persists skipped departure dates and never recreates their invitation on retry',async()=>{
+  const {right,enrollmentId}=await protectedRecurringTrip();
+  const occurrence=await db.getRepository(RecurringTripOccurrence).findOneByOrFail({id:right.occurrenceId});
+  const row=await db.getRepository(RecurringTripEnrollment).findOneByOrFail({id:enrollmentId});
+  const request={enrollmentId,expectedVersion:row.version,clientRequestId:randomUUID(),fromLocalDate:occurrence.localDate,throughLocalDate:occurrence.localDate};
+  await cancellation().skip(passenger.id,request);
+  await cancellation().skip(passenger.id,request);
+  await recurringBookings().process((await passengerWork(enrollmentId,right.occurrenceId)).id);
+  expect(await db.getRepository(Booking).count()).toBe(0);
+  expect((await db.getRepository(RecurringTripEnrollmentOccurrence).findOneByOrFail({id:right.id})).releaseReason).toBe('SKIPPED');
+  expect((await db.query('SELECT * FROM recurring_trip_enrollment_exceptions WHERE enrollment_id=$1',[enrollmentId])).length).toBe(1);
+});
+it('binds bulk cancellation to reviewed owner IDs and preserves new or boarded bookings with replayable results',async()=>{
+  const {trip,enrollmentId}=await protectedRecurringTrip();
+  const first=await booking(trip),boarded=await booking(trip);
+  const preview=await cancellation().previewCancellation(passenger.id,enrollmentId);
+  expect(preview.bookings.filter(b=>b.eligible)).toHaveLength(2);
+  const unseen=await booking(trip);
+  await expect(cancellation().cancelSelected(passenger.id,{enrollmentId,clientRequestId:randomUUID(),previewToken:preview.previewToken,bookingIds:[unseen.id]})).rejects.toThrow();
+  await db.query("INSERT INTO booking_stop_events(booking_id,event_type) VALUES($1,'BOARD')",[boarded.id]);
+  const request={enrollmentId,clientRequestId:randomUUID(),previewToken:preview.previewToken,bookingIds:[first.id,boarded.id]};
+  const result=await cancellation().cancelSelected(passenger.id,request);
+  expect(result.stopped).toBe(true);
+  expect(result.outcomes).toEqual(expect.arrayContaining([{bookingId:first.id,state:'CANCELLED'},{bookingId:boarded.id,state:'PRESERVED',reason:'Khách đã lên xe.'}]));
+  expect(await cancellation().cancelSelected(passenger.id,request)).toEqual(result);
+  expect((await db.getRepository(Booking).findOneByOrFail({id:unseen.id})).status).toBe(BookingStatus.CONFIRMED);
+  expect((await db.getRepository(Booking).findOneByOrFail({id:boarded.id})).status).toBe(BookingStatus.CONFIRMED);
+  expect((await db.query("SELECT reason FROM recurring_trip_enrollment_exceptions WHERE enrollment_id=$1",[enrollmentId]))[0].reason).toBe('CANCELLED');
+});
+it('fences a worker already waiting on the template before stop acknowledgment, even with a stale stop version',async()=>{
+  const {enrollmentId,right}=await protectedRecurringTrip();
+  const enrollment=await db.getRepository(RecurringTripEnrollment).findOneByOrFail({id:enrollmentId});
+  const gate=db.createQueryRunner();await gate.connect();await gate.startTransaction();
+  const [{pid}]=await gate.query('SELECT pg_backend_pid() AS pid');
+  await gate.query('SELECT id FROM recurring_trip_templates WHERE id=$1 FOR UPDATE',[enrollment.templateId]);
+  let stop:Promise<RecurringTripEnrollment>,worker:ReturnType<RecurringBookingService['process']>;
+  try {
+    stop=cancellation().stop(passenger.id,{enrollmentId,expectedVersion:1,clientRequestId:randomUUID()});
+    const until=Date.now()+4000;
+    let waiting=false;
+    while(Date.now()<until) {
+      const [state]=await db.query("SELECT EXISTS(SELECT 1 FROM pg_stat_activity WHERE datname=current_database() AND $1::int=ANY(pg_blocking_pids(pid))) AS waiting",[pid]);
+      if(state.waiting){waiting=true;break;}
+      await new Promise(resolve=>setTimeout(resolve,20));
+    }
+    expect(waiting).toBe(true);
+    worker=recurringBookings().process((await passengerWork(enrollmentId,right.occurrenceId)).id);
+    await gate.commitTransaction();
+    expect((await stop).status).toBe(EnrollmentStatus.STOPPED);
+    await worker;
+    expect(await db.getRepository(Booking).count()).toBe(0);
+    expect((await passengerWork(enrollmentId,right.occurrenceId)).state).toBe('OBSOLETE');
+  } finally {if(gate.isTransactionActive) await gate.rollbackTransaction();await gate.release();await Promise.allSettled([stop,worker].filter(Boolean));}
+});
+it('suppresses a delayed invitation push after stop without deleting its historical inbox item',async()=>{
+  const {enrollmentId,right}=await protectedRecurringTrip(undefined,EnrollmentMode.REMIND_TO_BOOK);
+  await recurringBookings().process((await passengerWork(enrollmentId,right.occurrenceId)).id);
+  const [notice]=await db.query("SELECT id FROM notifications WHERE recurring_enrollment_id=$1 AND notification_type='recurring.enrollment.invited'",[enrollmentId]);
+  expect(await recurringInvitationIsCurrent(db.manager,notice.id)).toBe(true);
+  await cancellation().stop(passenger.id,{enrollmentId,clientRequestId:randomUUID(),expectedVersion:1});
+  expect(await recurringInvitationIsCurrent(db.manager,notice.id)).toBe(false);
+  expect((await db.query('SELECT id FROM notifications WHERE id=$1',[notice.id])).length).toBe(1);
 });

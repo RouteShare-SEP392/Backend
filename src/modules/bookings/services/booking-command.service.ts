@@ -320,6 +320,12 @@ export class BookingCommandService {
           actorId,
           clock,
         );
+        if(actorId===booking.passengerId) await manager.query(`INSERT INTO recurring_trip_enrollment_exceptions
+          (enrollment_id,from_local_date,through_local_date,reason,actor_id)
+          SELECT DISTINCT e.id,o.local_date,o.local_date,'CANCELLED',$2::uuid
+          FROM recurring_trip_enrollments e JOIN recurring_trip_occurrences o ON o.template_id=e.template_id
+          WHERE e.passenger_id=$2 AND (o.current_trip_id=$1 OR EXISTS(SELECT 1 FROM recurring_trip_enrollment_occurrences r
+            WHERE r.enrollment_id=e.id AND r.occurrence_id=o.id AND r.trip_id=$1)) ON CONFLICT DO NOTHING`,[trip.id,actorId]);
         return { booking, expired: false, work };
       }
       throw new ConflictException(

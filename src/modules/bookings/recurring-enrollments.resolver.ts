@@ -7,11 +7,13 @@ import { RecurringEnrollmentService } from './services/recurring/recurring-enrol
 import { ChangeRecurringEnrollmentModeInput, EnrollmentMutationInput, RejectRecurringEnrollmentInput, RenewRecurringConsentInput, RequestRecurringEnrollmentInput, RecurringInvitationActionInput, SkipRecurringDatesInput, CancelRecurringBookingsInput } from './dto/recurring-enrollment.input';
 import { RecurringEnrollmentView, RecurringEnrollmentOutcomeView, RecurringCancellationPreviewView, RecurringCancellationResultView } from './dto/recurring-enrollment.dto';
 import { RecurringBookingService } from './services/recurring/recurring-booking.service';
+import { RecurringEnrollmentCancellationService } from './services/recurring/recurring-enrollment-cancellation.service';
 
 @Resolver()
 @UseGuards(GqlJwtGuard)
 export class RecurringEnrollmentsResolver {
-  constructor(private readonly enrollments:RecurringEnrollmentService,private readonly bookings:RecurringBookingService) {}
+  constructor(private readonly enrollments:RecurringEnrollmentService,private readonly bookings:RecurringBookingService,
+    private readonly cancellations:RecurringEnrollmentCancellationService) {}
   @Mutation(()=>RecurringEnrollmentView)
   requestRecurringEnrollment(@CurrentUser('id') passengerId:string,@Args('input') input:RequestRecurringEnrollmentInput) {
     return this.enrollments.request(passengerId,input);
@@ -40,5 +42,21 @@ export class RecurringEnrollmentsResolver {
   @Mutation(()=>RecurringEnrollmentOutcomeView)
   declineRecurringInvitation(@CurrentUser('id') passengerId:string,@Args('input') input:RecurringInvitationActionInput) {
     return this.bookings.declineInvitation(passengerId,input);
+  }
+  @Mutation(()=>RecurringEnrollmentView)
+  stopRecurringEnrollment(@CurrentUser('id') actorId:string,@Args('input') input:EnrollmentMutationInput) {
+    return this.cancellations.stop(actorId,input);
+  }
+  @Mutation(()=>RecurringEnrollmentView)
+  skipRecurringDates(@CurrentUser('id') passengerId:string,@Args('input') input:SkipRecurringDatesInput) {
+    return this.cancellations.skip(passengerId,input);
+  }
+  @Mutation(()=>RecurringCancellationPreviewView)
+  prepareRecurringCancellation(@CurrentUser('id') passengerId:string,@Args('enrollmentId',{type:()=>ID}) enrollmentId:string) {
+    return this.cancellations.previewCancellation(passengerId,enrollmentId);
+  }
+  @Mutation(()=>RecurringCancellationResultView)
+  cancelRecurringBookings(@CurrentUser('id') passengerId:string,@Args('input') input:CancelRecurringBookingsInput) {
+    return this.cancellations.cancelSelected(passengerId,input);
   }
 }
