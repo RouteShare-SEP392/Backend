@@ -9,6 +9,7 @@ on:
   pull_request:
     branches:
       - main
+  workflow_dispatch:
 
 jobs:
   validate:
@@ -54,12 +55,6 @@ jobs:
       - name: 🧪 Run Unit Tests
         run: npm test -- --passWithNoTests --maxWorkers=2
 
-      - name: Validate deployment manifest when present
-        run: |
-          if [[ -f deploy/release.env ]]; then
-            bash deploy/validate-release.sh deploy/release.env
-          fi
-
   verify-image:
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
@@ -90,9 +85,11 @@ jobs:
           cache-from: type=gha
 
   publish:
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
     needs: validate
     runs-on: ubuntu-latest
+    outputs:
+      digest: ${{ steps.publish.outputs.digest }}
     permissions:
       contents: read
       packages: write
@@ -106,8 +103,9 @@ jobs:
         env:
           BEFORE: ${{ github.event.before }}
         run: |
-          if git cat-file -e "$BEFORE^{commit}" 2>/dev/null &&
-            git diff --quiet "$BEFORE" "$GITHUB_SHA" -- Dockerfile .dockerignore package.json package-lock.json nest-cli.json 'tsconfig*.json' src; then
+          if [[ "$GITHUB_EVENT_NAME" == push ]] &&
+            git cat-file -e "$BEFORE^{commit}" 2>/dev/null &&
+            git diff --quiet "$BEFORE" "$GITHUB_SHA" -- Dockerfile .dockerignore package.json package-lock.json nest-cli.json 'tsconfig*.json' src deploy .github/workflows/ci.yml .github/workflows/deploy.yml; then
             echo 'build=false' >> "$GITHUB_OUTPUT"
           else
             echo 'build=true' >> "$GITHUB_OUTPUT"
@@ -128,7 +126,9 @@ jobs:
           platforms: linux/amd64
           push: true
           tags: ghcr.io/routeshare-sep392/backend:${{ github.sha }}
-          labels: org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+          labels: |
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+            org.opencontainers.image.revision=${{ github.sha }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
       - name: Record release digest
@@ -136,3 +136,13 @@ jobs:
         env:
           DIGEST: ${{ steps.publish.outputs.digest }}
         run: echo "BACKEND_IMAGE=ghcr.io/routeshare-sep392/backend@$DIGEST" >> "$GITHUB_STEP_SUMMARY"
+
+  deploy:
+    needs: publish
+    if: needs.publish.outputs.digest != ''
+    permissions:
+      contents: read
+      id-token: write
+    uses: ./.github/workflows/deploy.yml
+    with:
+      digest: ${{ needs.publish.outputs.digest }}

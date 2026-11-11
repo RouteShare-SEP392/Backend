@@ -7,19 +7,18 @@ The RouteShare deployment design uses GitHub Actions to build the Backend, GitHu
 ```mermaid
 flowchart LR
     A["Merge Backend changes"] --> B["CI tests, builds and publishes to GHCR"]
-    B --> C["Review PR to promote an image digest"]
-    C --> D["GitHub Actions triggers SSM"]
-    D --> E["EC2 pulls the approved image"]
+    B --> D["GitHub Actions sends the published digest to SSM"]
+    D --> E["EC2 pulls that exact image"]
     E --> F["Migrate, start services and verify HTTPS"]
     S["SSM Parameter Store SecureString"] --> E
     S --> F
 ```
 
-A source merge produces an image. A separate PR updates `deploy/release.env` with the digest approved for deployment. The manifest change triggers CD, and GitHub Actions reports the SSM command result after the readiness check.
+A merge to main that changes the build or deployment inputs publishes an image. The same workflow deploys the published digest through SSM and reports the result after the readiness check.
 
 ## Security and release controls
 
-- **Release integrity.** Git records the approved digest. EC2 deploys that exact image, and a reviewed manifest change can restore a compatible release.
+- **Release integrity.** GitHub Actions passes the published digest directly to SSM. EC2 checks the image revision against the requested commit and records the healthy release for boot recovery.
 - **Separated permissions.** GitHub Actions uses AWS OIDC to invoke the deployment command. EC2 uses its own IAM role to read SecureString parameters from Parameter Store.
 - **Runtime configuration.** Backend credentials are supplied when the container starts. Redis persists queue data on EBS, and Nginx is the public HTTPS entry point.
 

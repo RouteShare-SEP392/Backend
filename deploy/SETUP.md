@@ -33,6 +33,6 @@ The unit starts on boot and restores the last healthy release. The SSM document 
 
 ## GitHub and first release
 
-1. In Backend, create the production Actions environment, restrict it to main and configure EC2_INSTANCE_ID and AWS_DEPLOY_ROLE_ARN as environment variables. Require release and workflow review on main.
-2. After CI publishes an image, copy the approved BACKEND_IMAGE line from its summary into deploy/release.env in a release PR. Merge the release PR after database backup and migration verification. The deploy workflow waits for SSM success and verifies local Nginx HTTPS readiness.
-3. Check the public /health/ready endpoint and verify the running image. For a retry or secret rotation, dispatch Deploy Backend to EC2 from main. If a migration fails, inspect /var/lib/routeshare/migration.log as an administrator. For rollback, promote the previous compatible digest with a release PR.
+1. In Backend, create the production Actions environment, restrict it to main and configure EC2_INSTANCE_ID and AWS_DEPLOY_ROLE_ARN as environment variables. Protect main and require review of workflow and deploy changes. Add an environment approval rule if deployments need an additional gate.
+2. Finish host setup before merging the workflow change. A merge to main that changes build or deploy inputs publishes and deploys the resulting digest in one run. Verify backups and migration compatibility before merging.
+3. Check the public /health/ready endpoint and verify the running image. To retry a failed deployment with the same digest, rerun the failed job while its release is current. To rebuild and deploy current main after updating parameters, dispatch RouteShare Backend CI. For migration errors, inspect /var/lib/routeshare/migration.log as an administrator. Revert a bad change through a reviewed PR after confirming database compatibility.
