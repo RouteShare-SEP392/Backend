@@ -1,6 +1,9 @@
 import { RecurringPriorityService } from "./services/recurring/recurring-priority.service";
+import { RecurringAutomationService } from './services/recurring/recurring-automation.service';
+import { RecurringSchedulerService } from './services/recurring/recurring-scheduler.service';
 import { RecurringWorkOutboxService } from './services/recurring/recurring-work-outbox.service';
 import { RecurringWorkDispatcherService } from './services/recurring/recurring-work-dispatcher.service';
+import { RecurringPublicationProcessor } from './queues/recurring-publication.processor';
 import { RECURRING_PUBLICATION_QUEUE } from './queues/recurring-publication.queue';
 import { RECURRING_ENROLLMENT_QUEUE } from '../bookings/queues/recurring-enrollment.queue';
 import { RecurringWorkOutbox } from "./entities/recurring-work-outbox.entity";
@@ -77,8 +80,11 @@ import { TripLifecycleProcessor } from "./queues/trip-lifecycle.processor";
   ],
   providers: [
     RecurringPriorityService,
+    RecurringAutomationService,
+    RecurringSchedulerService,
     RecurringWorkOutboxService,
     RecurringWorkDispatcherService,
+    RecurringPublicationProcessor,
     TripChangeService,
     TripChangeItineraryService,
     TripChangeEffectsService,

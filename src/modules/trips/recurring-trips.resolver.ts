@@ -9,16 +9,22 @@ import {
   PublishRecurringBatchInput,
   SaveRecurringTemplateInput,
   UpdateRecurringScheduleInput,
+  RecurringPublicationModeInput,
 } from "./dto/recurring-trips.input";
 import {
   RecurringBatchPreview,
   RecurringBatchResult,
   RecurringTemplateView,
 } from "./dto/recurring-trips.dto";
+import { RecurringAutomationService } from './services/recurring/recurring-automation.service';
 @Resolver()
 @UseGuards(GqlJwtGuard)
 export class RecurringTripsResolver {
-  constructor(private readonly service: RecurringTripsService) {}
+  constructor(private readonly service: RecurringTripsService,private readonly automation:RecurringAutomationService) {}
+  @Mutation(()=>RecurringTemplateView)
+  setRecurringPublicationMode(@CurrentUser('id') driverId:string,@Args('input') input:RecurringPublicationModeInput) {
+    return this.automation.setMode(driverId,input);
+  }
   @Query(() => RecurringTemplateDraftView)
   recurringTripTemplateDraft(
     @CurrentUser("id") ownerId: string,

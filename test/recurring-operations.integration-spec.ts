@@ -19,6 +19,9 @@ import { Queue, QueueEvents, Worker } from 'bullmq';
 import { RecurringEnrollmentCancellationService } from '../src/modules/bookings/services/recurring/recurring-enrollment-cancellation.service';
 import { BookingCommandService } from '../src/modules/bookings/services/booking-command.service';
 import { recurringInvitationIsCurrent } from '../src/modules/notifications/services/recurring-invitation-query';
+import { RecurringAutomationService } from '../src/modules/trips/services/recurring/recurring-automation.service';
+import { PublicationMode, RecurringWorkKind } from '../src/modules/trips/recurring-work.types';
+import { RecurringTripTemplate } from '../src/modules/trips/entities/recurring-trip-template.entity';
 
 const withLocalRedis = process.env.ROUTESHARE_RECURRING_TEST_REDIS === '1' ? it : it.skip;
 withLocalRedis('dispatches persisted enrollment work through local BullMQ and confirms a real booking', async () => {
@@ -867,4 +870,77 @@ it('suppresses a delayed invitation push after stop without deleting its histori
   await cancellation().stop(passenger.id,{enrollmentId,clientRequestId:randomUUID(),expectedVersion:1});
   expect(await recurringInvitationIsCurrent(db.manager,notice.id)).toBe(false);
   expect((await db.query('SELECT id FROM notifications WHERE id=$1',[notice.id])).length).toBe(1);
+});
+function automation() {
+  return new RecurringAutomationService(db,recurring,publication,new SettingsService(db.getRepository(SystemSetting),db),
+    new RecurringWorkOutboxService(db),{enqueue:async()=>{}} as never,delivery);
+}
+async function generationWork(templateId:string,dates:string[]) {
+  const template=await db.getRepository(RecurringTripTemplate).findOneByOrFail({id:templateId});
+  return db.transaction(m=>new RecurringWorkOutboxService(db).persist(m,{operationKey:`test-generation:${randomUUID()}`,kind:RecurringWorkKind.GENERATE_BATCH,
+    templateId,templateVersion:template.version,authorizationVersion:template.automationAuthorizationVersion,dates,dueAt:new Date()}));
+}
+it('requires an initial reviewed batch before opt-in and fences generation after disabling automation',async()=>{
+  const request=await batch(),service=automation();
+  await expect(service.setMode(driver.id,{templateId:request.templateId,clientRequestId:randomUUID(),expectedVersion:1,mode:PublicationMode.AUTOMATIC})).rejects.toThrow();
+  await recurring.publishRecurringBatch(driver.id,{...request,dates:request.dates.slice(0,1)});
+  const enabled=await service.setMode(driver.id,{templateId:request.templateId,clientRequestId:randomUUID(),expectedVersion:1,mode:PublicationMode.AUTOMATIC});
+  const id=await generationWork(request.templateId,request.dates.slice(1));
+  await service.setMode(driver.id,{templateId:request.templateId,clientRequestId:randomUUID(),expectedVersion:enabled.version,mode:PublicationMode.REMINDER_ONLY});
+  expect((await service.generate(id)).state).toBe('OBSOLETE');
+  expect(await db.getRepository(Trip).count()).toBe(1);
+});
+it('serializes due scans and publishes a recoverable immutable missing batch exactly once',async()=>{
+  const request=await batch(),service=automation();
+  await recurring.publishRecurringBatch(driver.id,{...request,dates:request.dates.slice(0,1)});
+  await service.setMode(driver.id,{templateId:request.templateId,clientRequestId:randomUUID(),expectedVersion:1,mode:PublicationMode.AUTOMATIC});
+  await db.query("UPDATE recurring_trip_templates SET next_check_at=clock_timestamp()-interval '1 day' WHERE id=$1",[request.templateId]);
+  await Promise.all([service.scheduleDue(),automation().scheduleDue()]);
+  const jobs=await db.getRepository(RecurringWorkOutbox).findBy({templateId:request.templateId,kind:RecurringWorkKind.GENERATE_BATCH});
+  expect(jobs).toHaveLength(1);
+  const result=await service.generate(jobs[0].id);
+  expect(result.state).toBe('PUBLISHED');
+  expect(result.tripIds).toHaveLength(jobs[0].dates.length);
+  expect((await service.generate(jobs[0].id)).tripIds).toEqual(result.tripIds);
+  expect(await db.getRepository(Trip).count()).toBe(7);
+});
+it('rolls back all intended automatic dates when one conflicts and never shifts their dates',async()=>{
+  const request=await batch(),service=automation();
+  await recurring.publishRecurringBatch(driver.id,{...request,dates:request.dates.slice(0,1)});
+  await service.setMode(driver.id,{templateId:request.templateId,clientRequestId:randomUUID(),expectedVersion:1,mode:PublicationMode.AUTOMATIC});
+  const preview=await recurring.previewRecurringBatch(driver.id,request.templateId);
+  const dates=preview.dates.filter(d=>d.state==='ELIGIBLE').slice(0,2);
+  const id=await generationWork(request.templateId,dates.map(d=>d.localDate));
+  await trips.createTrip(driver.id,{...input(),departureTime:dates[0].departureTime});
+  const result=await service.generate(id);
+  expect(result.state).toBe('BLOCKED');
+  expect(result.tripIds).toEqual([]);
+  expect(await db.getRepository(Trip).count()).toBe(2);
+  expect((await new RecurringWorkOutboxService(db).read(id)).dates).toEqual(dates.map(d=>d.localDate));
+});
+it('keeps reminder-only publication truthful and deduplicates unchanged reviewable dates',async()=>{
+  const request=await batch(),service=automation();
+  await recurring.publishRecurringBatch(driver.id,{...request,dates:request.dates.slice(0,1)});
+  const due=()=>db.query("UPDATE recurring_trip_templates SET next_check_at=clock_timestamp()-interval '1 day' WHERE id=$1",[request.templateId]);
+  await due();const ids=await service.scheduleDue();expect(ids).toHaveLength(1);
+  expect((await new RecurringWorkOutboxService(db).read(ids[0])).kind).toBe(RecurringWorkKind.SEND_PUBLICATION_REMINDER);
+  expect((await service.sendPublicationReminder(ids[0])).state).toBe('REMINDED');
+  expect(await db.getRepository(Trip).count()).toBe(1);
+  const [notice]=await db.query("SELECT * FROM notifications WHERE recurring_template_id=$1 AND notification_type='recurring.publication.reminder'",[request.templateId]);
+  expect(notice.trip_id).toBeNull();expect(notice.body).toContain('Chưa có chuyến nào được đăng');
+  await due();expect(await service.scheduleDue()).toEqual([]);
+});
+it('uses actual occurrence publication time when enrollment approval follows transaction start',async()=>{
+  const templateId=await enrollmentTemplate(),requested=await enrollments().request(passenger.id,enrollmentInput(templateId));
+  const preview=await recurring.previewRecurringBatch(driver.id,templateId);
+  const runner=db.createQueryRunner();await runner.connect();await runner.startTransaction();
+  try {
+    await enrollments().approve(driver.id,{enrollmentId:requested.id,expectedVersion:requested.version,clientRequestId:randomUUID()});
+    const generated:Trip[]=[],workIds:string[]=[];
+    const result=await recurring.publishInTransaction(runner.manager,driver.id,{templateId,expectedVersion:1,clientRequestId:randomUUID(),
+      dates:preview.dates.filter(d=>d.state==='ELIGIBLE').slice(0,1).map(d=>d.localDate)},generated,workIds);
+    await runner.commitTransaction();
+    expect(await db.getRepository(RecurringTripEnrollmentOccurrence).countBy({enrollmentId:requested.id,tripId:result.tripIds[0]})).toBe(1);
+    expect(workIds).toHaveLength(1);
+  } finally {if(runner.isTransactionActive)await runner.rollbackTransaction();await runner.release();}
 });
