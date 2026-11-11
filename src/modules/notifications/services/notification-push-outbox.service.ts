@@ -1,3 +1,6 @@
+import { notificationSubject } from "../notification-subject";
+import { recurringInvitationIsCurrent } from './recurring-invitation-query';
+import { RECURRING_ENROLLMENT_NOTICES } from '../../bookings/recurring/recurring-enrollment-notices';
 import { ForbiddenException, Injectable } from "@nestjs/common";
 import { randomUUID } from "crypto";
 import { DataSource, EntityManager } from "typeorm";
@@ -17,12 +20,15 @@ interface Notice {
   notification_type: string;
   booking_id?: string;
   trip_id?: string;
+  recurring_template_id?: string;
+  recurring_enrollment_id?: string;
   bookingStatus?: string;
   tripStatus: string;
   boarded: boolean;
   alighted: boolean;
   arrived: boolean;
   absent: boolean;
+  recurringInvitationActive?: boolean;
 }
 @Injectable()
 export class NotificationPushOutboxService {
@@ -47,9 +53,11 @@ export class NotificationPushOutboxService {
        (b.arrived_at IS NOT NULL) AS arrived,
        coalesce(b.cancellation_reason_code='PASSENGER_ABSENCE_REPORTED',false) AS absent
        FROM notifications n LEFT JOIN bookings b ON b.id=n.booking_id
-       JOIN trips t ON t.id=coalesce(n.trip_id,b.trip_id) WHERE n.id=$1`,
+       LEFT JOIN trips t ON t.id=coalesce(n.trip_id,b.trip_id) WHERE n.id=$1`,
         [outboxId],
       );
+      if(row?.notification_type===RECURRING_ENROLLMENT_NOTICES.INVITED)
+        row.recurringInvitationActive=await recurringInvitationIsCurrent(m,outboxId);
       if (
         !row ||
         claimed[0].expired ||
@@ -99,6 +107,11 @@ export class NotificationPushOutboxService {
             [outboxId, fence],
           );
           if (!lease) return null;
+          if(notice.notification_type===RECURRING_ENROLLMENT_NOTICES.INVITED && !await recurringInvitationIsCurrent(m,outboxId)) {
+            await m.query(`UPDATE notification_push_devices SET state='SKIPPED',updated_at=now()
+              WHERE notification_id=$1 AND token_id=$2 AND state='PENDING'`,[outboxId,device.token_id]);
+            return null;
+          }
           const [token] = await m.query(
             `SELECT p.token FROM user_push_tokens p JOIN notification_push_devices d ON d.token_id=p.id
            WHERE d.notification_id=$1 AND d.token_id=$2 AND p.user_id=$3
@@ -138,9 +151,8 @@ export class NotificationPushOutboxService {
             body: notice.body,
             data: {
               notificationId: outboxId,
-              ...(notice.booking_id
-                ? { bookingId: notice.booking_id }
-                : { tripId: notice.trip_id! }),
+              ...notificationSubject({bookingId: notice.booking_id, tripId: notice.trip_id,
+                recurringTemplateId: notice.recurring_template_id, recurringEnrollmentId: notice.recurring_enrollment_id}),
             },
           });
           status = result?.status ?? "transient";

@@ -9,6 +9,19 @@ describe("NotificationDeliveryService", () => {
 
   beforeEach(() => jest.clearAllMocks());
 
+  it.each(['recurringTemplateId','recurringEnrollmentId'])('persists %s without inventing a booking or trip', async (subject) => {
+    const manager = {query: jest.fn().mockResolvedValue([{id:'new'}])};
+    const created = await service.persist(manager as never, {eventId:'event',type:'recurring.updated',aggregateVersion:1,[subject]:'subject',messages:[{recipientId:'owner',title:'Lịch định kỳ',body:'Đã cập nhật lịch.'}]} as never);
+    expect(created).toEqual([expect.objectContaining({[subject]:'subject',recipientId:'owner'})]);
+    expect(created[0].bookingId).toBeUndefined();
+    expect(created[0].tripId).toBeUndefined();
+  });
+
+  it('rejects a trip mixed with a recurring subject before persisting', async () => {
+    const manager = {query: jest.fn()};
+    await expect(service.persist(manager as never, {eventId:'event',type:'recurring.updated',tripId:'trip',recurringEnrollmentId:'enrollment',aggregateVersion:1,messages:[]} as never)).rejects.toThrow();
+  });
+
   it("persists a trip inbox and outbox once", async () => {
     const manager = {
       query: jest
