@@ -18,6 +18,19 @@ class SavedRepeatPassenger extends RepeatPassengerPreference {
   @Field(() => ID) bookingId: string;
   @Field(() => GraphQLISODateTime) pickupTime: Date;
   @Field(() => GraphQLISODateTime) latestRideAt: Date;
+  @Field(() => Int) sharedRideCount: number;
+  @Field() pickupLabel: string;
+  @Field() dropoffLabel: string;
+}
+
+@ObjectType()
+class RecentRepeatPassenger {
+  @Field(() => String, { nullable: true }) avatarUrl?: string | null;
+  @Field(() => ID) passengerId: string;
+  @Field(() => ID) bookingId: string;
+  @Field() name: string;
+  @Field(() => GraphQLISODateTime) latestRideAt: Date;
+  @Field(() => Int) sharedRideCount: number;
   @Field() pickupLabel: string;
   @Field() dropoffLabel: string;
 }
@@ -27,6 +40,7 @@ class RepeatPassengerPage {
   @Field(() => [SavedRepeatPassenger]) items: SavedRepeatPassenger[];
   @Field(() => Int) maxPercent: number;
   @Field(() => ID, { nullable: true }) nextCursor: string | null;
+  @Field(() => [RecentRepeatPassenger]) recent: RecentRepeatPassenger[];
 }
 
 @ObjectType()
