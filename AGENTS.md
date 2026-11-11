@@ -24,7 +24,7 @@
 
 ## Backend architecture and security
 
-- Deploy approved GHCR digests from the protected release manifest through GitHub Actions and SSM. EC2 reads runtime secrets from Parameter Store SecureString parameters using its instance role. See deploy/README.md.
+- Deploy the GHCR digest published by protected-main CI through GitHub Actions and SSM. EC2 reads runtime secrets from Parameter Store SecureString parameters using its instance role. See deploy/README.md.
 
 - Keep module services and their unit tests in `src/modules/<module>/services/`; keep queue processors in `queues/`.
 - Use a NestJS/GraphQL code-first modular monolith with TypeORM/PostgreSQL/PostGIS. Keep resolvers thin; business logic belongs in services/domain engines.

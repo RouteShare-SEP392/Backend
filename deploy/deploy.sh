@@ -17,30 +17,30 @@ exec 9>"$state/deploy.lock"
 flock -w 30 9
 
 if $restore; then
-  rev=$(cat "$state/applied")
-  [[ "$rev" =~ ^[0-9a-f]{40}$ ]]
+  key=$(cat "$state/applied")
+  [[ "$key" =~ ^[0-9a-f]{40}-[0-9a-f]{64}$ ]]
+  rev=${key%-*}
+  digest=${key#*-}
 else
   rev=$1
+  digest=$2
+  key=$rev-$digest
   git -C "$repo" fetch --no-tags origin refs/heads/main
   main=$(git -C "$repo" rev-parse FETCH_HEAD)
   git -C "$repo" merge-base --is-ancestor "$rev" "$main"
-  git -C "$repo" diff --quiet "$rev" "$main" -- deploy || {
+  git -C "$repo" diff --quiet "$rev" "$main" -- Dockerfile .dockerignore package.json package-lock.json nest-cli.json 'tsconfig*.json' src deploy .github/workflows/ci.yml .github/workflows/deploy.yml || {
     echo 'The requested release configuration has been superseded' >&2
     exit 1
   }
 fi
 
-release=$state/releases/$rev
+release=$state/releases/$key
 if ! $restore; then
   mkdir -p "$release"
   git -C "$repo" archive "$rev" deploy | tar -x -C "$release"
 fi
 cd "$release/deploy"
-image=$(bash ./validate-release.sh release.env)
-if ! $restore && [[ "${image##*:}" != "$2" ]]; then
-  echo 'Requested digest differs from the approved manifest' >&2
-  exit 1
-fi
+image=ghcr.io/routeshare-sep392/backend@sha256:$digest
 
 setting() {
   local line
@@ -96,7 +96,7 @@ chown 1000:1000 "$runtime/firebase.json"
 chmod 0400 "$runtime/firebase.json"
 
 export ROUTESHARE_RUNTIME_DIR=$runtime BACKEND_IMAGE=$image
-compose=(docker compose --project-name routeshare --env-file "$PWD/release.env" -f "$PWD/compose.yml")
+compose=(docker compose --project-name routeshare -f "$PWD/compose.yml")
 stage='validating Compose'
 "${compose[@]}" config --quiet
 if ! $restore; then
@@ -108,6 +108,11 @@ if ! $restore; then
   jq -er '.token | select(type == "string" and length > 0)' "$runtime/ghcr.json" |
     docker login ghcr.io --username "$username" --password-stdin >/dev/null
   "${compose[@]}" pull
+  image_revision=$(docker image inspect --format '{{ index .Config.Labels "org.opencontainers.image.revision" }}' "$image")
+  if [[ "$image_revision" != "$rev" ]]; then
+    echo 'The published image revision does not match the requested commit' >&2
+    exit 1
+  fi
   unset DOCKER_CONFIG
   rm -rf "$runtime/docker-auth"
   rm -f "$runtime/ghcr.json"
@@ -125,7 +130,7 @@ keep_runtime=true
 "${compose[@]}" up -d --pull never --wait --wait-timeout 120
 curl --fail --silent --show-error --retry 8 --retry-all-errors --max-time 10 \
   --resolve "$API_DOMAIN:443:127.0.0.1" "https://$API_DOMAIN/health/ready" >/dev/null
-printf '%s\n' "$rev" > "$state/applied.next"
+printf '%s\n' "$key" > "$state/applied.next"
 mv "$state/applied.next" "$state/applied"
 
 for previous in /run/routeshare/release.*; do
