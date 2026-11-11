@@ -65,6 +65,9 @@ export class RedisService implements OnModuleInit, OnModuleDestroy {
       this.client.on("close", () => {
         this.isConnected = false;
       });
+      this.client.on("ready", () => {
+        this.isConnected = true;
+      });
     } catch (err: any) {
       this.isConnected = false;
       this.logger.warn(
@@ -77,6 +80,13 @@ export class RedisService implements OnModuleInit, OnModuleDestroy {
     if (this.client) {
       this.client.disconnect();
     }
+  }
+
+  async ping(): Promise<void> {
+    if (!this.client || this.client.status !== "ready") {
+      throw new Error("Redis unavailable");
+    }
+    await this.client.ping();
   }
 
   private cleanExpiredInMemory() {

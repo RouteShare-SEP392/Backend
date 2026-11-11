@@ -18,7 +18,10 @@ import { ConfigModule, ConfigService } from '@nestjs/config';
           database: configService.get<string>('DB_DATABASE'),
           autoLoadEntities: true,
           synchronize: false,
-          ssl: isSsl ? { rejectUnauthorized: false } : false,
+          ssl: isSsl ? {
+            rejectUnauthorized: configService.get<boolean>('DB_SSL_VERIFY') === true
+              || configService.get<string>('NODE_ENV') === 'production',
+          } : false,
           uuidExtension: 'pgcrypto',
           logging: configService.get<string>('NODE_ENV') === 'development' ? ['error', 'warn'] : ['error'],
         };

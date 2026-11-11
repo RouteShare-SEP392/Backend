@@ -9,6 +9,7 @@ import { GqlLoggingInterceptor } from './common/interceptors/gql-logging.interce
 async function bootstrap() {
   const logger = new Logger('Bootstrap');
   const app = await NestFactory.create(AppModule);
+  app.enableShutdownHooks();
 
   const configService = app.get(ConfigService);
   const port = configService.get<number>('PORT', 3000);

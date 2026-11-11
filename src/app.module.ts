@@ -6,6 +6,7 @@ import { DatabaseModule } from "./core/database/database.module";
 import { AppGraphQLModule } from "./core/graphql/graphql.module";
 import { EventsModule } from "./core/events";
 import { RedisModule } from "./core/redis/redis.module";
+import { ReadinessController } from "./core/health/readiness.controller";
 import { MailModule } from "./core/mail/mail.module";
 import { SmsModule } from "./core/sms/sms.module";
 import { StorageModule } from "./core/storage/storage.module";
@@ -22,6 +23,7 @@ import { BullModule } from "@nestjs/bullmq";
 import { ConfigService } from "@nestjs/config";
 
 @Module({
+  controllers: [ReadinessController],
   imports: [
     ReviewsModule,
     AppConfigModule,
