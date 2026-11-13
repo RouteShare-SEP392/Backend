@@ -11,6 +11,6 @@ it.each([
 });
 
 it("rounds the discount on the full booking share to cents", () => {
-  expect(discountedEstimate("100.10", 15)).toBe("85.08");
-  expect(discountedEstimate("200000.00", 15)).toBe("170000.00");
+  expect(discountedEstimate("100.10", 15, "0")).toBe("85.08");
+  expect(discountedEstimate("120000.00", 15, "10")).toBe("112200.00");
 });

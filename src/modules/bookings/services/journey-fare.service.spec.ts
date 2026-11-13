@@ -53,9 +53,9 @@ function input(patch: Partial<JourneyFareInput> = {}): JourneyFareInput {
 
 describe("journey fare allocation", () => {
   it("retains a completed passenger in historical occupancy", () => {
-    expect(allocateJourneyFare(input()).totalAmount).toBe("50000.00");
+    expect(allocateJourneyFare(input()).baseAmount).toBe("50000.00");
     expect(
-      allocateJourneyFare(input({ targetBookingId: "y" })).totalAmount,
+      allocateJourneyFare(input({ targetBookingId: "y" })).baseAmount,
     ).toBe("50000.00");
   });
   it("introduces new occupants only at their verified boarding position", () => {
@@ -80,7 +80,7 @@ describe("journey fare allocation", () => {
         events: [event("x", "BOARD", "0", 1), event("y", "BOARD", "0.5", 2)],
       }),
     );
-    expect(result.totalAmount).toBe("75000.00");
+    expect(result.baseAmount).toBe("75000.00");
   });
   it("weights each actual party by its fixed seats and excludes approved-but-unboarded bookings", () => {
     expect(
@@ -88,7 +88,7 @@ describe("journey fare allocation", () => {
         input({
           bookings: [booking("x", 2), booking("y"), booking("pending", 5)],
         }),
-      ).totalAmount,
+      ).baseAmount,
     ).toBe("66666.67");
   });
   it("shares only uncovered cost, independent of whether the contributing passenger paid", () => {
@@ -99,7 +99,7 @@ describe("journey fare allocation", () => {
             { bookingId: "early", intervalId: "whole", baseAmount: "40000" },
           ],
         }),
-      ).totalAmount,
+      ).baseAmount,
     ).toBe("30000.00");
     const free = allocateJourneyFare(
       input({
@@ -135,7 +135,7 @@ describe("journey fare allocation", () => {
         events: [event("x", "BOARD", "0", 1)],
       }),
     );
-    expect(result.totalAmount).toBe("100000.00");
+    expect(result.baseAmount).toBe("100000.00");
     expect(result.assignments.filter((a) => a.forward)).toEqual([
       { intervalId: "last", baseAmount: "50000.00", forward: true },
     ]);
@@ -152,7 +152,7 @@ describe("journey fare allocation", () => {
         ],
       }),
     );
-    expect(result.totalAmount).toBe("50000.00");
+    expect(result.baseAmount).toBe("50000.00");
   });
   it("rejects overcoverage instead of hiding a corrupt allocation", () => {
     expect(() =>
@@ -172,12 +172,12 @@ describe("journey fare allocation", () => {
     expect(applyFarePolicy("120000", "0", "10")).toEqual({
       baseAmount: "120000.00",
       discountAmount: "0.00",
-      totalAmount: "120000.00",
+      totalAmount: "132000.00",
       platformFee: "12000.00",
-      driverEarnings: "108000.00",
+      driverEarnings: "120000.00",
     });
     expect(applyFarePolicy("100000", "20", "10").driverEarnings).toBe(
-      "70000.00",
+      "78000.00",
     );
   });
 });

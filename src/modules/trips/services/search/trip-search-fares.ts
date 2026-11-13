@@ -59,9 +59,10 @@ export async function attachSearchFares(
   for (const match of matches) {
     const row = byTrip.get(match.trip.id);
     if (!row || row.base == null) continue;
-    const rate = effectiveRepeatPassengerRate(row.saved, cap, match.trip.platformFeePercentSnapshot ?? "10");
-    match.originalEstimatedTotalAmount = row.base;
-    match.estimatedTotalAmount = discountedEstimate(row.base, rate);
+    const fee = match.trip.platformFeePercentSnapshot ?? "10";
+    const rate = effectiveRepeatPassengerRate(row.saved, cap, fee);
+    match.originalEstimatedTotalAmount = discountedEstimate(row.base, 0, fee);
+    match.estimatedTotalAmount = discountedEstimate(row.base, rate, fee);
     match.repeatPassengerDiscountPercent = rate;
   }
 }

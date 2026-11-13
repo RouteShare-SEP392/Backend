@@ -13,7 +13,7 @@ Commit convention (confirmed 29/10/2026): use natural English Conventional Commi
 - **NOT A RIDE-HAILING / TAXI CLONE**: RouteShare is NOT Grab, Uber, or Xanh SM. It is a cost-sharing carpooling platform for private vehicle owners traveling on planned trips with empty seats.
 - **Stop-Based Overlap**: Matching is strictly based on overlapping route segments and stops (PostGIS LineString and Point buffer).
 - **Proportional Segment Cost Allocation**: Passengers only pay their proportional share for the exact route segments they travel.
-- **Driver Settlement & Platform Fee**: Platform fee is calculated on original base fare and deducted from the Driver's earnings. Wishlist discounts are borne by the driver.
+- **Driver Settlement & Platform Fee**: The platform fee is added to the booking base before applying the driver-funded discount.
 - **Dynamic Actual Occupancy Sharing**: Cost sharing is calculated per trip leg using actual \`BOARD\` / \`ALIGHT\` events recorded during the ride. Final fare is locked after actual occupancy is known.
 
 ---
@@ -1070,13 +1070,7 @@ Ref: system_settings.updated_by > users.id
      $$SubintervalPrice = \\frac{SubintervalDistance \\times CostPerKm}{\\text{ActualBoardedPassengersOnSubinterval}}$$
    - Segments without passengers incur no passenger fee and must not divide by zero. Passengers who do not board are excluded from the denominator. Estimates use expected passengers per segment; settlement uses actual passengers.
    - \`base_amount\`: sum of passenger's share across their boarded legs.
-   - **Wishlist Discount** (if active in \`driver_passenger_preferences\`):
-     $$\\text{discount\\_amount} = \\text{base\\_amount} \\times \\left(\\frac{\\text{discount\\_percent}}{100}\\right)$$
-     $$\\text{total\\_amount} = \\text{base\\_amount} - \\text{discount\\_amount}$$
-   - **Platform Fee** (calculated on original base fare):
-     $$\\text{platform\\_fee} = \\text{base\\_amount} \\times \\text{platform\\_fee\\_percent}$$
-   - **Driver Earnings** (driver bears the wishlist discount):
-     $$\\text{driver\\_earnings} = \\text{total\\_amount} - \\text{platform\\_fee}$$
+   - **Booking settlement**. Let `B` be the assigned booking base, `f` the snapshotted platform fee percentage, and `d` the snapshotted booking discount percentage. Compute `platformFee = B * f / 100`, `grossFare = B + platformFee`, `discount = grossFare * d / 100`, `payable = grossFare - discount`, and `driverNet = payable - platformFee`. The platform retains the full fee and the driver funds the full discount. A zero assigned base produces zero fee and zero payable.
    - Booking \`fare_status\` transitions from \`ESTIMATED\` $\\to$ \`FINALIZED\`.
 
 ### 5.4 Payment & Settlement Flow
@@ -1343,9 +1337,9 @@ These decisions supersede earlier published-only approval, pre-pickup cancellati
 - Review reminders (confirmed 25/10/2026): if the passenger is offline at ALIGHT, show the optional invitation on a later app opening. Automatically prompt at most once per booking; after "Để sau", keep a manual booking-detail entry without repeatedly opening a popup. Use server-backed invitation/acknowledgment state so reinstall/account switching does not recreate duplicate invitations.
 
 
-### Confirmed platform fee — 2026-10-25
+### Platform fee and driver-funded discount
 
-The default platform fee is 10% per booking, owned by the typed `platformFeePercent` system setting (0–100%, at most two decimal places). It follows the existing formula: `platform_fee = finalized base_amount × snapshotted percent / 100`; it is deducted from driver settlement, not added again to the passenger charge. Publishing snapshots the rate on the trip; later setting changes apply only to newly published trips. Existing trips without a previous fee policy receive the initial 10% snapshot in the additive migration. No payment or collection is implied by fare finalization.
+The default platform fee is 10% per booking through the typed `platformFeePercent` setting (0–100%, up to two decimal places). Snapshot the rate when publishing. Let `B` be the assigned booking base, `f` the snapshotted platform fee percentage, and `d` the snapshotted booking discount percentage. Compute `platformFee = B * f / 100`, `grossFare = B + platformFee`, `discount = grossFare * d / 100`, `payable = grossFare - discount`, and `driverNet = payable - platformFee`. The platform retains the full fee and the driver funds the full discount. A zero assigned base produces zero fee and zero payable. Finalized fares are immutable. Fare finalization and receipt confirmation are separate.
 
 
 ### Active journey runtime — development acceptance (2026-10-25)

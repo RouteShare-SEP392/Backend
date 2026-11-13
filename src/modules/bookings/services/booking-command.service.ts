@@ -240,7 +240,11 @@ export class BookingCommandService {
           await fareSpans(manager, spans),
           confirmed,
           booking.seatsBooked,
-        ), Number(booking.discountPercent ?? 0));
+        ), Number(booking.discountPercent ?? 0),
+          trip.status === TripStatus.IN_PROGRESS && trip.journeyFarePolicyVersion !== 2
+            ? "0"
+            : trip.platformFeePercentSnapshot ?? "10",
+        );
         const work = await this.applyTransition(
           manager,
           booking,

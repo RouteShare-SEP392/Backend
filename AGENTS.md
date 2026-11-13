@@ -5,7 +5,7 @@
 - Keep AGENTS.md and master-context prose in English; keep agent instructions concise and preserve exact Vietnamese product strings as quoted examples. Store detailed business rules, formulas, UI flows, feature status, and examples in ROUTESHARE_MASTER_CONTEXT.md or existing design documents; do not append a feature diary here.
 - Before architecture, database, API, business logic, or implementation decisions, consult the relevant sections of [ROUTESHARE_MASTER_CONTEXT.md](./ROUTESHARE_MASTER_CONTEXT.md). Confirm business changes with the user and update the master context immediately.
 - Persist confirmed durable constraints in the workspace/root and affected repository AGENTS.md and master context, including Backend when applicable. Keep instruction summaries brief; do not duplicate full specifications.
-- RouteShare shares costs on existing private trips with spare seats. Passengers pay only for their traveled segments; the platform fee is deducted from driver settlement.
+- RouteShare shares costs on existing private trips with spare seats. Passengers pay only for their traveled segments. The platform fee is added to the booking base before applying the driver-funded discount.
 - The driver-entered rate is the total passenger share per km, excluding the driver's own cost. Divide each segment's shared cost among actual passengers, excluding the driver and absent passengers. Empty segments incur no passenger charge.
 
 ## Working agreement
@@ -93,7 +93,7 @@
 
 - Journey reviews target the booking holder per booking: passengers may review after verified ALIGHT; drivers review eligible boarded bookings individually after trip completion via one batch UI. Reviews are optional, require explicit stars, exclude canceled/absent bookings and must be authorized/deduplicated server-side. See master context; implementation is development-gated pending native acceptance.
 
-- Platform fee defaults to 10% per booking through system settings; snapshot the rate when publishing and deduct it from driver settlement. See master context.
+- Platform fee defaults to 10% per booking through system settings; snapshot the rate when publishing and add the fee before applying the driver-funded discount. See master context.
 - Driver active panels use a compact expandable sheet with visible pending-request count; passenger phone/avatar projection is owner-driver-only. Preserve shared map defaults; see master context.
 
 - Booking appointments come from the accepted, server-validated pickup preview; search time and live ETA must never overwrite them. See master context.

@@ -100,7 +100,7 @@ export class BookingWriterService {
         if (authority.kind !== 'RECURRING' && discountRate !== (input.acceptedRepeatPassengerDiscountPercent ?? 0)) {
           throw new ConflictException('Ưu đãi đã thay đổi. Vui lòng kiểm tra giá và xác nhận lại.');
         }
-        const estimate = discountedEstimate(originalEstimate, discountRate);
+        const estimate = discountedEstimate(originalEstimate, discountRate, trip.platformFeePercentSnapshot ?? "10");
         const status = authority.kind==='RECURRING' || trip.isInstantBooking
           ? BookingStatus.CONFIRMED
           : BookingStatus.PENDING;
@@ -210,6 +210,7 @@ export class BookingWriterService {
     booking.estimatedTotalAmount=discountedEstimate(
       await estimateBookingFare(manager,fare,confirmed,booking.seatsBooked),
       Number(booking.discountPercent ?? 0),
+      trip.platformFeePercentSnapshot ?? "10",
     );
     booking.status=BookingStatus.CONFIRMED;booking.transitionVersion+=1;booking.confirmedAt=new Date(now);
     await manager.save(booking);

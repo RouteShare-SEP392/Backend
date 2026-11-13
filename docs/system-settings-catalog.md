@@ -66,7 +66,7 @@ The seed migration is recovery/bootstrap behavior only: `ON CONFLICT DO NOTHING`
 
 ### Booking settlement fee
 
-`platformFeePercent` → `platform_fee_percent`: default 10, range 0–100, up to two decimals. Read on publishing and snapshot `trips.platform_fee_percent_snapshot`; completion applies that snapshot per booking to finalized base fare. Admin changes do not rewrite published trips. Migration seeds the missing row without overriding admin values and initializes previously unsnapshotted trips to the initial 10% policy. Proximity and four-digit boarding security now have runtime consumers; active-trip release remains gated on native acceptance.
+`platformFeePercent` → `platform_fee_percent`: default 10, range 0–100, up to two decimals. Read on publishing and snapshot `trips.platform_fee_percent_snapshot`; settlement applies that snapshot per booking to the finalized base fare. The approved pricing rule adds the resulting fee before applying the driver-funded discount. The platform retains the full fee. Admin changes do not rewrite published trips. Migration seeds the missing row without overriding admin values and initializes previously unsnapshotted trips to the initial 10% policy. Proximity and four-digit boarding security now have runtime consumers; active-trip release remains gated on native acceptance.
 
 ### Notification push delivery (technical constants)
 

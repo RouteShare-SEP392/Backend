@@ -21,14 +21,15 @@ export function applyFarePolicy(
     feeRate = moneyCents(feePercent);
   if (discountRate > 10000n || feeRate > 10000n)
     throw new BadRequestException("Tỷ lệ phí không hợp lệ.");
-  const discount = (base * discountRate + 5000n) / 10000n;
   const fee = (base * feeRate + 5000n) / 10000n;
+  const gross = base + fee;
+  const discount = (gross * discountRate + 5000n) / 10000n;
   return {
     baseAmount: moneyText(base),
     discountAmount: moneyText(discount),
-    totalAmount: moneyText(base - discount),
+    totalAmount: moneyText(gross - discount),
     platformFee: moneyText(fee),
-    driverEarnings: moneyText(base - discount - fee),
+    driverEarnings: moneyText(base - discount),
   };
 }
 
