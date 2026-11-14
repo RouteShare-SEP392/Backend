@@ -11,6 +11,7 @@ export class PublicRecurringTemplateView {
   @Field() costPerKm:string;
   @Field(()=>Int) totalSeatsOffered:number;
   @Field() vehicleType:string;
+  @Field() registrationStatus: string;
 }
 @ObjectType()
 export class RecurringCalendarOccurrenceView {

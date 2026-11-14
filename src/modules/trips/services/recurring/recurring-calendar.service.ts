@@ -10,9 +10,14 @@ export class RecurringCalendarService {
     const [template]=await this.db.query(`SELECT t.id,t.version,t.weekdays,t.local_time AS "localTime",
       t.prepared#>>'{input,origin,stopName}' AS "originName",t.prepared#>>'{input,destination,stopName}' AS "destinationName",
       t.prepared#>>'{input,costPerKm}' AS "costPerKm",(t.prepared#>>'{input,totalSeatsOffered}')::int AS "totalSeatsOffered",
-      t.prepared#>>'{vehicle,vehicleType}' AS "vehicleType"
+      t.prepared#>>'{vehicle,vehicleType}' AS "vehicleType",
+      CASE WHEN t.archived_at IS NOT NULL THEN 'ARCHIVED'
+        WHEN EXISTS(SELECT 1 FROM recurring_trip_occurrences o JOIN trips p ON p.id=o.current_trip_id
+          WHERE o.template_id=t.id AND p.status='PUBLISHED' AND p.departure_time>clock_timestamp())
+        THEN 'OPEN' ELSE 'WAITING' END AS "registrationStatus"
       FROM recurring_trip_templates t WHERE t.id=$1 AND (t.owner_id=$2
         OR EXISTS(SELECT 1 FROM recurring_trip_enrollments e WHERE e.template_id=t.id AND e.passenger_id=$2)
+        OR EXISTS(SELECT 1 FROM recurring_trip_occurrences o JOIN bookings b ON b.trip_id=o.current_trip_id WHERE o.template_id=t.id AND b.passenger_id=$2)
         OR EXISTS(SELECT 1 FROM recurring_trip_occurrences o JOIN trips p ON p.id=o.current_trip_id
           WHERE o.template_id=t.id AND p.status='PUBLISHED' AND p.departure_time>clock_timestamp()))`,[templateId,actorId]);
     if(!template)throw new ForbiddenException('Lịch định kỳ không còn công khai hoặc bạn không có quyền xem.');
