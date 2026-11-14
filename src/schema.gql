@@ -596,9 +596,6 @@ type Mutation {
   resetPassword(input: ResetPasswordInput!): GenericResponse!
   saveRecurringTripTemplate(expectedVersion: Int, id: ID, input: SaveRecurringTemplateInput!): RecurringTemplateView!
   saveRepeatPassengerPreference(bookingId: ID!, discountPercent: Int!): SaveRepeatPassengerPreferenceResult!
-
-  """Gửi thử nghiệm Push Notification cho chính người dùng hiện tại"""
-  sendTestNotification(body: String = "Đây là thông báo thử nghiệm từ hệ thống Firebase Cloud Messaging!", title: String = "RouteShare: Thử nghiệm thông báo 🔔"): Boolean!
   setRecurringPublicationMode(input: RecurringPublicationModeInput!): RecurringTemplateView!
 
   """Đăng nhập bằng Email hoặc Số điện thoại và Mật khẩu"""
