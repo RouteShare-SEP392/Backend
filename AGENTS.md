@@ -130,3 +130,5 @@
 - “Khách quen” shows up to five recent eligible passengers who have no saved preference with the current driver, ordered by their latest verified ALIGHT. Show avatar, name, verified shared ride count and latest shared date for suggestions and saved passengers. Show the effective discount once with a tag icon for saved passengers and reuse the discount form for direct addition or editing. Keep saved preferences, including disabled ones, in the saved list.
 
 - Recurring template deletion archives the owner's template, stops future publication and reminders, and sends each affected passenger one notice. Preserve existing trips and bookings.
+
+- Show schedule conflicts as soon as the driver selects a vehicle and departure with a known route ETA, or the passenger has a pickup/dropoff ETA. Revalidate at write time. Driver and vehicle trips use the existing inclusive 30-minute buffer. Passenger bookings check against confirmed pickup-to-dropoff intervals without that buffer. Unpublished recurring templates do not reserve time.

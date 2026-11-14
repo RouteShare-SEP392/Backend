@@ -1,3 +1,4 @@
+import { assertPassengerScheduleAvailable } from "./passenger-schedule";
 import { assertRecurringBookingAuthority, finalizeRecurringBookingAuthority, sameRecurringSpans } from './recurring/recurring-booking-authority';
 import { BookingRejectionReason } from '../enums/booking-rejection-reason.enum';
 import { availableWithPriority } from '../../trips/engines/recurring-priority.engine';
@@ -101,6 +102,7 @@ export class BookingWriterService {
           throw new ConflictException('Ưu đãi đã thay đổi. Vui lòng kiểm tra giá và xác nhận lại.');
         }
         const estimate = discountedEstimate(originalEstimate, discountRate, trip.platformFeePercentSnapshot ?? "10");
+        await assertPassengerScheduleAvailable(manager, passengerId, trip.id, route.pickup.plannedAt, route.dropoff.plannedAt);
         const status = authority.kind==='RECURRING' || trip.isInstantBooking
           ? BookingStatus.CONFIRMED
           : BookingStatus.PENDING;

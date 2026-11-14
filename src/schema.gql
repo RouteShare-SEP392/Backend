@@ -149,6 +149,7 @@ type BookingDto {
   expiresAt: DateTime
   fareStatus: String
   id: ID!
+  isRecurringTrip: Boolean
   originalAcceptedPickupTime: DateTime
   passengerDisplayName: String
   pickupLabel: String!
@@ -804,6 +805,7 @@ type Query {
   """Chi tiết chuyến đi"""
   tripDetail(id: ID!): Trip!
   tripReviewCandidates(tripId: ID!): [ReviewOpportunity!]!
+  tripScheduleConflict(arrivalTime: DateTime!, departureTime: DateTime!, vehicleId: ID!): String
 }
 
 type RecentRepeatPassenger {

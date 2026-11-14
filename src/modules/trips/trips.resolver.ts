@@ -2,7 +2,8 @@ import { TripPreviewService } from './services/publication/trip-preview.service'
 import { PreviewTripRouteInput } from './dto/preview-trip-route.input';
 import { TripRoutePreview } from './dto/trip-route-preview.dto';
 import { Resolver, Query, Mutation, Args, ID } from '@nestjs/graphql';
-import { UseGuards } from '@nestjs/common';
+import { GraphQLISODateTime } from '@nestjs/graphql';
+import { ParseUUIDPipe, UseGuards } from '@nestjs/common';
 import { TripsService } from './services/trips.service';
 import { TripSearchService } from './services/search/trip-search.service';
 import { Trip } from './entities/trip.entity';
@@ -22,6 +23,17 @@ export class TripsResolver {
     private readonly previewService: TripPreviewService,
     private readonly searchService: TripSearchService,
   ) {}
+
+  @Query(() => String, { nullable: true })
+  @UseGuards(GqlJwtGuard, RequireApprovedDriverGuard)
+  tripScheduleConflict(
+    @CurrentUser('id') driverId: string,
+    @Args('vehicleId', { type: () => ID }, ParseUUIDPipe) vehicleId: string,
+    @Args('departureTime', { type: () => GraphQLISODateTime }) departureTime: Date,
+    @Args('arrivalTime', { type: () => GraphQLISODateTime }) arrivalTime: Date,
+  ) {
+    return this.tripsService.previewScheduleConflict(driverId, vehicleId, departureTime, arrivalTime);
+  }
 
   @Query(() => [TripSearchMatch])
   @UseGuards(GqlJwtGuard)
