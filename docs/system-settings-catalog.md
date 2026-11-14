@@ -66,7 +66,7 @@ The seed migration is recovery/bootstrap behavior only: `ON CONFLICT DO NOTHING`
 
 ### Booking settlement fee
 
-`platformFeePercent` → `platform_fee_percent`: default 10, range 0–100, up to two decimals. Read on publishing and snapshot `trips.platform_fee_percent_snapshot`; completion applies that snapshot per booking to finalized base fare. Admin changes do not rewrite published trips. Migration seeds the missing row without overriding admin values and initializes previously unsnapshotted trips to the initial 10% policy. Proximity and four-digit boarding security now have runtime consumers; active-trip release remains gated on native acceptance.
+`platformFeePercent` → `platform_fee_percent`: default 10, range 0–100, up to two decimals. Read on publishing and snapshot `trips.platform_fee_percent_snapshot`; settlement applies that snapshot per booking to the finalized base fare. The approved pricing rule adds the resulting fee before applying the driver-funded discount. The platform retains the full fee. Admin changes do not rewrite published trips. Migration seeds the missing row without overriding admin values and initializes previously unsnapshotted trips to the initial 10% policy. Proximity and four-digit boarding security now have runtime consumers; active-trip release remains gated on native acceptance.
 
 ### Notification push delivery (technical constants)
 
@@ -102,3 +102,5 @@ The reminder bound is an implementation validation choice within the approved se
 The typed GraphQL field `repeatPassengerDiscountMaxPercent` uses the internal key `repeat_passenger_discount_max_percent`. It defaults to 30 when absent and accepts multiples of 5 from 5 through 100. Validate that the maximum is a multiple of 5 on admin-only transactional updates. Enforce the current limit on driver discount writes. Enabled discount choices start at 5%. The number of eligible saved passengers is unlimited. For enabled discounts, new bookings use the lowest of the saved driver rate, the current cap, and 100% minus the snapshotted trip platform fee rounded down to a multiple of 5 percentage points. A resulting rate of zero means no discount applies. Cap changes preserve the saved rate, so raising the cap can automatically restore a higher effective rate for new bookings. Existing booking discount snapshots are preserved. Show the effective discount before booking confirmation and both the saved and effective rates in “Khách quen” when they differ.
 
 - If a save exceeds the current cap, reject the write and return the current cap. Keep the form open, refresh the allowed rates, and require the driver to select a valid rate before saving again.
+
+- `recurringDriverReminderExpiryMinutes` (`recurring.driver_reminder_expiry_minutes`) defaults to 2880 minutes, valid integers 1 through 10080. Expired queued publication reminders are obsolete and do not change template registration availability.

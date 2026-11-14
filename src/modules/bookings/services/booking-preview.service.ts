@@ -1,3 +1,4 @@
+import { assertPassengerScheduleAvailable } from "./passenger-schedule";
 import { availableWithPriority } from '../../trips/engines/recurring-priority.engine';
 import { readRecurringPriority } from '../../trips/services/recurring/recurring-priority-data';
 import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
@@ -56,16 +57,19 @@ export class BookingPreviewService {
       if(pair || pairs.length<100) break;
     }
     if(!pair) throw new ConflictException(future?'Không còn đủ ghế trên toàn bộ chặng đã chọn.':'Đã qua thời gian đón dự kiến.');
+    await assertPassengerScheduleAvailable(this.db, passengerId, trip.id, pair.pickup.plannedAt, pair.dropoff.plannedAt);
     const fareSpans = spans.map(span => {
       const row = legRows.find(leg => leg.id === span.tripLegId);
       if (!row) throw new BadRequestException('Chặng đã chọn không hợp lệ.');
       return {...span, distanceMeters: Number(row.distance_meters), costPerKm: row.cost_per_km};
     });
-    const originalEstimatedTotalAmount = await estimateBookingFare(this.db.manager, fareSpans, confirmed, input.seatsBooked);
+    const baseEstimate = await estimateBookingFare(this.db.manager, fareSpans, confirmed, input.seatsBooked);
     const repeatPassengerDiscountPercent = await readRepeatPassengerRate(
       this.db.manager, trip, passengerId, settings.repeatPassengerDiscountMaxPercent,
     );
-    const estimatedTotalAmount = discountedEstimate(originalEstimatedTotalAmount, repeatPassengerDiscountPercent);
+    const fee = trip.platformFeePercentSnapshot ?? "10";
+    const originalEstimatedTotalAmount = discountedEstimate(baseEstimate, 0, fee);
+    const estimatedTotalAmount = discountedEstimate(baseEstimate, repeatPassengerDiscountPercent, fee);
     const geometryRows: Array<{geometry: {coordinates: number[][]}}> = await this.db.query(`
       SELECT ST_AsGeoJSON(ST_LineSubstring(r.geometry,s.start_fraction,s.end_fraction))::json AS geometry
       FROM jsonb_to_recordset($2::jsonb) AS s(trip_leg_id uuid,start_fraction double precision,end_fraction double precision)

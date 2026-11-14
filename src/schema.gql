@@ -99,6 +99,7 @@ type AppSettings {
   minDepartureLeadMinutes: Int!
   platformFeePercent: Float!
   recurringDriverCheckLocalTime: String!
+  recurringDriverReminderExpiryMinutes: Int!
   recurringDriverReminderLeadMinutes: Int!
   recurringPassengerPriorityMinutes: Int!
   repeatPassengerDiscountMaxPercent: Int!
@@ -149,6 +150,7 @@ type BookingDto {
   expiresAt: DateTime
   fareStatus: String
   id: ID!
+  isRecurringTrip: Boolean
   originalAcceptedPickupTime: DateTime
   passengerDisplayName: String
   pickupLabel: String!
@@ -483,9 +485,11 @@ type InboxNotification {
   body: String!
   bookingId: ID
   createdAt: DateTime!
+  expiresAt: DateTime
   id: ID!
   readAt: DateTime
   recurringEnrollmentId: ID
+  recurringManagementId: ID
   recurringTemplateId: ID
   title: String!
   tripId: ID
@@ -595,9 +599,6 @@ type Mutation {
   resetPassword(input: ResetPasswordInput!): GenericResponse!
   saveRecurringTripTemplate(expectedVersion: Int, id: ID, input: SaveRecurringTemplateInput!): RecurringTemplateView!
   saveRepeatPassengerPreference(bookingId: ID!, discountPercent: Int!): SaveRepeatPassengerPreferenceResult!
-
-  """Gửi thử nghiệm Push Notification cho chính người dùng hiện tại"""
-  sendTestNotification(body: String = "Đây là thông báo thử nghiệm từ hệ thống Firebase Cloud Messaging!", title: String = "RouteShare: Thử nghiệm thông báo 🔔"): Boolean!
   setRecurringPublicationMode(input: RecurringPublicationModeInput!): RecurringTemplateView!
 
   """Đăng nhập bằng Email hoặc Số điện thoại và Mật khẩu"""
@@ -627,6 +628,7 @@ type Mutation {
   updateProfile(input: UpdateProfileInput!): User!
   updateRecurringEnrollmentMode(input: ChangeRecurringEnrollmentModeInput!): RecurringEnrollmentView!
   updateRecurringSchedule(input: UpdateRecurringScheduleInput!): RecurringTemplateView!
+  updateRecurringWeekdays(input: UpdateRecurringWeekdaysInput!): RecurringEnrollmentView!
   updateSystemSettings(input: UpdateSystemSettingsInput!): AppSettings!
   updateTripPosition(input: DriverPositionInput!, tripId: ID!): String!
 
@@ -700,6 +702,7 @@ type PublicRecurringTemplateView {
   id: ID!
   localTime: String!
   originName: String!
+  registrationStatus: String!
   totalSeatsOffered: Int!
   vehicleType: String!
   version: Int!
@@ -749,6 +752,7 @@ type Query {
 
   """Lấy thông tin tài khoản đang đăng nhập"""
   me: User!
+  myActiveRecurringEnrollment(templateId: ID!): RecurringEnrollmentView
   myActiveTrips: [ActiveTripView!]!
   myBookings(after: String, first: Int! = 20, scope: BookingListScope! = ALL): BookingPage!
 
@@ -804,6 +808,7 @@ type Query {
   """Chi tiết chuyến đi"""
   tripDetail(id: ID!): Trip!
   tripReviewCandidates(tripId: ID!): [ReviewOpportunity!]!
+  tripScheduleConflict(arrivalTime: DateTime!, departureTime: DateTime!, vehicleId: ID!): String
 }
 
 type RecentRepeatPassenger {
@@ -935,6 +940,7 @@ type RecurringEnrollmentDateView {
   id: ID!
   localDate: String!
   occurrenceId: ID!
+  plannedDropoffTime: DateTime
   plannedPickupTime: DateTime
   priorityUntil: DateTime
   reasonCode: String
@@ -998,17 +1004,26 @@ type RecurringEnrollmentView {
   approvedScope: RecurringScopeView
   createdAt: DateTime!
   destinationName: String
+  driverAvatarUrl: String
+  driverName: String
   id: ID!
   mode: RecurringEnrollmentMode!
+  nextBookedDropoffAt: DateTime
   originName: String
+  passengerAvatarUrl: String
   passengerId: ID!
   passengerName: String
+  pendingWeekdays: [Int!]
+  retainedUpcomingDates: [String!]
   scope: RecurringScopeView!
   status: RecurringEnrollmentStatus!
   stoppedAt: DateTime
+  stoppedByDriver: Boolean
   templateId: ID!
   templateVersion: Int!
+  vehicleModel: String
   version: Int!
+  waitingForTrips: Boolean
 }
 
 input RecurringInvitationActionInput {
@@ -1104,15 +1119,19 @@ type RecurringTemplateDraftView {
 }
 
 type RecurringTemplateRevisionView {
+  approvedEnrollmentCount: Int
   automationAuthorizedAt: DateTime
   destinationName: String!
+  estimatedDurationMinutes: Int
   id: ID!
   localTime: String!
   maxStopWaitMinutes: Int!
   maxWaypointDistanceMeters: Int!
   nextCheckAt: DateTime
   originName: String!
+  pendingEnrollmentCount: Int
   publicationMode: RecurringPublicationMode
+  restStopNames: [String!]
   routePolyline: String!
   trip: RecurringTripDraftView!
   version: Int!
@@ -1120,13 +1139,17 @@ type RecurringTemplateRevisionView {
 }
 
 type RecurringTemplateView {
+  approvedEnrollmentCount: Int
   automationAuthorizedAt: DateTime
   destinationName: String!
+  estimatedDurationMinutes: Int
   id: ID!
   localTime: String!
   nextCheckAt: DateTime
   originName: String!
+  pendingEnrollmentCount: Int
   publicationMode: RecurringPublicationMode
+  restStopNames: [String!]
   version: Int!
   weekdays: [Int!]!
 }
@@ -1203,6 +1226,7 @@ type RepeatPassengerPreference {
 
 input RequestRecurringEnrollmentInput {
   clientRequestId: String!
+  expectedEnrollmentVersion: Int
   expectedVersion: Int!
   mode: RecurringEnrollmentMode!
   scope: RecurringEnrollmentScopeInput!
@@ -1610,6 +1634,13 @@ input UpdateRecurringScheduleInput {
   weekdays: [Int!]!
 }
 
+input UpdateRecurringWeekdaysInput {
+  clientRequestId: String!
+  enrollmentId: ID!
+  expectedVersion: Int!
+  weekdays: [Int!]!
+}
+
 input UpdateSystemSettingsInput {
   activeGpsAccuracyMeters: Int
   activeGpsFutureSkewSeconds: Int
@@ -1628,6 +1659,7 @@ input UpdateSystemSettingsInput {
   minDepartureLeadMinutes: Int
   platformFeePercent: Float
   recurringDriverCheckLocalTime: String
+  recurringDriverReminderExpiryMinutes: Int
   recurringDriverReminderLeadMinutes: Int
   recurringPassengerPriorityMinutes: Int
   repeatPassengerDiscountMaxPercent: Int

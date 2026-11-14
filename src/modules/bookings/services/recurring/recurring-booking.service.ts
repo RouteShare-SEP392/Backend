@@ -1,3 +1,4 @@
+import { findPassengerScheduleConflict } from "../passenger-schedule";
 import { ConflictException, ForbiddenException, HttpException, Injectable, NotFoundException } from '@nestjs/common';
 import { DataSource, EntityManager, In } from 'typeorm';
 import { Booking } from '../../entities/booking.entity';
@@ -160,11 +161,10 @@ export class RecurringBookingService {
           body:`${segmentSummary(scope.pickupLabel,scope.dropoffLabel,route.pickup.plannedAt,right.seatsBooked)} Suất ưu tiên đến ${vietnamNotificationTime(right.priorityUntil)}. Mở lịch để đăng ký.`}]});
       return {outcome:this.outcome(c,'INVITED'),notices};
     }
-    if(!explicit) {
-      const overlap=await manager.query(`SELECT id FROM bookings WHERE passenger_id=$1 AND status='CONFIRMED' AND trip_id<>$2
-        AND planned_pickup_time<$4 AND planned_dropoff_time>$3 LIMIT 1`,[enrollment.passengerId,trip.id,route.pickup.plannedAt,route.dropoff.plannedAt]);
-      if(overlap.length) return this.block(manager,c,'PASSENGER_SCHEDULE_CONFLICT');
-    }
+    const overlap = await findPassengerScheduleConflict(
+      manager, enrollment.passengerId, trip.id, route.pickup.plannedAt, route.dropoff.plannedAt,
+    );
+    if (overlap) return this.block(manager, c, 'PASSENGER_SCHEDULE_CONFLICT');
     if(!existing) {
       const terminal=await manager.findOne(Booking,{where:{passengerId:enrollment.passengerId,tripId:trip.id},order:{requestedAt:'DESC'}});
       if(terminal) return this.block(manager,c,'EXISTING_BOOKING');

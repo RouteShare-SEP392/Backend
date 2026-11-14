@@ -3,6 +3,10 @@ import { PublicationMode } from '../recurring-work.types';
 registerEnumType(PublicationMode,{name:'RecurringPublicationMode'});
 @ObjectType()
 export class RecurringTemplateView {
+  @Field(() => [String], { nullable: true }) restStopNames?: string[];
+  @Field(() => Int, { nullable: true }) estimatedDurationMinutes?: number;
+  @Field(() => Int, { nullable: true }) approvedEnrollmentCount?: number;
+  @Field(() => Int, { nullable: true }) pendingEnrollmentCount?: number;
   @Field(() => ID) id: string;
   @Field(() => Int) version: number;
   @Field(() => [Int]) weekdays: number[];

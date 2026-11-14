@@ -34,6 +34,7 @@ export class BookingDto {
   @Field(() => ID) id: string;
   @Field(() => String) bookingCode: string;
   @Field(() => ID) tripId: string;
+  @Field(() => Boolean, { nullable: true }) isRecurringTrip?: boolean;
   @Field(() => BookingStatus) status: BookingStatus;
   @Field(() => Int) seatsBooked: number;
   @Field(() => String, { nullable: true }) estimatedTotalAmount: string | null;

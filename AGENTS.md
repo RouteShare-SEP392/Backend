@@ -1,11 +1,13 @@
 # RouteShare Backend - Agent Rules
 
+- For approved recurring enrollments, passengers may request weekday changes within the driver template through the enrollment card menu. Keep one pending revision per enrollment and preserve the approved weekdays until the owner driver approves the latest revision. Rejection preserves the approved schedule. Approval applies the selected weekdays to future booking work, evaluates eligible already-published trips for newly added weekdays under the existing booking mode, and preserves bookings already created. An empty weekday selection uses the separate stop action.
+
 ## Scope and source of truth
 
 - Keep AGENTS.md and master-context prose in English; keep agent instructions concise and preserve exact Vietnamese product strings as quoted examples. Store detailed business rules, formulas, UI flows, feature status, and examples in ROUTESHARE_MASTER_CONTEXT.md or existing design documents; do not append a feature diary here.
 - Before architecture, database, API, business logic, or implementation decisions, consult the relevant sections of [ROUTESHARE_MASTER_CONTEXT.md](./ROUTESHARE_MASTER_CONTEXT.md). Confirm business changes with the user and update the master context immediately.
 - Persist confirmed durable constraints in the workspace/root and affected repository AGENTS.md and master context, including Backend when applicable. Keep instruction summaries brief; do not duplicate full specifications.
-- RouteShare shares costs on existing private trips with spare seats. Passengers pay only for their traveled segments; the platform fee is deducted from driver settlement.
+- RouteShare shares costs on existing private trips with spare seats. Passengers pay only for their traveled segments. The platform fee is added to the booking base before applying the driver-funded discount.
 - The driver-entered rate is the total passenger share per km, excluding the driver's own cost. Divide each segment's shared cost among actual passengers, excluding the driver and absent passengers. Empty segments incur no passenger charge.
 
 ## Working agreement
@@ -93,7 +95,7 @@
 
 - Journey reviews target the booking holder per booking: passengers may review after verified ALIGHT; drivers review eligible boarded bookings individually after trip completion via one batch UI. Reviews are optional, require explicit stars, exclude canceled/absent bookings and must be authorized/deduplicated server-side. See master context; implementation is development-gated pending native acceptance.
 
-- Platform fee defaults to 10% per booking through system settings; snapshot the rate when publishing and deduct it from driver settlement. See master context.
+- Platform fee defaults to 10% per booking through system settings; snapshot the rate when publishing and add the fee before applying the driver-funded discount. See master context.
 - Driver active panels use a compact expandable sheet with visible pending-request count; passenger phone/avatar projection is owner-driver-only. Preserve shared map defaults; see master context.
 
 - Booking appointments come from the accepted, server-validated pickup preview; search time and live ETA must never overwrite them. See master context.
@@ -130,3 +132,5 @@
 - “Khách quen” shows up to five recent eligible passengers who have no saved preference with the current driver, ordered by their latest verified ALIGHT. Show avatar, name, verified shared ride count and latest shared date for suggestions and saved passengers. Show the effective discount once with a tag icon for saved passengers and reuse the discount form for direct addition or editing. Keep saved preferences, including disabled ones, in the saved list.
 
 - Recurring template deletion archives the owner's template, stops future publication and reminders, and sends each affected passenger one notice. Preserve existing trips and bookings.
+
+- Show schedule conflicts as soon as the driver selects a vehicle and departure with a known route ETA, or the passenger has a pickup/dropoff ETA. Revalidate at write time. Driver and vehicle trips use the existing inclusive 30-minute buffer. Passenger bookings check against confirmed pickup-to-dropoff intervals without that buffer. Unpublished recurring templates do not reserve time.

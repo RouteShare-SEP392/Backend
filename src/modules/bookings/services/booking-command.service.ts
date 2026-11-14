@@ -1,3 +1,4 @@
+import { assertPassengerScheduleAvailable } from "./passenger-schedule";
 import { availableWithPriority } from '../../trips/engines/recurring-priority.engine';
 import { readRecurringPriority, lockRecurringTripFence, lockPassengerSchedule, consumeConfirmedRecurringRights } from '../../trips/services/recurring/recurring-priority-data';
 import { BookingWriterService } from './booking-writer.service';
@@ -201,6 +202,7 @@ export class BookingCommandService {
       if (action !== "cancel" && clock >= booking.plannedPickupTime)
         throw new ConflictException("Đã qua thời gian đón dự kiến.");
       if (action === "confirm" && booking.status === BookingStatus.PENDING) {
+        await assertPassengerScheduleAvailable(manager, booking.passengerId, trip.id, booking.plannedPickupTime, booking.plannedDropoffTime);
         if (
           trip.status !== TripStatus.PUBLISHED &&
           trip.status !== TripStatus.IN_PROGRESS
@@ -240,7 +242,11 @@ export class BookingCommandService {
           await fareSpans(manager, spans),
           confirmed,
           booking.seatsBooked,
-        ), Number(booking.discountPercent ?? 0));
+        ), Number(booking.discountPercent ?? 0),
+          trip.status === TripStatus.IN_PROGRESS && trip.journeyFarePolicyVersion !== 2
+            ? "0"
+            : trip.platformFeePercentSnapshot ?? "10",
+        );
         const work = await this.applyTransition(
           manager,
           booking,

@@ -17,6 +17,9 @@ const FIELDS = `CASE WHEN b.fare_status<>'FINALIZED' THEN 'UNFINALIZED' WHEN b.n
  b.base_amount AS "baseAmount", b.discount_percent AS "discountPercent", b.discount_amount AS "discountAmount",
  (SELECT occurred_at FROM booking_stop_events e WHERE e.booking_id=b.id AND event_type='BOARD') AS "boardedAt",
  (SELECT occurred_at FROM booking_stop_events e WHERE e.booking_id=b.id AND event_type='ALIGHT') AS "alightedAt",b.id,b.booking_code AS "bookingCode",b.trip_id AS "tripId",b.status,
+ EXISTS(SELECT 1 FROM recurring_trip_occurrences o WHERE o.current_trip_id=b.trip_id
+   UNION ALL SELECT 1 FROM trip_changes c WHERE c.trip_id=b.trip_id
+   AND c.before_values#>>'{recurring,templateId}' IS NOT NULL) AS "isRecurringTrip",
   b.seats_booked AS "seatsBooked",b.estimated_total_amount AS "estimatedTotalAmount",
   b.planned_pickup_time AS "plannedPickupTime",b.original_accepted_pickup_time AS "originalAcceptedPickupTime",t.replacement_trip_id AS "replacementTripId",b.planned_dropoff_time AS "plannedDropoffTime",
   b.pickup_label AS "pickupLabel",b.dropoff_label AS "dropoffLabel",
@@ -53,9 +56,9 @@ function actorFields(actorParameter:string):string {
     CASE WHEN t.driver_id=${actorParameter} THEN b.platform_fee END AS "platformFee",
     CASE WHEN t.driver_id=${actorParameter} THEN b.driver_earnings END AS "driverEarnings",
     CASE WHEN t.driver_id=${actorParameter} THEN (SELECT jsonb_build_object('enrollmentId',e.id,'status',e.status,'mode',e.mode)
-    FROM recurring_trip_enrollments e WHERE e.passenger_id=b.passenger_id AND (
-      EXISTS(SELECT 1 FROM recurring_trip_occurrences o WHERE o.template_id=e.template_id AND o.current_trip_id=t.id)
-      OR EXISTS(SELECT 1 FROM recurring_trip_enrollment_occurrences r WHERE r.enrollment_id=e.id AND r.booking_id=b.id))
+    FROM recurring_trip_enrollments e WHERE e.passenger_id=b.passenger_id AND EXISTS(
+      SELECT 1 FROM recurring_trip_enrollment_occurrences r WHERE r.enrollment_id=e.id AND r.booking_id=b.id
+    )
     ORDER BY e.created_at DESC,e.id DESC LIMIT 1) ELSE NULL END AS "recurringEnrollment"`;
 }
 

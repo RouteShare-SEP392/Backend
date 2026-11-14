@@ -76,6 +76,8 @@ export class RecurringTripsService {
       version: template.version,
       weekdays: template.weekdays,
       localTime: template.localTime,
+      restStopNames: (template.prepared.input.waypoints ?? []).map((stop) => stop.stopName),
+      estimatedDurationMinutes: template.prepared.schedule?.totalDurationMinutes,
       originName: template.prepared.input.origin.stopName,
       destinationName: template.prepared.input.destination.stopName,
       publicationMode:template.publicationMode,
@@ -103,7 +105,22 @@ export class RecurringTripsService {
     const rows = await this.db
       .getRepository(RecurringTripTemplate)
       .find({ where: { ownerId, archivedAt: IsNull() }, order: { updatedAt: "DESC" }, take: 100 });
-    return rows.map((row) => this.view(row));
+    if (!rows.length) return [];
+    const counts: { templateId: string; pending: number; approved: number }[] = await this.db.query(
+      `SELECT template_id AS "templateId",
+         (count(*) FILTER (WHERE status = 'PENDING_APPROVAL' OR (status = 'APPROVED' AND pending_weekdays IS NOT NULL)))::int AS pending,
+         (count(*) FILTER (WHERE status = 'APPROVED'))::int AS approved
+       FROM recurring_trip_enrollments
+       WHERE template_id = ANY($1::uuid[]) AND status IN ('PENDING_APPROVAL', 'APPROVED')
+       GROUP BY template_id`,
+      [rows.map((row) => row.id)],
+    );
+    const countsByTemplate = new Map(counts.map((row) => [row.templateId, row]));
+    return rows.map((row) => ({
+      ...this.view(row),
+      pendingEnrollmentCount: countsByTemplate.get(row.id)?.pending ?? 0,
+      approvedEnrollmentCount: countsByTemplate.get(row.id)?.approved ?? 0,
+    }));
   }
   async draft(
     ownerId: string,

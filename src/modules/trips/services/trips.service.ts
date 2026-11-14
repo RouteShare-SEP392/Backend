@@ -1,6 +1,8 @@
 import { TripLifecycleSchedulerService } from "./lifecycle/trip-lifecycle-scheduler.service";
 import { attachRecurringTripTags } from './recurring/recurring-trip-tags';
 import {
+  BadRequestException,
+  ForbiddenException,
   Injectable,
   NotFoundException,
   Optional,
@@ -9,6 +11,7 @@ import {
 } from "@nestjs/common";
 import { DataSource, EntityManager } from "typeorm";
 import { CreateTripInput } from "../dto/create-trip.input";
+import { Vehicle } from "../../vehicles/entities/vehicle.entity";
 import { Trip } from "../entities/trip.entity";
 import { TripStatus } from "../enums/trip-status.enum";
 
@@ -39,6 +42,20 @@ export class TripsService {
     }
     await this.lifecycle?.scheduleTripLifecycleJobs(trip, driverId);
     return trip;
+  }
+  async previewScheduleConflict(driverId: string, vehicleId: string, departure: Date, arrival: Date): Promise<string | null> {
+    if (arrival <= departure) throw new BadRequestException("Giờ đến dự kiến phải sau giờ xuất phát.");
+    const vehicle = await this.dataSource.getRepository(Vehicle).findOne({
+      where: { id: vehicleId, driverProfile: { userId: driverId } },
+    });
+    if (!vehicle) throw new ForbiddenException("Bạn không sở hữu phương tiện này.");
+    try {
+      await this.validateNoScheduleConflict(driverId, vehicleId, departure, arrival);
+      return null;
+    } catch (error) {
+      if (error instanceof BadRequestException) return error.message;
+      throw error;
+    }
   }
   async validateNoScheduleConflict(
     driverId: string,

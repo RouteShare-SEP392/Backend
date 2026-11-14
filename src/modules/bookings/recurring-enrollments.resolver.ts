@@ -1,3 +1,4 @@
+import { UpdateRecurringWeekdaysInput } from './dto/recurring-enrollment.input';
 import { UseGuards } from '@nestjs/common';
 import { Args, ID, Int, Query, Mutation, Resolver } from '@nestjs/graphql';
 import { GqlJwtGuard } from '../../common/guards/gql-jwt.guard';
@@ -16,6 +17,10 @@ import { RecurringEnrollmentPage, RecurringEnrollmentDatePage, RecurringEnrollme
 export class RecurringEnrollmentsResolver {
   constructor(private readonly enrollments:RecurringEnrollmentService,private readonly bookings:RecurringBookingService,
     private readonly cancellations:RecurringEnrollmentCancellationService,private readonly queries:RecurringEnrollmentQueryService) {}
+  @Query(()=>RecurringEnrollmentView,{nullable:true})
+  myActiveRecurringEnrollment(@CurrentUser('id') passengerId:string,@Args('templateId',{type:()=>ID}) templateId:string) {
+    return this.queries.activeForTemplate(passengerId,templateId);
+  }
   @Query(()=>RecurringEnrollmentView)
   recurringEnrollment(@CurrentUser('id') actorId:string,@Args('enrollmentId',{type:()=>ID}) enrollmentId:string) {
     return this.queries.detail(actorId,enrollmentId);
@@ -36,6 +41,10 @@ export class RecurringEnrollmentsResolver {
   @Query(()=>[RecurringEnrollmentExceptionView])
   recurringEnrollmentExceptions(@CurrentUser('id') actorId:string,@Args('enrollmentId',{type:()=>ID}) enrollmentId:string) {
     return this.queries.exceptions(actorId,enrollmentId);
+  }
+  @Mutation(()=>RecurringEnrollmentView)
+  updateRecurringWeekdays(@CurrentUser('id') passengerId:string,@Args('input') input:UpdateRecurringWeekdaysInput) {
+    return this.enrollments.updateWeekdays(passengerId,input);
   }
   @Mutation(()=>RecurringEnrollmentView)
   requestRecurringEnrollment(@CurrentUser('id') passengerId:string,@Args('input') input:RequestRecurringEnrollmentInput) {
