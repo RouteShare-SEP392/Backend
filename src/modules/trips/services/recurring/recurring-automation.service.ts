@@ -218,7 +218,7 @@ export class RecurringAutomationService {
               if(reviewable.length!==dates.length) outcome={state:'BLOCKED',tripIds:[],reasonCode:'SCHEDULE_CONFLICT'};
               else {
                 notices=await this.notice(manager,work,template,RECURRING_PUBLICATION_NOTICES.REMINDER,'Xem lịch định kỳ tiếp theo',
-                  `Có ${dates.length} ngày mới cần xem và xác nhận: ${dates.join(', ')}. Chưa có chuyến nào được đăng từ lời nhắc này.`);
+                  `Có ${dates.length} ngày mới cần xem và xác nhận: ${dates.join(', ')}. Mở lịch mới nhất để kiểm tra các ngày còn đăng được. Chưa có chuyến nào được đăng từ lời nhắc này.`);
                 outcome={state:'REMINDED',tripIds:[]};
               }
             }
