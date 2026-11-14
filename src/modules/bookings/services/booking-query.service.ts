@@ -17,6 +17,9 @@ const FIELDS = `CASE WHEN b.fare_status<>'FINALIZED' THEN 'UNFINALIZED' WHEN b.n
  b.base_amount AS "baseAmount", b.discount_percent AS "discountPercent", b.discount_amount AS "discountAmount",
  (SELECT occurred_at FROM booking_stop_events e WHERE e.booking_id=b.id AND event_type='BOARD') AS "boardedAt",
  (SELECT occurred_at FROM booking_stop_events e WHERE e.booking_id=b.id AND event_type='ALIGHT') AS "alightedAt",b.id,b.booking_code AS "bookingCode",b.trip_id AS "tripId",b.status,
+ EXISTS(SELECT 1 FROM recurring_trip_occurrences o WHERE o.current_trip_id=b.trip_id
+   UNION ALL SELECT 1 FROM trip_changes c WHERE c.trip_id=b.trip_id
+   AND c.before_values#>>'{recurring,templateId}' IS NOT NULL) AS "isRecurringTrip",
   b.seats_booked AS "seatsBooked",b.estimated_total_amount AS "estimatedTotalAmount",
   b.planned_pickup_time AS "plannedPickupTime",b.original_accepted_pickup_time AS "originalAcceptedPickupTime",t.replacement_trip_id AS "replacementTripId",b.planned_dropoff_time AS "plannedDropoffTime",
   b.pickup_label AS "pickupLabel",b.dropoff_label AS "dropoffLabel",
