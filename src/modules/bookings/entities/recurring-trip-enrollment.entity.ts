@@ -11,6 +11,7 @@ export class RecurringTripEnrollment {
   @Column({type:'integer',default:1}) version: number;
   @Column({name:'template_version',type:'integer'}) templateVersion: number;
   @Column({type:'jsonb'}) scope: RecurringScope;
+  @Column({name:'pending_weekdays',type:'smallint',array:true,nullable:true}) pendingWeekdays: number[] | null;
   @Column({name:'approved_scope',type:'jsonb',nullable:true}) approvedScope: RecurringScope | null;
   @Column({name:'consent_version',type:'integer',default:1}) consentVersion: number;
   @Column({name:'approved_consent_version',type:'integer',nullable:true}) approvedConsentVersion: number | null;

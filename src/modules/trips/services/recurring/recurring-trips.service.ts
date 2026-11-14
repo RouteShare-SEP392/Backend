@@ -108,7 +108,7 @@ export class RecurringTripsService {
     if (!rows.length) return [];
     const counts: { templateId: string; pending: number; approved: number }[] = await this.db.query(
       `SELECT template_id AS "templateId",
-         (count(*) FILTER (WHERE status = 'PENDING_APPROVAL'))::int AS pending,
+         (count(*) FILTER (WHERE status = 'PENDING_APPROVAL' OR (status = 'APPROVED' AND pending_weekdays IS NOT NULL)))::int AS pending,
          (count(*) FILTER (WHERE status = 'APPROVED'))::int AS approved
        FROM recurring_trip_enrollments
        WHERE template_id = ANY($1::uuid[]) AND status IN ('PENDING_APPROVAL', 'APPROVED')

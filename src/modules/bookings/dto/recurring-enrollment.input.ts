@@ -59,3 +59,8 @@ export class CancelRecurringBookingsInput {
   @Field(()=>ID) @IsUUID() previewToken:string;
   @Field(()=>[ID]) @IsArray() @ArrayMinSize(1) @ArrayMaxSize(100) @ArrayUnique() @IsUUID(undefined,{each:true}) bookingIds:string[];
 }
+
+@InputType()
+export class UpdateRecurringWeekdaysInput extends EnrollmentMutationInput {
+  @Field(()=>[Int]) @IsArray() @IsInt({each:true}) weekdays:number[];
+}

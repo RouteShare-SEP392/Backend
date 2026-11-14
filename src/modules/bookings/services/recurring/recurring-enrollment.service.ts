@@ -2,6 +2,8 @@ import { BadRequestException, ConflictException, ForbiddenException, HttpExcepti
 import { DataSource, EntityManager, In } from 'typeorm';
 import { randomUUID } from 'crypto';
 import { RECURRING_ENROLLMENT_NOTICES } from '../../recurring/recurring-enrollment-notices';
+import { RecurringPriorityService } from '../../../trips/services/recurring/recurring-priority.service';
+import { Trip } from '../../../trips/entities/trip.entity';
 import { RecurringTripTemplate } from '../../../trips/entities/recurring-trip-template.entity';
 import { SettingsService } from '../../../settings/services/settings.service';
 import { NotificationDeliveryService, CreatedNotification } from '../../../notifications/services/notification-delivery.service';
@@ -64,10 +66,27 @@ export class RecurringEnrollmentService {
     });
   }
 
+  updateWeekdays(passengerId:string,input:EnrollmentMutation & {weekdays:number[]}) {
+    const weekdays=[...new Set(input.weekdays)].sort();
+    return this.change(passengerId,{...input,weekdays},'UPDATE_WEEKDAYS',async (_manager,row,template)=>{
+      if(row.passengerId!==passengerId) throw new ForbiddenException('Bạn không sở hữu đăng ký này.');
+      if(row.status!==EnrollmentStatus.APPROVED || template.archivedAt)
+        throw new ConflictException('Đăng ký không còn hiệu lực.');
+      if(!weekdays.length || weekdays.some(day=>!template.weekdays.includes(day)))
+        throw new BadRequestException('Chọn ít nhất một thứ tài xế đang chạy.');
+      row.pendingWeekdays=weekdays;
+    });
+  }
   approve(driverId: string,input: EnrollmentMutation): Promise<RecurringTripEnrollment> {
     return this.change(driverId,input,'APPROVE',async (manager,row,template) => {
       if(template.ownerId!==driverId) throw new ForbiddenException('Chỉ tài xế sở hữu lịch được duyệt.');
-      if(![EnrollmentStatus.PENDING_APPROVAL,EnrollmentStatus.NEEDS_CONSENT].includes(row.status)) throw new ConflictException('Đăng ký không còn chờ duyệt.');
+      const revision=row.status===EnrollmentStatus.APPROVED && row.pendingWeekdays;
+      if(revision) {
+        if(revision.some(day=>!template.weekdays.includes(day))) throw new ConflictException('Mẫu lịch đã thay đổi. Vui lòng tải lại.');
+        row.scope={...row.scope,weekdays:revision};
+        row.pendingWeekdays=null;
+      }
+      if(!revision && ![EnrollmentStatus.PENDING_APPROVAL,EnrollmentStatus.NEEDS_CONSENT].includes(row.status)) throw new ConflictException('Đăng ký không còn chờ duyệt.');
       if(row.scope.routeFingerprint!==templateRouteFingerprint(template) || row.scope.vehicleType!==template.prepared.vehicle.vehicleType)
         throw new ConflictException('Chặng hoặc xe đã thay đổi; khách cần xác nhận lại.');
       const policy=await this.settings.getAppSettings(manager);
@@ -77,13 +96,14 @@ export class RecurringEnrollmentService {
         approved.filter(item=>item.id!==row.id && item.approvedScope && item.routePositions).map(item=>({weekdays:item.approvedScope.weekdays.filter(day=>template.weekdays.includes(day)),seatsBooked:item.seatsBooked,positions:item.routePositions}))))
         throw new ConflictException('Số khách định kỳ vượt ghế trên chặng trùng nhau.');
       row.approvedScope=structuredClone(row.scope);row.approvedConsentVersion=row.consentVersion;
-      row.status=EnrollmentStatus.APPROVED;row.approvedAt=await this.now(manager);row.templateVersion=template.version;
+      row.status=EnrollmentStatus.APPROVED;row.approvedAt=revision ? row.approvedAt : await this.now(manager);row.templateVersion=template.version;
     });
   }
   reject(driverId: string,input: EnrollmentMutation & {explanation?:string}): Promise<RecurringTripEnrollment> {
     if(input.explanation && input.explanation.trim().length>200) throw new BadRequestException('Lý do tối đa 200 ký tự.');
     return this.change(driverId,input,'REJECT',async (_manager,row,template) => {
       if(template.ownerId!==driverId) throw new ForbiddenException('Chỉ tài xế sở hữu lịch được từ chối.');
+      if(row.status===EnrollmentStatus.APPROVED && row.pendingWeekdays) { row.pendingWeekdays=null; return; }
       if(row.status!==EnrollmentStatus.PENDING_APPROVAL) throw new ConflictException('Đăng ký không còn chờ duyệt.');
       row.status=EnrollmentStatus.REJECTED;
     });
@@ -133,6 +153,25 @@ export class RecurringEnrollmentService {
       await apply(manager,row,template);
       row.version+=1;
       await manager.save(row);
+      if(operation==='APPROVE' && before.pendingWeekdays) {
+        await manager.query(`UPDATE recurring_trip_enrollment_occurrences r
+          SET released_at=clock_timestamp(),release_reason='CONSENT_INVALIDATED',state='OBSOLETE',updated_at=clock_timestamp()
+          FROM recurring_trip_occurrences o WHERE r.occurrence_id=o.id AND r.enrollment_id=$1
+          AND r.booking_id IS NULL AND r.released_at IS NULL AND NOT (EXTRACT(DOW FROM o.local_date)::int=ANY($2::int[]))`,[row.id,row.scope.weekdays]);
+      }
+      if(operation==='APPROVE' && (before.pendingWeekdays || row.mode===EnrollmentMode.AUTO_BOOK)) {
+        const upcoming: { id:string; tripId:string }[] = await manager.query(`SELECT o.id,t.id AS "tripId"
+          FROM recurring_trip_occurrences o JOIN trips t ON t.id=o.current_trip_id
+          WHERE o.template_id=$1 AND t.status='PUBLISHED' AND t.departure_time>clock_timestamp()
+            AND EXTRACT(DOW FROM o.local_date)::int=ANY($2::int[])
+          ORDER BY t.departure_time,t.id`,[template.id,before.pendingWeekdays ? row.scope.weekdays.filter(day=>!before.scope.weekdays.includes(day)) : row.scope.weekdays]);
+        const priority=new RecurringPriorityService();
+        const policy=await this.settings.getAppSettings(manager);
+        for(const occurrence of upcoming) {
+          const trip=await manager.findOneByOrFail(Trip,{id:occurrence.tripId});
+          await priority.initialize(manager,trip,occurrence.id,row.approvedAt,policy,row.id);
+        }
+      }
       await recordEnrollmentChange(manager,actorId,input.clientRequestId,fingerprint,operation,before,row,
         operation==='REJECT' && 'explanation' in input && typeof input.explanation==='string'?{explanation:input.explanation.trim()}:undefined);
       if(operation==='CONSENT') await manager.query(`UPDATE recurring_trip_enrollment_occurrences SET released_at=clock_timestamp(),release_reason='CONSENT_INVALIDATED',state='OBSOLETE',updated_at=clock_timestamp()

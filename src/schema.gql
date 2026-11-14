@@ -628,6 +628,7 @@ type Mutation {
   updateProfile(input: UpdateProfileInput!): User!
   updateRecurringEnrollmentMode(input: ChangeRecurringEnrollmentModeInput!): RecurringEnrollmentView!
   updateRecurringSchedule(input: UpdateRecurringScheduleInput!): RecurringTemplateView!
+  updateRecurringWeekdays(input: UpdateRecurringWeekdaysInput!): RecurringEnrollmentView!
   updateSystemSettings(input: UpdateSystemSettingsInput!): AppSettings!
   updateTripPosition(input: DriverPositionInput!, tripId: ID!): String!
 
@@ -716,7 +717,6 @@ input PublishRecurringBatchInput {
 }
 
 type Query {
-  myActiveRecurringEnrollment(templateId: ID!): RecurringEnrollmentView
   activeTrip(bookingId: ID, tripId: ID!): ActiveTripView!
 
   """Dành cho Admin: Lấy danh sách giấy tờ tài xế đang chờ duyệt"""
@@ -1013,6 +1013,7 @@ type RecurringEnrollmentView {
   passengerAvatarUrl: String
   passengerId: ID!
   passengerName: String
+  pendingWeekdays: [Int!]
   retainedUpcomingDates: [String!]
   scope: RecurringScopeView!
   status: RecurringEnrollmentStatus!
@@ -1224,7 +1225,6 @@ type RepeatPassengerPreference {
 }
 
 input RequestRecurringEnrollmentInput {
-  expectedEnrollmentVersion: Int
   clientRequestId: String!
   expectedEnrollmentVersion: Int
   expectedVersion: Int!
@@ -1631,6 +1631,13 @@ input UpdateRecurringScheduleInput {
   expectedVersion: Int!
   localTime: String!
   templateId: ID!
+  weekdays: [Int!]!
+}
+
+input UpdateRecurringWeekdaysInput {
+  clientRequestId: String!
+  enrollmentId: ID!
+  expectedVersion: Int!
   weekdays: [Int!]!
 }
 

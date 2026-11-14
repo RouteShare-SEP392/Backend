@@ -6,7 +6,7 @@ import { RecurringTripTemplate } from '../../../trips/entities/recurring-trip-te
 import { recurringPage, recurringPageInput } from '../../../trips/utils/recurring-page';
 
 const ENROLLMENT_SELECT=`e.id,e.template_id AS "templateId",e.passenger_id AS "passengerId",e.mode,e.status,e.version,
-  e.template_version AS "templateVersion",e.scope,e.approved_scope AS "approvedScope",e.created_at AS "createdAt",e.approved_at AS "approvedAt",e.stopped_at AS "stoppedAt",
+  e.template_version AS "templateVersion",e.scope,e.pending_weekdays AS "pendingWeekdays",e.approved_scope AS "approvedScope",e.created_at AS "createdAt",e.approved_at AS "approvedAt",e.stopped_at AS "stoppedAt",
   (e.stopped_by=t.owner_id) AS "stoppedByDriver",
   (t.archived_at IS NULL AND NOT EXISTS(
     SELECT 1 FROM recurring_trip_occurrences o JOIN trips p ON p.id=o.current_trip_id

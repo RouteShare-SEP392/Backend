@@ -23,7 +23,7 @@ import { readRecurringPriority } from './recurring-priority-data';
 
 @Injectable()
 export class RecurringPriorityService {
-  async initialize(manager:EntityManager,trip:Trip,occurrenceId:string,publishedAt:Date,policy:AppSettings):Promise<void> {
+  async initialize(manager:EntityManager,trip:Trip,occurrenceId:string,publishedAt:Date,policy:AppSettings, approvedEnrollmentId?:string):Promise<void> {
     const occurrence=await manager.findOneBy(RecurringTripOccurrence,{id:occurrenceId});
     if(!occurrence || occurrence.currentTripId!==trip.id) throw new ConflictException('Lần chạy định kỳ không khớp chuyến.');
     const template=await manager.findOne(RecurringTripTemplate,{where:{id:occurrence.templateId},lock:{mode:'pessimistic_write'}});
@@ -32,7 +32,7 @@ export class RecurringPriorityService {
     if(current.status!==TripStatus.PUBLISHED) return;
     const publication=new Date(occurrence.publishedAt??current.createdAt??publishedAt);
     const rows=(await manager.find(RecurringTripEnrollment,{where:{templateId:template.id,status:In([EnrollmentStatus.APPROVED,EnrollmentStatus.NEEDS_CONSENT,EnrollmentStatus.PENDING_APPROVAL])},order:{id:'ASC'}}))
-      .filter(row=>row.approvedScope && row.approvedAt && row.approvedAt<=publication && row.createdAt<=publication);
+      .filter(row=>row.approvedScope && row.approvedAt && (approvedEnrollmentId ? row.id===approvedEnrollmentId : row.approvedAt<=publication && row.createdAt<=publication));
     const weekday=new Date(`${occurrence.localDate}T12:00:00+07:00`).getUTCDay();
     const selected=rows.filter(row=>row.approvedScope.weekdays.includes(weekday) && row.scope.weekdays.includes(weekday));
     if(!selected.length) return;
@@ -52,7 +52,7 @@ export class RecurringPriorityService {
     const positions=await projectSavedPositions(manager,current.id,requests,policy.maxSearchRadiusMeters);
     const active:PriorityRight[]=[...(priorities.get(current.id)?.rights??[])];
     const [{now}]=await manager.query('SELECT clock_timestamp() AS now');
-    const until=new Date(Math.min(publication.getTime()+policy.recurringPassengerPriorityMinutes*60000,current.departureTime.getTime()));
+    const until=new Date(Math.min((approvedEnrollmentId ? new Date(now).getTime() : publication.getTime())+policy.recurringPassengerPriorityMinutes*60000,current.departureTime.getTime()));
     const dated:RecurringTripEnrollmentOccurrence[]=[];
     for(const row of selected) {
       const pickup=positions.get(`${row.id}:pickup`), dropoff=positions.get(`${row.id}:dropoff`), scope=row.approvedScope;

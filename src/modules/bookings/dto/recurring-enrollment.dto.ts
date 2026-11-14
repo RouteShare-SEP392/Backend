@@ -22,6 +22,7 @@ export class RecurringScopeView {
 }
 @ObjectType()
 export class RecurringEnrollmentView {
+  @Field(()=>[Int],{nullable:true}) pendingWeekdays?:number[];
   @Field(() => Date, { nullable: true }) nextBookedDropoffAt?: Date;
   @Field(() => String, { nullable: true }) driverName?: string;
   @Field(() => String, { nullable: true }) driverAvatarUrl?: string;
