@@ -6,6 +6,18 @@ import { recurringPage, recurringPageInput } from '../../../trips/utils/recurrin
 
 const ENROLLMENT_SELECT=`e.id,e.template_id AS "templateId",e.passenger_id AS "passengerId",e.mode,e.status,e.version,
   e.template_version AS "templateVersion",e.scope,e.approved_scope AS "approvedScope",e.created_at AS "createdAt",e.approved_at AS "approvedAt",e.stopped_at AS "stoppedAt",
+  (e.stopped_by=t.owner_id) AS "stoppedByDriver",
+  (t.archived_at IS NULL AND NOT EXISTS(
+    SELECT 1 FROM recurring_trip_occurrences o JOIN trips p ON p.id=o.current_trip_id
+    WHERE o.template_id=t.id AND p.status='PUBLISHED' AND p.departure_time>clock_timestamp()
+  )) AS "waitingForTrips",
+  ARRAY(SELECT DISTINCT to_char(o.local_date,'YYYY-MM-DD')
+    FROM recurring_trip_enrollment_occurrences r
+    JOIN recurring_trip_occurrences o ON o.id=r.occurrence_id
+    JOIN bookings b ON b.id=r.booking_id
+    WHERE r.enrollment_id=e.id AND b.status IN ('PENDING','CONFIRMED')
+      AND b.planned_pickup_time>clock_timestamp()
+    ORDER BY 1) AS "retainedUpcomingDates",
   u.full_name AS "passengerName",t.prepared#>>'{input,origin,stopName}' AS "originName",t.prepared#>>'{input,destination,stopName}' AS "destinationName",
   to_char(e.created_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS cursor_time`;
 @Injectable()

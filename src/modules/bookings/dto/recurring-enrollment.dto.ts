@@ -22,6 +22,9 @@ export class RecurringScopeView {
 }
 @ObjectType()
 export class RecurringEnrollmentView {
+  @Field(() => [String], { nullable: true }) retainedUpcomingDates?: string[];
+  @Field(() => Boolean, { nullable: true }) stoppedByDriver?: boolean;
+  @Field(() => Boolean, { nullable: true }) waitingForTrips?: boolean;
   @Field(()=>ID) id:string;
   @Field(()=>ID) templateId:string;
   @Field(()=>ID) passengerId:string;

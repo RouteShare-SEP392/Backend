@@ -56,9 +56,9 @@ function actorFields(actorParameter:string):string {
     CASE WHEN t.driver_id=${actorParameter} THEN b.platform_fee END AS "platformFee",
     CASE WHEN t.driver_id=${actorParameter} THEN b.driver_earnings END AS "driverEarnings",
     CASE WHEN t.driver_id=${actorParameter} THEN (SELECT jsonb_build_object('enrollmentId',e.id,'status',e.status,'mode',e.mode)
-    FROM recurring_trip_enrollments e WHERE e.passenger_id=b.passenger_id AND (
-      EXISTS(SELECT 1 FROM recurring_trip_occurrences o WHERE o.template_id=e.template_id AND o.current_trip_id=t.id)
-      OR EXISTS(SELECT 1 FROM recurring_trip_enrollment_occurrences r WHERE r.enrollment_id=e.id AND r.booking_id=b.id))
+    FROM recurring_trip_enrollments e WHERE e.passenger_id=b.passenger_id AND EXISTS(
+      SELECT 1 FROM recurring_trip_enrollment_occurrences r WHERE r.enrollment_id=e.id AND r.booking_id=b.id
+    )
     ORDER BY e.created_at DESC,e.id DESC LIMIT 1) ELSE NULL END AS "recurringEnrollment"`;
 }
 
