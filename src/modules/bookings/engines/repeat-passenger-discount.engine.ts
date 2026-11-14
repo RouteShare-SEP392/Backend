@@ -7,5 +7,6 @@ export function effectiveRepeatPassengerRate(saved: number, cap: number, fee: st
 }
 
 export function discountedEstimate(base: string, rate: number, fee: string): string {
-  return applyFarePolicy(base, String(rate), fee).totalAmount;
+  const total = applyFarePolicy(base, String(rate), fee).totalAmount;
+  return (Math.round(Number(total) / 100) * 100).toFixed(2);
 }

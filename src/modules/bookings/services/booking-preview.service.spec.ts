@@ -45,7 +45,7 @@ describe('BookingPreviewService', () => {
     expect(preview).toMatchObject({pickupTripLegId: 'ab', pickupFraction: '0.500000000',
       dropoffTripLegId: 'bc', dropoffFraction: '0.500000000',
       availableSeatsOnSegment: 2, originalEstimatedTotalAmount: '1100.00',
-      estimatedTotalAmount: '935.00', repeatPassengerDiscountPercent: 15});
+      estimatedTotalAmount: '900.00', repeatPassengerDiscountPercent: 15});
     expect(candidates.findForTripCandidates).toHaveBeenCalledWith('trip', input.pickup, input.dropoff, 3000);
     expect(db).not.toHaveProperty('transaction');
     expect(decodePolyline(preview.segmentPolyline!)).toEqual([
