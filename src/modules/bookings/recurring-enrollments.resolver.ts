@@ -16,6 +16,10 @@ import { RecurringEnrollmentPage, RecurringEnrollmentDatePage, RecurringEnrollme
 export class RecurringEnrollmentsResolver {
   constructor(private readonly enrollments:RecurringEnrollmentService,private readonly bookings:RecurringBookingService,
     private readonly cancellations:RecurringEnrollmentCancellationService,private readonly queries:RecurringEnrollmentQueryService) {}
+  @Query(()=>RecurringEnrollmentView,{nullable:true})
+  myActiveRecurringEnrollment(@CurrentUser('id') passengerId:string,@Args('templateId',{type:()=>ID}) templateId:string) {
+    return this.queries.activeForTemplate(passengerId,templateId);
+  }
   @Query(()=>RecurringEnrollmentView)
   recurringEnrollment(@CurrentUser('id') actorId:string,@Args('enrollmentId',{type:()=>ID}) enrollmentId:string) {
     return this.queries.detail(actorId,enrollmentId);

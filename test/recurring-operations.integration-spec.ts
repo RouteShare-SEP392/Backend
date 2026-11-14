@@ -23,6 +23,7 @@ import { RecurringAutomationService } from '../src/modules/trips/services/recurr
 import { PublicationMode, RecurringWorkKind } from '../src/modules/trips/recurring-work.types';
 import { RecurringTripTemplate } from '../src/modules/trips/entities/recurring-trip-template.entity';
 import { RecurringCalendarService } from '../src/modules/trips/services/recurring/recurring-calendar.service';
+import { StorageService } from '../src/core/storage/storage.service';
 import { RecurringEnrollmentQueryService } from '../src/modules/bookings/services/recurring/recurring-enrollment-query.service';
 import { RecurringAuditService } from '../src/modules/trips/services/recurring/recurring-audit.service';
 import { BookingQueryService } from '../src/modules/bookings/services/booking-query.service';
@@ -950,7 +951,7 @@ it('uses actual occurrence publication time when enrollment approval follows tra
   } finally {if(runner.isTransactionActive)await runner.rollbackTransaction();await runner.release();}
 });
 it('pages only the requested public recurring schedule and binds private enrollment cursors to their JWT owner',async()=>{
-  const {right,enrollmentId}=await protectedRecurringTrip(),calendar=new RecurringCalendarService(db),queries=new RecurringEnrollmentQueryService(db);
+  const {right,enrollmentId}=await protectedRecurringTrip(),calendar=new RecurringCalendarService(db),queries=new RecurringEnrollmentQueryService(db, avatarStorage);
   const own=await queries.detail(passenger.id,enrollmentId);
   const publicPage=await calendar.schedule(passenger.id,own.templateId,1);
   expect(publicPage.items).toHaveLength(1);expect(publicPage.hasNextPage).toBe(true);
@@ -990,6 +991,11 @@ it('retains historical recurring association while the public calendar follows a
   expect(old.recurringOccurrenceId).toBe(right.occurrenceId);expect(current.recurringOccurrenceId).toBe(right.occurrenceId);
   const schedule=await new RecurringCalendarService(db).schedule(passenger.id,current.recurringTemplateId);
   expect(schedule.items.some(row=>row.tripId===current.id)).toBe(true);expect(schedule.items.some(row=>row.tripId===old.id)).toBe(false);
-  const dated=await new RecurringEnrollmentQueryService(db).occurrences(passenger.id,enrollmentId);
+  const dated=await new RecurringEnrollmentQueryService(db, avatarStorage).occurrences(passenger.id,enrollmentId);
   expect(dated.items[0]).toMatchObject({tripId:old.id,currentTripId:current.id,state:'OBSOLETE'});
 });
+
+const avatarStorage = {
+  isGoogleAvatar: () => false,
+  getReadSasUrl: async () => { throw new Error('Storage unavailable in integration tests'); },
+} as unknown as StorageService;

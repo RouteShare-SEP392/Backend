@@ -24,6 +24,7 @@ export class EnrollmentMutationInput {
 }
 @InputType()
 export class RequestRecurringEnrollmentInput {
+  @Field(()=>Int,{nullable:true}) @ValidateIf((_,v)=>v!==undefined) @IsInt() @Min(1) expectedEnrollmentVersion?:number;
   @Field(()=>ID) @IsUUID() templateId:string;
   @Field() @IsUUID() clientRequestId:string;
   @Field(()=>Int) @IsInt() @Min(1) expectedVersion:number;

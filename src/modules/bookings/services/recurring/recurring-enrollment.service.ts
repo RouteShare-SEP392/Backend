@@ -13,7 +13,7 @@ import { templateRouteFingerprint } from '../../../trips/engines/recurring-templ
 import { recurringDemandFits } from '../../engines/recurring-consent.engine';
 import { enrollmentFingerprint, enrollmentReplay, lockEnrollmentRequest, recordEnrollmentChange } from './recurring-enrollment-transaction';
 
-export interface EnrollmentRequest extends MutationIdentity {templateId:string;mode:EnrollmentMode;scope:RecurringScope}
+export interface EnrollmentRequest extends MutationIdentity {templateId:string;expectedEnrollmentVersion?:number;mode:EnrollmentMode;scope:RecurringScope}
 @Injectable()
 export class RecurringEnrollmentService {
   constructor(private readonly db: DataSource,private readonly settings: SettingsService,private readonly delivery: NotificationDeliveryService) {}
@@ -37,6 +37,21 @@ export class RecurringEnrollmentService {
       const policy=await this.settings.getAppSettings(manager);
       const positions=await projectTemplateScope(manager,template,scope,policy.maxSearchRadiusMeters);
       const active=await manager.findOne(RecurringTripEnrollment,{where:{templateId:template.id,passengerId,status:In([EnrollmentStatus.APPROVED,EnrollmentStatus.PENDING_APPROVAL,EnrollmentStatus.NEEDS_CONSENT])}});
+      if(input.expectedEnrollmentVersion !== undefined) {
+        if(!active || active.status !== EnrollmentStatus.PENDING_APPROVAL || active.version !== input.expectedEnrollmentVersion)
+          throw new ConflictException('Đăng ký đã thay đổi. Vui lòng tải lại.');
+        const before=structuredClone(active);
+        active.scope={...scope,routeFingerprint:templateRouteFingerprint(template),vehicleType:template.prepared.vehicle.vehicleType};
+        active.mode=input.mode;
+        active.seatsBooked=scope.seatsBooked;
+        active.routePositions=positions;
+        active.templateVersion=template.version;
+        active.version+=1;
+        active.consentVersion+=1;
+        await manager.save(active);
+        await recordEnrollmentChange(manager,passengerId,input.clientRequestId,fingerprint,'UPDATE_REQUEST',before,active);
+        return {value:active,notices:[]};
+      }
       if(active) throw new ConflictException('Bạn đã có đăng ký cho lịch định kỳ này.');
       const row=manager.create(RecurringTripEnrollment,{
         templateId:template.id,passengerId,mode:input.mode,status:EnrollmentStatus.PENDING_APPROVAL,version:1,templateVersion:template.version,

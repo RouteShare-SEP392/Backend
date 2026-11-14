@@ -22,6 +22,10 @@ export class RecurringScopeView {
 }
 @ObjectType()
 export class RecurringEnrollmentView {
+  @Field(() => Date, { nullable: true }) nextBookedDropoffAt?: Date;
+  @Field(() => String, { nullable: true }) driverName?: string;
+  @Field(() => String, { nullable: true }) driverAvatarUrl?: string;
+  @Field(() => String, { nullable: true }) vehicleModel?: string;
   @Field(() => [String], { nullable: true }) retainedUpcomingDates?: string[];
   @Field(() => Boolean, { nullable: true }) stoppedByDriver?: boolean;
   @Field(() => Boolean, { nullable: true }) waitingForTrips?: boolean;
@@ -37,6 +41,7 @@ export class RecurringEnrollmentView {
   @Field(()=>Date) createdAt:Date;
   @Field(()=>Date,{nullable:true}) approvedAt:Date|null;
   @Field(()=>Date,{nullable:true}) stoppedAt:Date|null;
+  @Field(() => String, { nullable: true }) passengerAvatarUrl?: string | null;
   @Field({nullable:true}) passengerName?:string;
   @Field({nullable:true}) originName?:string;
   @Field({nullable:true}) destinationName?:string;
@@ -66,6 +71,7 @@ export class RecurringEnrollmentDateView {
   @Field(()=>ID) currentTripId:string;
   @Field({nullable:true}) bookingStatus?:string;
   @Field(()=>Date,{nullable:true}) plannedPickupTime?:Date;
+  @Field(()=>Date,{nullable:true}) plannedDropoffTime?:Date;
   @Field(()=>RecurringScopeView) acceptedScope:RecurringScopeView;
 }
 @ObjectType()
