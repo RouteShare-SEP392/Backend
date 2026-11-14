@@ -3,6 +3,7 @@ export const SETTINGS_REGISTRY = {
   recurringPassengerPriorityMinutes: {key: 'recurring.passenger_priority_minutes',defaultValue:360,min:1,max:2147483647,integer:true},
   recurringDriverCheckLocalTime: {key:'recurring.driver_check_local_time',defaultValue:'18:00'},
   recurringDriverReminderLeadMinutes: {key:'recurring.driver_reminder_lead_minutes',defaultValue:2880,min:1,max:10080,integer:true},
+  recurringDriverReminderExpiryMinutes: {key:'recurring.driver_reminder_expiry_minutes',defaultValue:2880,min:1,max:10080,integer:true},
   tripEditCutoffMinutes: {
     key: "trip.edit_cutoff_minutes",
     defaultValue: 30,

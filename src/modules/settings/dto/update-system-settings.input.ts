@@ -10,6 +10,8 @@ export class UpdateSystemSettingsInput {
   recurringDriverCheckLocalTime?: string;
   @Field(() => Int, {nullable:true}) @ValidateIf((_,v)=>v!==undefined) @IsNumber({},numeric)
   recurringDriverReminderLeadMinutes?: number;
+  @Field(() => Int, {nullable:true}) @ValidateIf((_,v)=>v!==undefined) @IsNumber({},numeric)
+  recurringDriverReminderExpiryMinutes?: number;
   @Field(() => Int, { nullable: true })
   @ValidateIf((_, v) => v !== undefined)
   @IsNumber({}, numeric)

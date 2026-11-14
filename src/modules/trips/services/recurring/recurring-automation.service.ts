@@ -197,7 +197,8 @@ export class RecurringAutomationService {
         if(template && !template.archivedAt && template.version===work.templateVersion && template.automationAuthorizationVersion===work.authorizationVersion && template.publicationMode===expectedMode) {
           const now=await this.now(manager),policy=await this.settings.getAppSettings(manager);
           const eligible=recurringDates(template.weekdays,template.localTime,policy.minDepartureLeadMinutes,now.getTime());
-          if(work.dates.some(date=>!eligible.includes(date))) outcome={state:'OBSOLETE',tripIds:[],reasonCode:'STALE_DATES'};
+          if (kind === RecurringWorkKind.SEND_PUBLICATION_REMINDER && now.getTime() >= new Date(work.dueAt).getTime() + policy.recurringDriverReminderExpiryMinutes * 60000) outcome={state:"OBSOLETE",tripIds:[],reasonCode:"REMINDER_EXPIRED"};
+          else if(work.dates.some(date=>!eligible.includes(date))) outcome={state:'OBSOLETE',tripIds:[],reasonCode:'STALE_DATES'};
           else {
             const existing=await manager.find(RecurringTripOccurrence,{where:{templateId:template.id,localDate:In(work.dates)}});
             const dates=work.dates.filter(date=>!existing.some(row=>row.localDate===date));
