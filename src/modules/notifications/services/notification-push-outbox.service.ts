@@ -103,7 +103,7 @@ export class NotificationPushOutboxService {
         const attempt = await this.db.transaction(async (m) => {
           const [lease] = await m.query(
             `SELECT * FROM notification_push_outbox WHERE notification_id=$1 AND fence=$2
-           AND state='LEASED' AND lease_until>now() FOR UPDATE`,
+           AND state='LEASED' AND lease_until>now() AND expires_at>clock_timestamp() FOR UPDATE`,
             [outboxId, fence],
           );
           if (!lease) return null;
@@ -139,9 +139,9 @@ export class NotificationPushOutboxService {
             );
             return null;
           }
-          return { token: token.token, attempts: row.attempts };
+          return { token: token.token, attempts: row.attempts, expiresAt: new Date(lease.expires_at).getTime() };
         });
-        if (!attempt) continue;
+        if (!attempt || Date.now() >= attempt.expiresAt) continue;
         let status: "success" | "invalid" | "transient" | "permanent" =
           "transient";
         let code = "PROVIDER_UNAVAILABLE";
@@ -191,7 +191,7 @@ export class NotificationPushOutboxService {
       }
       const pending = await this.db.transaction(async (m) => {
         const [owned] = await m.query(
-          `SELECT notification_id FROM notification_push_outbox WHERE notification_id=$1 AND fence=$2
+          `SELECT notification_id, expires_at<=clock_timestamp() AS expired FROM notification_push_outbox WHERE notification_id=$1 AND fence=$2
          AND state='LEASED' FOR UPDATE`,
           [outboxId, fence],
         );
@@ -201,7 +201,7 @@ export class NotificationPushOutboxService {
           [outboxId],
         );
         const again = rows.some((r) => r.state === "PENDING");
-        const state = again
+        const state = again && owned.expired ? "EXPIRED" : again
           ? "PENDING"
           : rows.some((r) => r.state === "FAILED")
             ? "FAILED"

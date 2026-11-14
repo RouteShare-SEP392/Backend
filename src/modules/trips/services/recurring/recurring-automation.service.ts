@@ -197,7 +197,8 @@ export class RecurringAutomationService {
         if(template && !template.archivedAt && template.version===work.templateVersion && template.automationAuthorizationVersion===work.authorizationVersion && template.publicationMode===expectedMode) {
           const now=await this.now(manager),policy=await this.settings.getAppSettings(manager);
           const eligible=recurringDates(template.weekdays,template.localTime,policy.minDepartureLeadMinutes,now.getTime());
-          if (kind === RecurringWorkKind.SEND_PUBLICATION_REMINDER && now.getTime() >= new Date(work.dueAt).getTime() + policy.recurringDriverReminderExpiryMinutes * 60000) outcome={state:"OBSOLETE",tripIds:[],reasonCode:"REMINDER_EXPIRED"};
+          const reminderExpiresAt = new Date(new Date(work.dueAt).getTime() + policy.recurringDriverReminderExpiryMinutes * 60000);
+          if (kind === RecurringWorkKind.SEND_PUBLICATION_REMINDER && now >= reminderExpiresAt) outcome={state:"OBSOLETE",tripIds:[],reasonCode:"REMINDER_EXPIRED"};
           else if(work.dates.some(date=>!eligible.includes(date))) outcome={state:'OBSOLETE',tripIds:[],reasonCode:'STALE_DATES'};
           else {
             const existing=await manager.find(RecurringTripOccurrence,{where:{templateId:template.id,localDate:In(work.dates)}});
@@ -218,7 +219,7 @@ export class RecurringAutomationService {
               if(reviewable.length!==dates.length) outcome={state:'BLOCKED',tripIds:[],reasonCode:'SCHEDULE_CONFLICT'};
               else {
                 notices=await this.notice(manager,work,template,RECURRING_PUBLICATION_NOTICES.REMINDER,'Xem lịch định kỳ tiếp theo',
-                  `Có ${dates.length} ngày mới cần xem và xác nhận: ${dates.join(', ')}. Mở lịch mới nhất để kiểm tra các ngày còn đăng được. Chưa có chuyến nào được đăng từ lời nhắc này.`);
+                  `Có ${dates.length} ngày mới cần xem và xác nhận: ${dates.join(', ')}. Mở lịch mới nhất để kiểm tra các ngày còn đăng được. Chưa có chuyến nào được đăng từ lời nhắc này.`, reminderExpiresAt);
                 outcome={state:'REMINDED',tripIds:[]};
               }
             }
@@ -249,8 +250,8 @@ export class RecurringAutomationService {
     return {id:t.id,version:t.version,weekdays:t.weekdays,localTime:t.localTime,originName:t.prepared.input.origin.stopName,
       destinationName:t.prepared.input.destination.stopName,publicationMode:t.publicationMode,nextCheckAt:t.nextCheckAt};
   }
-  private notice(manager:EntityManager,work:RecurringWorkOutbox,template:RecurringTripTemplate,type:string,title:string,body:string) {
+  private notice(manager:EntityManager,work:RecurringWorkOutbox,template:RecurringTripTemplate,type:string,title:string,body:string,expiresAt?:Date) {
     return this.delivery.persist(manager,{eventId:lifecycleNotificationId(type,work.id),type,recurringTemplateId:template.id,
-      aggregateVersion:template.version,messages:[{recipientId:template.ownerId,title,body}]});
+      aggregateVersion:template.version,expiresAt,messages:[{recipientId:template.ownerId,title,body}]});
   }
 }

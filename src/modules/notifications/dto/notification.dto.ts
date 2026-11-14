@@ -16,6 +16,8 @@ export class InboxNotification {
     @Field(() => Date)
     createdAt: Date;
     @Field(() => Date, { nullable: true })
+    expiresAt?: Date | null;
+    @Field(() => Date, { nullable: true })
     readAt: Date | null;
 }
 @ObjectType()
