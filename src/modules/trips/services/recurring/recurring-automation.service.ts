@@ -16,7 +16,7 @@ import { Trip } from '../../entities/trip.entity';
 import { PublicationMode, RecurringWorkKind } from '../../recurring-work.types';
 import { recurringTemplateFingerprint } from '../../engines/recurring-template-fingerprint';
 import { recurringDates, recurringDeparture, rebasePreparedTrip } from '../../engines/recurring-trip.engine';
-import { nextRecurringCheck, adjustedRecurringCheck, publicationReminderDue } from '../../engines/recurring-check.engine';
+import { nextRecurringCheck, adjustedRecurringCheck } from '../../engines/recurring-check.engine';
 import { RecurringTemplateView, RecurringBatchResult } from '../../dto/recurring-trips.dto';
 import { RecurringLeaseLostError } from './recurring-work-policy';
 
@@ -128,7 +128,7 @@ export class RecurringAutomationService {
 
   async scheduleDue():Promise<string[]> {
     const clock=await this.settings.getAppSettings();
-    const candidates=await this.db.query(`SELECT t.id FROM recurring_trip_templates t WHERE t.archived_at IS NULL AND
+    const candidates=await this.db.query(`SELECT t.id FROM recurring_trip_templates t WHERE t.archived_at IS NULL AND t.publication_mode='AUTOMATIC' AND
       EXISTS(SELECT 1 FROM recurring_trip_batches b WHERE b.template_id=t.id AND b.state='PUBLISHED' AND jsonb_array_length(b.trip_ids)>0)
       AND (t.next_check_at IS NULL OR ((t.next_check_at AT TIME ZONE 'Asia/Ho_Chi_Minh')::date+$1::time) AT TIME ZONE 'Asia/Ho_Chi_Minh'<=clock_timestamp())
       ORDER BY t.next_check_at NULLS FIRST,t.id LIMIT 100`,[clock.recurringDriverCheckLocalTime]);
@@ -149,29 +149,82 @@ export class RecurringAutomationService {
         template.nextCheckAt=nextRecurringCheck(policy.recurringDriverCheckLocalTime,now);
         await manager.save(template);
         if(!dates.length) return null;
-        const automatic=template.publicationMode===PublicationMode.AUTOMATIC;
-        let selected=dates;
-        if(!automatic) {
-          if(!await this.nearingEnd(manager,template.id,now,policy.recurringDriverReminderLeadMinutes)) return null;
-          selected=[];
-          for(const date of dates) try {
-            await this.publication.assertReady(manager,template.ownerId,rebasePreparedTrip(template.prepared,recurringDeparture(date,template.localTime)),undefined,policy);
-            selected.push(date);
-          } catch(error) {if(!(error instanceof HttpException)) throw error;}
-          if(!selected.length) return null;
-          // Same revision and reviewable dates remain one reminder even across repeated triggers.
-          const prior=await manager.query(`SELECT id FROM recurring_work_outbox WHERE template_id=$1 AND template_version=$2
-            AND kind='SEND_PUBLICATION_REMINDER' AND dates=$3::jsonb LIMIT 1`,[template.id,template.version,JSON.stringify(selected)]);
-          if(prior.length) return null;
-        }
-        return this.outbox.persist(manager,{operationKey:`${automatic?'generate':'remind'}:${template.id}:${template.version}:${template.automationAuthorizationVersion}:${period}`,
-          kind:automatic?RecurringWorkKind.GENERATE_BATCH:RecurringWorkKind.SEND_PUBLICATION_REMINDER,templateId:template.id,
-          templateVersion:template.version,authorizationVersion:template.automationAuthorizationVersion,dates:selected,dueAt:now});
+        if (template.publicationMode !== PublicationMode.AUTOMATIC) return null;
+        return this.outbox.persist(manager,{operationKey:`generate:${template.id}:${template.version}:${template.automationAuthorizationVersion}:${period}`,
+          kind:RecurringWorkKind.GENERATE_BATCH,templateId:template.id,
+          templateVersion:template.version,authorizationVersion:template.automationAuthorizationVersion,dates,dueAt:now});
       });
       if(id) workIds.push(id);
     }
     await this.dispatcher.enqueue(workIds);
+    await this.sendWeeklyNotices(clock.recurringDriverReminderExpiryMinutes);
     return workIds;
+  }
+  private async sendWeeklyNotices(lifetimeMinutes: number): Promise<void> {
+    const notices = await this.db.transaction(async manager => {
+      const [clock] = await manager.query(`
+        WITH local_clock AS (SELECT clock_timestamp() AT TIME ZONE 'Asia/Ho_Chi_Minh' AS local_now)
+        SELECT to_char(date_trunc('week',local_now)+interval '7 days','YYYY-MM-DD') AS "weekStart",
+          (date_trunc('week',local_now)+interval '4 days 18 hours') AT TIME ZONE 'Asia/Ho_Chi_Minh' AS friday,
+          local_now >= date_trunc('week',local_now)+interval '6 days 18 hours' AS followup,
+          local_now >= date_trunc('week',local_now)+interval '4 days 18 hours'
+            AND local_now < date_trunc('week',local_now)+interval '6 days 18 hours' AS reminder
+        FROM local_clock`);
+      if (!clock.reminder && !clock.followup) return [];
+      const type = clock.followup ? 'recurring.weekly.missing' : 'recurring.weekly.reminder';
+      const locked = await manager.query('SELECT pg_try_advisory_xact_lock(hashtextextended($1,0)) AS acquired',
+        [`${type}:${clock.weekStart}`]);
+      if (!locked[0].acquired) return [];
+      const expiry = new Date(new Date(clock.friday).getTime() + lifetimeMinutes * 60000);
+      if (clock.reminder && expiry <= await this.now(manager)) return [];
+      const [claimed] = await manager.query(
+        'INSERT INTO recurring_weekly_notice_runs (week_start, kind) VALUES ($1,$2) ON CONFLICT DO NOTHING RETURNING week_start',
+        [clock.weekStart, type],
+      );
+      if (!claimed) return [];
+      const eventId = lifecycleNotificationId(type, clock.weekStart);
+      const rows: { ownerId: string; enrollmentId?: string; passengerId?: string; localDate?: string }[] =
+        clock.followup ? await manager.query(`
+          WITH missing AS (
+            SELECT t.id,t.owner_id,d.day::date AS day,extract(dow FROM d.day)::int AS weekday
+            FROM recurring_trip_templates t
+            CROSS JOIN generate_series($1::date,$1::date+6,interval '1 day') d(day)
+            WHERE t.archived_at IS NULL AND t.publication_mode='REMINDER_ONLY'
+              AND extract(dow FROM d.day)::int=ANY(t.weekdays)
+              AND EXISTS(SELECT 1 FROM recurring_trip_batches b WHERE b.template_id=t.id AND b.state='PUBLISHED' AND jsonb_array_length(b.trip_ids)>0)
+              AND NOT EXISTS(SELECT 1 FROM recurring_trip_occurrences o JOIN trips p ON p.id=o.current_trip_id
+                WHERE o.template_id=t.id AND o.local_date=d.day::date AND p.status IN ('PUBLISHED','IN_PROGRESS','COMPLETED'))
+          )
+          SELECT m.owner_id AS "ownerId",e.id AS "enrollmentId",e.passenger_id AS "passengerId",to_char(m.day,'DD/MM') AS "localDate"
+          FROM missing m LEFT JOIN recurring_trip_enrollments e ON e.template_id=m.id AND e.status='APPROVED'
+            AND e.approved_scope->'weekdays' @> jsonb_build_array(m.weekday)
+            AND e.scope->'weekdays' @> jsonb_build_array(m.weekday)
+            AND NOT EXISTS(SELECT 1 FROM recurring_trip_enrollment_exceptions x WHERE x.enrollment_id=e.id AND m.day BETWEEN x.from_local_date AND x.through_local_date)
+          ORDER BY m.day`, [clock.weekStart]) : await manager.query(`
+          SELECT DISTINCT t.owner_id AS "ownerId" FROM recurring_trip_templates t
+          WHERE t.archived_at IS NULL AND t.publication_mode='REMINDER_ONLY'
+            AND EXISTS(SELECT 1 FROM recurring_trip_batches b WHERE b.template_id=t.id AND b.state='PUBLISHED' AND jsonb_array_length(b.trip_ids)>0)`);
+      const created: CreatedNotification[] = [];
+      for (const ownerId of new Set(rows.map(row => row.ownerId))) {
+        created.push(...await this.delivery.persist(manager, {
+          eventId, type, recurringManagementId: ownerId, aggregateVersion: 1,
+          expiresAt: clock.reminder ? expiry : undefined,
+          messages: [{ recipientId: ownerId, title: clock.reminder ? 'Xem lịch định kỳ tuần tới' : 'Lịch định kỳ tuần tới còn thiếu',
+            body: clock.reminder ? 'Mở Chuyến định kỳ để xem lịch và đăng thêm chuyến nếu cần.' :
+              `Chưa có chuyến cho các ngày ${[...new Set(rows.filter(row => row.ownerId === ownerId).map(row => row.localDate))].join(', ')}. Mở Chuyến định kỳ để kiểm tra.` }],
+        }));
+      }
+      for (const enrollmentId of new Set(rows.flatMap(row => row.enrollmentId ? [row.enrollmentId] : []))) {
+        const affected = rows.filter(row => row.enrollmentId === enrollmentId);
+        created.push(...await this.delivery.persist(manager, {
+          eventId: lifecycleNotificationId(type, `${clock.weekStart}:${enrollmentId}`), type, recurringEnrollmentId: enrollmentId, aggregateVersion: 1,
+          messages: [{ recipientId: affected[0].passengerId!, title: 'Lịch định kỳ tuần tới còn thiếu',
+            body: `Tài xế chưa có chuyến cho các ngày ${[...new Set(affected.map(row => row.localDate))].join(', ')}. Xem đăng ký để sắp xếp lịch đi.` }],
+        }));
+      }
+      return created;
+    });
+    await this.delivery.enqueueCreated(notices);
   }
   generate(workId:string):Promise<AutomationOutcome|null> {return this.execute(workId,RecurringWorkKind.GENERATE_BATCH);}
   sendPublicationReminder(workId:string):Promise<AutomationOutcome|null> {return this.execute(workId,RecurringWorkKind.SEND_PUBLICATION_REMINDER);}
@@ -194,12 +247,10 @@ export class RecurringAutomationService {
         const template=await manager.findOne(RecurringTripTemplate,{where:{id:work.templateId},lock:{mode:'pessimistic_write'}});
         let outcome:AutomationOutcome={state:'OBSOLETE',tripIds:[],reasonCode:'AUTHORIZATION_CHANGED'},notices:CreatedNotification[]=[];
         const expectedMode=kind===RecurringWorkKind.GENERATE_BATCH?PublicationMode.AUTOMATIC:PublicationMode.REMINDER_ONLY;
-        if(template && !template.archivedAt && template.version===work.templateVersion && template.automationAuthorizationVersion===work.authorizationVersion && template.publicationMode===expectedMode) {
+        if(kind===RecurringWorkKind.GENERATE_BATCH && template && !template.archivedAt && template.version===work.templateVersion && template.automationAuthorizationVersion===work.authorizationVersion && template.publicationMode===expectedMode) {
           const now=await this.now(manager),policy=await this.settings.getAppSettings(manager);
           const eligible=recurringDates(template.weekdays,template.localTime,policy.minDepartureLeadMinutes,now.getTime());
-          const reminderExpiresAt = new Date(new Date(work.dueAt).getTime() + policy.recurringDriverReminderExpiryMinutes * 60000);
-          if (kind === RecurringWorkKind.SEND_PUBLICATION_REMINDER && now >= reminderExpiresAt) outcome={state:"OBSOLETE",tripIds:[],reasonCode:"REMINDER_EXPIRED"};
-          else if(work.dates.some(date=>!eligible.includes(date))) outcome={state:'OBSOLETE',tripIds:[],reasonCode:'STALE_DATES'};
+          if(work.dates.some(date=>!eligible.includes(date))) outcome={state:'OBSOLETE',tripIds:[],reasonCode:'STALE_DATES'};
           else {
             const existing=await manager.find(RecurringTripOccurrence,{where:{templateId:template.id,localDate:In(work.dates)}});
             const dates=work.dates.filter(date=>!existing.some(row=>row.localDate===date));
@@ -211,17 +262,6 @@ export class RecurringAutomationService {
               notices=await this.notice(manager,work,template,outcome.state==='PUBLISHED'?RECURRING_PUBLICATION_NOTICES.PUBLISHED:RECURRING_PUBLICATION_NOTICES.BLOCKED,
                 outcome.state==='PUBLISHED'?'Đã đăng lịch định kỳ':'Chưa đăng được lịch định kỳ',
                 outcome.state==='PUBLISHED'?`Đã đăng ${batch.tripIds.length} chuyến. Xem lịch và khách định kỳ trong ứng dụng.`:'Cả đợt chưa được đăng. Hãy xem các ngày xung đột và xác nhận lại.');
-            } else if(!await this.nearingEnd(manager,template.id,now,policy.recurringDriverReminderLeadMinutes)) outcome={state:'OBSOLETE',tripIds:[],reasonCode:'REMINDER_NOT_DUE'};
-            else {
-              const reviewable:string[]=[];
-              for(const date of dates) try {await this.publication.assertReady(manager,template.ownerId,rebasePreparedTrip(template.prepared,recurringDeparture(date,template.localTime)),undefined,policy);reviewable.push(date);}
-                catch(error){if(!(error instanceof HttpException))throw error;}
-              if(reviewable.length!==dates.length) outcome={state:'BLOCKED',tripIds:[],reasonCode:'SCHEDULE_CONFLICT'};
-              else {
-                notices=await this.notice(manager,work,template,RECURRING_PUBLICATION_NOTICES.REMINDER,'Xem lịch định kỳ tiếp theo',
-                  `Có ${dates.length} ngày mới cần xem và xác nhận: ${dates.join(', ')}. Mở lịch mới nhất để kiểm tra các ngày còn đăng được. Chưa có chuyến nào được đăng từ lời nhắc này.`, reminderExpiresAt);
-                outcome={state:'REMINDED',tripIds:[]};
-              }
             }
           }
         }
@@ -239,11 +279,6 @@ export class RecurringAutomationService {
     const dates=recurringDates(template.weekdays,template.localTime,lead,now.getTime());
     const existing=await manager.find(RecurringTripOccurrence,{where:{templateId:template.id,localDate:In(dates)}});
     return dates.filter(date=>!existing.some(row=>row.localDate===date));
-  }
-  private async nearingEnd(manager:EntityManager,templateId:string,now:Date,lead:number):Promise<boolean> {
-    const [row]=await manager.query(`SELECT max(t.departure_time) AS last FROM recurring_trip_occurrences o JOIN trips t ON t.id=o.current_trip_id
-      WHERE o.template_id=$1 AND t.status<>'CANCELLED'`,[templateId]);
-    return publicationReminderDue(row?.last?new Date(row.last):null,now,lead);
   }
   private now(manager:EntityManager):Promise<Date> {return manager.query('SELECT clock_timestamp() AS now').then(rows=>new Date(rows[0].now));}
   private view(t:RecurringTripTemplate):RecurringTemplateView & {publicationMode:PublicationMode;nextCheckAt:Date|null} {

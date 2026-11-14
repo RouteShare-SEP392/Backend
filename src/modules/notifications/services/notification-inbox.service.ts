@@ -2,7 +2,7 @@ import { BadRequestException, NotFoundException } from '@nestjs/common';
 import { DataSource } from 'typeorm';
 export class NotificationInbox {
     constructor(private readonly db: DataSource) { }
-    private map(n: any) { return { id: n.id, bookingId: n.booking_id, tripId: n.trip_id, recurringTemplateId: n.recurring_template_id ?? null, recurringEnrollmentId: n.recurring_enrollment_id ?? null, title: n.title, body: n.body, expiresAt: n.expires_at ?? null, createdAt: n.created_at, readAt: n.read_at }; }
+    private map(n: any) { return { id: n.id, bookingId: n.booking_id, tripId: n.trip_id, recurringTemplateId: n.recurring_template_id ?? null, recurringEnrollmentId: n.recurring_enrollment_id ?? null, recurringManagementId: n.recurring_management_id ?? null, title: n.title, body: n.body, expiresAt: n.expires_at ?? null, createdAt: n.created_at, readAt: n.read_at }; }
     async list(userId: string, first: number, after?: string) {
         if (!Number.isInteger(first) || first < 1 || first > 100)
             throw new BadRequestException('Số lượng thông báo không hợp lệ.');

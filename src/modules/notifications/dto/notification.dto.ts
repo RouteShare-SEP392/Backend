@@ -11,6 +11,7 @@ export class InboxNotification {
     @Field(() => ID, {nullable:true}) recurringEnrollmentId: string | null;
     @Field()
     title: string;
+    @Field(() => ID, { nullable: true }) recurringManagementId?: string | null;
     @Field()
     body: string;
     @Field(() => Date)
