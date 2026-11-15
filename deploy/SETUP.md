@@ -17,19 +17,22 @@ Use Singapore (ap-southeast-1) for EC2, SSM and Parameter Store. Replace all pla
 
 ## EC2
 
-1. Verify Docker Compose, AWS CLI, jq, git, flock, curl and SSM Agent are installed. Use an agent version that supports SSM ENV_VAR parameter interpolation. Check the instance shows Online. Set up the Backend read-only Git deploy key for root and verify GitHub's SSH host key. Clone the Backend repository into /var/lib/routeshare/backend.
+1. Verify Docker Compose, AWS CLI, jq, flock, curl and SSM Agent are installed. Use an agent version that supports SSM ENV_VAR parameter interpolation. Check the instance shows Online.
 2. Create /etc/routeshare as root with mode 0700. Copy [host.env.example](host.env.example) to /etc/routeshare/host.env with mode 0600 and fill the API domain. The deployment script reads the three fixed parameter names through the EC2 instance role.
 3. Point DNS at the instance. Before the first deployment, issue the certificate for API_DOMAIN. Use a temporary Nginx container on port 80 serving /var/lib/routeshare/acme as its webroot. Run Certbot with `certonly --webroot -w /var/lib/routeshare/acme --cert-name "$domain" -d "$domain"`. Stop the temporary container. Enable Certbot renewal and use a deploy hook to test and reload the Compose proxy after a successful renewal. Verify with a dry run after deploy.
-4. From a trusted checkout containing the reviewed deployment files, install the script and boot unit:
+4. Copy the reviewed files listed below to a staging directory on EC2, preserving their paths under `deploy/`. Run these commands from that staging directory:
 
 ```bash
+sudo install -d -m 0700 /etc/routeshare /etc/routeshare/nginx
+sudo install -m 0644 deploy/compose.yml /etc/routeshare/compose.yml
+sudo install -m 0644 deploy/nginx/default.conf.template /etc/routeshare/nginx/default.conf.template
 sudo install -m 0755 deploy/deploy.sh /usr/local/sbin/routeshare-deploy
 sudo install -m 0644 deploy/systemd/routeshare-restore.service /etc/systemd/system/
 sudo systemctl daemon-reload
 sudo systemctl enable routeshare-restore.service
 ```
 
-The unit starts on boot and restores the last healthy release. The SSM document invokes deployments separately.
+The unit starts on boot and restores the last healthy image using the installed host configuration. The SSM document invokes deployments separately. Install reviewed host configuration changes before deploying an image that depends on them. After changing the Nginx template, validate it and recreate the proxy so it renders the updated template. Backend releases reuse cached Redis and Nginx images. Pull and apply infrastructure image updates during host maintenance.
 
 ## GitHub and first release
 

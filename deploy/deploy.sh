@@ -3,7 +3,7 @@ set -euo pipefail
 umask 077
 state=/var/lib/routeshare
 config=/etc/routeshare/host.env
-repo=$state/backend
+stack=/etc/routeshare
 restore=false
 if [[ $# -eq 1 && "$1" == --restore ]]; then
   restore=true
@@ -12,7 +12,7 @@ elif [[ $# -ne 2 || ! "$1" =~ ^[0-9a-f]{40}$ || ! "$2" =~ ^[0-9a-f]{64}$ ]]; the
   exit 1
 fi
 
-mkdir -p "$state/releases"
+install -d -m 0700 "$state"
 exec 9>"$state/deploy.lock"
 flock -w 30 9
 
@@ -25,21 +25,15 @@ else
   rev=$1
   digest=$2
   key=$rev-$digest
-  git -C "$repo" fetch --no-tags origin refs/heads/main
-  main=$(git -C "$repo" rev-parse FETCH_HEAD)
-  git -C "$repo" merge-base --is-ancestor "$rev" "$main"
-  git -C "$repo" diff --quiet "$rev" "$main" -- Dockerfile .dockerignore package.json package-lock.json nest-cli.json 'tsconfig*.json' src deploy .github/workflows/ci.yml .github/workflows/deploy.yml || {
-    echo 'The requested release configuration has been superseded' >&2
-    exit 1
-  }
 fi
 
-release=$state/releases/$key
-if ! $restore; then
-  mkdir -p "$release"
-  git -C "$repo" archive "$rev" deploy | tar -x -C "$release"
-fi
-cd "$release/deploy"
+for file in "$stack/compose.yml" "$stack/nginx/default.conf.template"; do
+  if [[ ! -s "$file" ]]; then
+    echo "Missing deployment configuration: $file" >&2
+    exit 1
+  fi
+done
+cd "$stack"
 image=ghcr.io/routeshare-sep392/backend@sha256:$digest
 
 setting() {
@@ -107,7 +101,8 @@ if ! $restore; then
   export DOCKER_CONFIG=$runtime/docker-auth
   jq -er '.token | select(type == "string" and length > 0)' "$runtime/ghcr.json" |
     docker login ghcr.io --username "$username" --password-stdin >/dev/null
-  "${compose[@]}" pull
+  "${compose[@]}" pull --policy missing redis proxy
+  "${compose[@]}" pull api
   image_revision=$(docker image inspect --format '{{ index .Config.Labels "org.opencontainers.image.revision" }}' "$image")
   if [[ "$image_revision" != "$rev" ]]; then
     echo 'The published image revision does not match the requested commit' >&2
