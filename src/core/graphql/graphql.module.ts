@@ -14,7 +14,10 @@ import { ApolloServerPluginLandingPageLocalDefault } from '@apollo/server/plugin
       useFactory: (configService: ConfigService) => {
         const isDev = configService.get<string>('NODE_ENV') === 'development';
         return {
-          autoSchemaFile: join(process.cwd(), 'src/schema.gql'),
+          autoSchemaFile:
+            process.env.NODE_ENV === 'production'
+              ? true
+              : join(process.cwd(), 'src/schema.gql'),
           sortSchema: true,
           playground: false,
           plugins: isDev
