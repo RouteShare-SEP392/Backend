@@ -78,7 +78,7 @@ read_parameter backend-runtime | jq -er '
     elif .DB_SSL != "true" or (.JWT_SECRET | length < 16) then
       error("Production requires database TLS and a valid JWT secret")
     elif any(to_entries[]; (.key | test("^[A-Z_][A-Z0-9_]*$") | not)
-      or (.value | type != "string" or test("[\\u0000\\r\\n]"))) then
+      or (.value | if type != "string" then true else any(explode[]; . == 0 or . == 10 or . == 13) end)) then
       error("Invalid runtime setting")
     else to_entries[] | "\(.key)=\(.value)" end
 ' > "$runtime/runtime.env"

@@ -5,23 +5,23 @@
       "Effect": "Allow",
       "Action": "ssm:GetParameter",
       "Resource": [
-        "arn:aws:ssm:ap-southeast-1:<AWS_ACCOUNT_ID>:parameter/routeshare/production/backend-runtime",
-        "arn:aws:ssm:ap-southeast-1:<AWS_ACCOUNT_ID>:parameter/routeshare/production/firebase",
-        "arn:aws:ssm:ap-southeast-1:<AWS_ACCOUNT_ID>:parameter/routeshare/production/ghcr-pull"
+        "arn:aws:ssm:ap-southeast-1:<ACCOUNT-ID>:parameter/routeshare/production/backend-runtime",
+        "arn:aws:ssm:ap-southeast-1:<ACCOUNT-ID>:parameter/routeshare/production/firebase",
+        "arn:aws:ssm:ap-southeast-1:<ACCOUNT-ID>:parameter/routeshare/production/ghcr-pull"
       ]
     },
     {
       "Effect": "Deny",
       "Action": [
-        "ssm:GetParametcd er",
+        "ssm:GetParameter",
         "ssm:GetParameters",
         "ssm:GetParametersByPath",
         "ssm:GetParameterHistory"
       ],
       "NotResource": [
-        "arn:aws:ssm:ap-southeast-1:<AWS_ACCOUNT_ID>:parameter/routeshare/production/backend-runtime",
-        "arn:aws:ssm:ap-southeast-1:<AWS_ACCOUNT_ID>:parameter/routeshare/production/firebase",
-        "arn:aws:ssm:ap-southeast-1:<AWS_ACCOUNT_ID>:parameter/routeshare/production/ghcr-pull"
+        "arn:aws:ssm:ap-southeast-1:<ACCOUNT-ID>:parameter/routeshare/production/backend-runtime",
+        "arn:aws:ssm:ap-southeast-1:<ACCOUNT-ID>:parameter/routeshare/production/firebase",
+        "arn:aws:ssm:ap-southeast-1:<ACCOUNT-ID>:parameter/routeshare/production/ghcr-pull"
       ]
     }
   ]
