@@ -6,21 +6,30 @@ The RouteShare deployment design uses GitHub Actions to build the Backend, GitHu
 
 ```mermaid
 flowchart LR
-    A["Merge Backend changes"] --> B["CI tests, builds and publishes to GHCR"]
-    B --> D["GitHub Actions sends the published digest to SSM"]
-    D --> E["EC2 pulls that exact image"]
-    E --> F["Migrate, start services and verify HTTPS"]
-    S["SSM Parameter Store SecureString"] --> E
-    S --> F
+    PR["PR to main"] --> CI["GitHub Actions validation"]
+    PR --> Main["Merge to main"]
+    Push["Push to main"] --> Main
+    Main --> Validate["GitHub Actions validation"]
+    Validate --> Publish["Build and push eligible release to GHCR"]
+    Publish -->|"Commit SHA and image digest"| CD["Deploy job assumes AWS role via OIDC"]
+    CD -->|"SendCommand"| SSM["SSM Run Command · RouteShareDeploy"]
+    SSM --> Agent["EC2 SSM Agent runs routeshare-deploy"]
+    Secrets["Parameter Store SecureString"] --> Agent
+    Agent --> Pull["Pull exact GHCR digest and verify revision"]
+    Pull --> Ready["Migrate, start Compose stack and check HTTPS"]
+    Ready -->|"Command status"| CD
 ```
 
-A merge to main that changes the build or deployment inputs publishes an image. The same workflow deploys the published digest through SSM and reports the result after the readiness check.
+1. **Validate the change.** Pull requests targeting `main` run TypeScript checks, the application build and unit tests. CI also verifies the container build when image inputs change.
+2. **Publish the release.** A push to `main`, including a PR merge, runs validation again. Changes to application source, dependencies, Docker inputs or build configuration trigger a Linux AMD64 image build and push to GHCR using `GITHUB_TOKEN`. Changes limited to documentation or host deployment files skip image publishing and the SSM deployment. A manual run on `main` can also publish. The image is tagged with the commit SHA, and the publish job passes the registry digest to the deploy job.
+3. **Trigger EC2 through SSM.** The deploy job assumes an AWS IAM role via GitHub OIDC and calls `ssm:SendCommand` with the target instance ID, the `RouteShareDeploy` document, `ReleaseCommit` and `ImageDigest`. GitHub Actions records the command ID and waits for the result.
+4. **Pull and verify the image.** The SSM Agent invokes `/usr/local/sbin/routeshare-deploy`. The script pulls `ghcr.io/routeshare-sep392/backend@sha256:…` using the digest from the publish job and checks that the image's revision label matches the requested commit. Each deployment targets that specific image.
+5. **Start and verify the release.** The script checks Nginx configuration, waits for Redis, runs PostgreSQL migrations with the new API image and starts the Compose stack. Once HTTPS `/health/ready` passes, it records the healthy release for boot recovery. SSM returns the command status to GitHub Actions.
 
 ## Security and release controls
 
-- **Release integrity.** GitHub Actions passes the published digest directly to SSM. EC2 checks the image revision against the requested commit and records the healthy release for boot recovery.
-- **Separated permissions.** GitHub Actions uses AWS OIDC to invoke the deployment command. EC2 uses its own IAM role to read SecureString parameters from Parameter Store.
-- **Runtime configuration.** Backend credentials are supplied when the container starts. Redis persists queue data on EBS, and Nginx is the public HTTPS entry point.
+- **Runtime secrets.** EC2 uses its instance role to read SecureString values from Parameter Store. The script uses `ghcr-pull` for temporary registry authentication, injects `backend-runtime` as environment variables and mounts Firebase credentials read-only in the API container.
+- **Persistent services.** Redis stores queue data on an EBS-backed Docker volume. Nginx serves HTTPS using the certificate and key installed on the host.
 - **Host configuration.** EC2 loads Compose and the Nginx template from `/etc/routeshare`. Operators install these files during host setup and update them when infrastructure configuration changes.
 
-See the [configuration checklist](SETUP.md) and [implementation plan](../docs/superpowers/plans/2026-11-11-ec2-ssm-parameter-store.md).
+See the [configuration checklist](SETUP.md), [CI workflow](../.github/workflows/ci.yml), [deployment workflow](../.github/workflows/deploy.yml) and [SSM document](ssm/RouteShareDeploy.yml).

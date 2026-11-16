@@ -105,7 +105,7 @@ jobs:
         run: |
           if [[ "$GITHUB_EVENT_NAME" == push ]] &&
             git cat-file -e "$BEFORE^{commit}" 2>/dev/null &&
-            git diff --quiet "$BEFORE" "$GITHUB_SHA" -- Dockerfile .dockerignore package.json package-lock.json nest-cli.json 'tsconfig*.json' src deploy .github/workflows/ci.yml .github/workflows/deploy.yml; then
+            git diff --quiet "$BEFORE" "$GITHUB_SHA" -- Dockerfile .dockerignore package.json package-lock.json nest-cli.json 'tsconfig*.json' src; then
             echo 'build=false' >> "$GITHUB_OUTPUT"
           else
             echo 'build=true' >> "$GITHUB_OUTPUT"
