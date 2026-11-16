@@ -5,19 +5,27 @@ The RouteShare deployment design uses GitHub Actions to build the Backend, GitHu
 ## Release flow
 
 ```mermaid
-flowchart LR
-    PR["PR to main"] --> CI["GitHub Actions validation"]
-    PR --> Main["Merge to main"]
-    Push["Push to main"] --> Main
-    Main --> Validate["GitHub Actions validation"]
-    Validate --> Publish["Build and push eligible release to GHCR"]
-    Publish -->|"Commit SHA and image digest"| CD["Deploy job assumes AWS role via OIDC"]
-    CD -->|"SendCommand"| SSM["SSM Run Command · RouteShareDeploy"]
-    SSM --> Agent["EC2 SSM Agent runs routeshare-deploy"]
-    Secrets["Parameter Store SecureString"] --> Agent
-    Agent --> Pull["Pull exact GHCR digest and verify revision"]
-    Pull --> Ready["Migrate, start Compose stack and check HTTPS"]
-    Ready -->|"Command status"| CD
+flowchart TD
+    PR["PR targeting main"] --> PRJobs
+    Main["Push or merge to main"] --> Validate
+
+    subgraph Actions["GitHub Actions · ci.yml"]
+        PRJobs["validate and verify-image<br/>Checks and conditional container build"]
+        Validate["validate<br/>TypeScript, build and unit tests"]
+        Publish["publish<br/>Build and push image to GHCR"]
+        CD["deploy · deploy.yml<br/>Assume AWS role via OIDC"]
+        Validate -->|"Image inputs changed"| Publish
+        Publish -->|"Published digest"| CD
+    end
+
+    CD -->|"SendCommand · instance ID, commit SHA and digest"| SSM
+    SSM["AWS Systems Manager<br/>Run Command · RouteShareDeploy"] --> Agent
+
+    subgraph Server["EC2"]
+        Agent["SSM Agent calls routeshare-deploy"]
+        Agent --> Pull["Read Parameter Store secrets<br/>Pull exact digest and verify revision"]
+        Pull --> Ready["Run migrations, start Compose<br/>Check HTTPS /health/ready"]
+    end
 ```
 
 1. **Validate the change.** Pull requests targeting `main` run TypeScript checks, the application build and unit tests. CI also verifies the container build when image inputs change.
