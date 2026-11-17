@@ -62,7 +62,8 @@ export class NotificationPushOutboxService {
       if (
         !row ||
         claimed[0].expired ||
-        !pushRelevant(row.notification_type, row)
+        !pushRelevant(row.notification_type, row) ||
+        (row.notification_type === 'booking.chat.message' && !await this.chatPushIsCurrent(m, outboxId))
       ) {
         const state = claimed[0].expired ? "EXPIRED" : "SKIPPED";
         await this.finish(m, outboxId, fence, state);
@@ -108,7 +109,10 @@ export class NotificationPushOutboxService {
             [outboxId, fence],
           );
           if (!lease) return null;
-          if(notice.notification_type===RECURRING_ENROLLMENT_NOTICES.INVITED && !await recurringInvitationIsCurrent(m,outboxId)) {
+          if (
+            (notice.notification_type === RECURRING_ENROLLMENT_NOTICES.INVITED && !await recurringInvitationIsCurrent(m, outboxId)) ||
+            (notice.notification_type === 'booking.chat.message' && !await this.chatPushIsCurrent(m, outboxId))
+          ) {
             await m.query(`UPDATE notification_push_devices SET state='SKIPPED',updated_at=now()
               WHERE notification_id=$1 AND token_id=$2 AND state='PENDING'`,[outboxId,device.token_id]);
             return null;
@@ -271,5 +275,22 @@ export class NotificationPushOutboxService {
         [outboxId],
       );
     });
+  }
+
+  private async chatPushIsCurrent(manager: EntityManager, notificationId: string): Promise<boolean> {
+    const rows = await manager.query(
+      `SELECT 1 FROM notifications n
+       JOIN booking_chat_messages msg ON msg.id = n.event_id
+       JOIN booking_chat_conversations c ON c.id = msg.conversation_id AND c.booking_id = n.booking_id
+       JOIN bookings b ON b.id = c.booking_id
+       JOIN trips t ON t.id = b.trip_id
+       LEFT JOIN booking_chat_read_positions r ON r.conversation_id = c.id AND r.account_id = n.recipient_id
+       WHERE n.id = $1 AND n.recipient_id IN (t.driver_id, b.passenger_id)
+         AND msg.expires_at > statement_timestamp()
+         AND msg.position > coalesce(r.through_position, 0)
+         AND (c.send_cutoff_at IS NULL OR c.send_cutoff_at + interval '24 hours' > statement_timestamp())`,
+      [notificationId],
+    );
+    return rows.length > 0;
   }
 }

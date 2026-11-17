@@ -42,6 +42,12 @@ export class CreateBookingChat1794902400000 implements MigrationInterface {
     `);
 
     await queryRunner.query(`
+      CREATE INDEX booking_chat_messages_sender_time_idx
+      ON booking_chat_messages (sender_id, created_at)
+      WHERE sender_id IS NOT NULL
+    `);
+
+    await queryRunner.query(`
       CREATE TABLE booking_chat_read_positions (
         conversation_id uuid NOT NULL REFERENCES booking_chat_conversations(id) ON DELETE CASCADE,
         account_id uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE,

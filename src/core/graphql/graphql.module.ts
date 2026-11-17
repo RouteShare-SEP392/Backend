@@ -30,6 +30,19 @@ import { ApolloServerPluginLandingPageLocalDefault } from '@apollo/server/plugin
             : [],
           introspection: true,
           context: ({ req, res }) => ({ req, res }),
+          subscriptions: {
+            'graphql-ws': {
+              connectionInitWaitTimeout: 5000,
+              context: ({ connectionParams }) => {
+                const authorization = connectionParams?.authorization;
+                return {
+                  chatToken: typeof authorization === 'string' && authorization.startsWith('Bearer ')
+                    ? authorization.slice(7)
+                    : undefined,
+                };
+              },
+            },
+          },
           formatError: (error) => {
             // Production Error Masking: Hide internal database and runtime details
             if (!isDev && error.extensions?.code === 'INTERNAL_SERVER_ERROR') {

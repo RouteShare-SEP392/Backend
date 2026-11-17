@@ -15,6 +15,16 @@ export class OperationEvidenceCleanupService {
       await m.query(
         `WITH old AS (SELECT trip_id FROM trip_interruptions WHERE evidence_expires_at<=clock_timestamp() AND NOT dispute_held AND location IS NOT NULL ORDER BY evidence_expires_at,trip_id LIMIT 500 FOR UPDATE SKIP LOCKED) UPDATE trip_interruptions t SET location=NULL FROM old WHERE t.trip_id=old.trip_id`,
       );
+      await m.query(
+        `WITH expired AS (
+           SELECT position FROM booking_chat_messages
+           WHERE expires_at <= statement_timestamp()
+           ORDER BY expires_at, position
+           LIMIT 500 FOR UPDATE SKIP LOCKED
+         )
+         DELETE FROM booking_chat_messages msg USING expired
+         WHERE msg.position = expired.position`,
+      );
     });
   }
 }

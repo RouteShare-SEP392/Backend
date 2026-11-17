@@ -1,0 +1,20 @@
+import { Field, GraphQLISODateTime, ID, Int, ObjectType } from '@nestjs/graphql';
+
+@ObjectType()
+export class BookingChatMessage {
+  @Field(() => ID) id: string;
+  @Field() position: string;
+  @Field(() => ID, { nullable: true }) senderId: string | null;
+  @Field(() => String, { nullable: true }) body: string | null;
+  @Field(() => String, { nullable: true }) milestone: string | null;
+  @Field(() => GraphQLISODateTime) createdAt: Date;
+}
+
+@ObjectType()
+export class BookingChatHistory {
+  @Field(() => ID) conversationId: string;
+  @Field() canSend: boolean;
+  @Field(() => Int) unreadCount: number;
+  @Field(() => String, { nullable: true }) nextCursor: string | null;
+  @Field(() => [BookingChatMessage]) messages: BookingChatMessage[];
+}
