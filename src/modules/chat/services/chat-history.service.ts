@@ -9,6 +9,9 @@ type HistoryRow = Omit<BookingChatMessage, 'id' | 'position'> & {
   conversationId: string;
   canSend: boolean;
   unreadCount: number;
+  counterpartName: string;
+  departureTime: Date;
+  plannedPickupTime: Date;
 };
 
 @Injectable()
@@ -23,7 +26,8 @@ export class ChatHistoryService {
     }
 
     const rows: HistoryRow[] = await this.db.query(
-      `SELECT c.id AS "conversationId",
+      `SELECT c.id AS "conversationId", counterpart.full_name AS "counterpartName",
+              t.departure_time AS "departureTime", b.planned_pickup_time AS "plannedPickupTime",
               (c.send_cutoff_at IS NULL OR c.send_cutoff_at > statement_timestamp()) AS "canSend",
               (SELECT count(*)::int FROM booking_chat_messages unread
                WHERE unread.conversation_id = c.id AND unread.sender_id <> $2
@@ -34,6 +38,8 @@ export class ChatHistoryService {
        FROM booking_chat_conversations c
        JOIN bookings b ON b.id = c.booking_id
        JOIN trips t ON t.id = b.trip_id
+       JOIN users counterpart ON counterpart.id = CASE WHEN b.passenger_id = $2::uuid
+         THEN t.driver_id ELSE b.passenger_id END
        LEFT JOIN booking_chat_read_positions r ON r.conversation_id = c.id AND r.account_id = $2
        LEFT JOIN LATERAL (
          SELECT id, position, sender_id, body, milestone, created_at
@@ -58,6 +64,9 @@ export class ChatHistoryService {
     return {
       conversationId: conversation.conversationId,
       canSend: conversation.canSend,
+      counterpartName: conversation.counterpartName,
+      departureTime: conversation.departureTime,
+      plannedPickupTime: conversation.plannedPickupTime,
       unreadCount: conversation.unreadCount,
       nextCursor: rows.length > first ? page[page.length - 1].position : null,
       messages: page.flatMap(({ id, position, senderId, body, milestone, createdAt }) =>

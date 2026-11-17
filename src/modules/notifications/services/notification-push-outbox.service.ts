@@ -156,6 +156,9 @@ export class NotificationPushOutboxService {
             body: notice.body,
             data: {
               notificationId: outboxId,
+              ...(notice.notification_type === 'booking.chat.message'
+                ? { notificationType: notice.notification_type }
+                : {}),
               ...notificationSubject({bookingId: notice.booking_id, tripId: notice.trip_id,
                 recurringManagementId: notice.recurring_management_id, recurringTemplateId: notice.recurring_template_id, recurringEnrollmentId: notice.recurring_enrollment_id}),
             },
