@@ -1,3 +1,5 @@
+import { recordBookingChatTripStart } from '../../../chat/services/booking-chat-lifecycle';
+import { SettingsService } from '../../../settings/services/settings.service';
 import { terminateRecurringPriority } from "../recurring/recurring-priority-notifications";
 import {
   ConflictException,
@@ -18,6 +20,7 @@ export class TripOperationService {
   constructor(
     private readonly db: DataSource,
     private readonly delivery: NotificationDeliveryService,
+    private readonly settings: SettingsService,
   ) {}
   async start(driverId: string, tripId: string): Promise<Trip> {
     if (process.env.NODE_ENV === "production")
@@ -46,6 +49,8 @@ export class TripOperationService {
       trip.journeyFarePolicyVersion = 2;
       trip.actualStartedAt = clock;
       await repo.save(trip);
+      const { chatMessageRetentionDays } = await this.settings.getAppSettings(manager);
+      await recordBookingChatTripStart(manager, trip.id, clock, chatMessageRetentionDays);
       const recurringCreated=await terminateRecurringPriority(manager,trip,this.delivery);
       const passengers: Array<{
         passengerId: string;

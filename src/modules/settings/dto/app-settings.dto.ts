@@ -25,4 +25,6 @@ export class AppSettings {
   @Field(() => Int) activeProximityMeters: number;
   @Field(() => Int) activeOffRouteMeters: number;
   @Field(() => Int) activePassedPickupMeters: number;
+  @Field(() => Int) bookingChatSendGraceMinutes: number;
+  @Field(() => Int) chatMessageRetentionDays: number;
 }

@@ -130,6 +130,20 @@ export const SETTINGS_REGISTRY = {
     max: 500,
     integer: true,
   },
+  bookingChatSendGraceMinutes: {
+    key: "chat.booking_send_grace_minutes",
+    defaultValue: 120,
+    min: 0,
+    max: 2147483647,
+    integer: true,
+  },
+  chatMessageRetentionDays: {
+    key: "chat.message_retention_days",
+    defaultValue: 30,
+    min: 1,
+    max: 10000,
+    integer: true,
+  },
   activePassedPickupMeters: {
     key: "active.passed_pickup_meters",
     defaultValue: 100,

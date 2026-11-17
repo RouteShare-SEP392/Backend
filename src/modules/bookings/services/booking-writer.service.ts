@@ -1,3 +1,4 @@
+import { openBookingChat } from '../../chat/services/booking-chat-lifecycle';
 import { assertPassengerScheduleAvailable } from "./passenger-schedule";
 import { assertRecurringBookingAuthority, finalizeRecurringBookingAuthority, sameRecurringSpans } from './recurring/recurring-booking-authority';
 import { BookingRejectionReason } from '../enums/booking-rejection-reason.enum';
@@ -96,7 +97,7 @@ export class BookingWriterService {
           confirmed,
           input.seatsBooked,
         );
-        const { repeatPassengerDiscountMaxPercent } = await this.settings.getAppSettings(manager);
+        const { repeatPassengerDiscountMaxPercent, chatMessageRetentionDays } = await this.settings.getAppSettings(manager);
         const discountRate = await readRepeatPassengerRate(manager, trip, passengerId, repeatPassengerDiscountMaxPercent);
         if (authority.kind !== 'RECURRING' && discountRate !== (input.acceptedRepeatPassengerDiscountPercent ?? 0)) {
           throw new ConflictException('Ưu đãi đã thay đổi. Vui lòng kiểm tra giá và xác nhận lại.');
@@ -154,6 +155,7 @@ export class BookingWriterService {
           ),
         );
         if(status===BookingStatus.CONFIRMED) {
+          await openBookingChat(manager, booking.id, new Date(now), chatMessageRetentionDays);
           if(authority.kind==='RECURRING') await finalizeRecurringBookingAuthority(manager,authority.enrollmentOccurrenceId,booking.id);
           else await consumeConfirmedRecurringRights(manager,booking.id);
         }
@@ -187,6 +189,11 @@ export class BookingWriterService {
         }
         return {booking,notices};
   }
+  async openConfirmedChat(manager: EntityManager, bookingId: string, confirmedAt: Date): Promise<void> {
+    const { chatMessageRetentionDays } = await this.settings.getAppSettings(manager);
+    await openBookingChat(manager, bookingId, confirmedAt, chatMessageRetentionDays);
+  }
+
   async confirmRecurring(manager:EntityManager,passengerId:string,bookingId:string,rightId:string,actorId:string|null=null):Promise<BookingWriteResult> {
     const hint=await manager.findOneBy(Booking,{id:bookingId});
     if(!hint || hint.passengerId!==passengerId) throw new NotFoundException('Không tìm thấy đặt chỗ.');
@@ -216,6 +223,7 @@ export class BookingWriterService {
     );
     booking.status=BookingStatus.CONFIRMED;booking.transitionVersion+=1;booking.confirmedAt=new Date(now);
     await manager.save(booking);
+    await this.openConfirmedChat(manager, booking.id, new Date(now));
     await finalizeRecurringBookingAuthority(manager,rightId,booking.id);
     const displaced=await this.pendingCapacity.rejectUnfillable(manager,trip,new Date(now));
     const work:BookingNotificationWork={id:randomUUID(),bookingId:booking.id,transitionVersion:booking.transitionVersion,type:BOOKING_EVENTS.CONFIRMED,
