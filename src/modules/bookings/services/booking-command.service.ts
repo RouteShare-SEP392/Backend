@@ -1,3 +1,4 @@
+import { closeBookingChat } from '../../chat/services/booking-chat-lifecycle';
 import { assertPassengerScheduleAvailable } from "./passenger-schedule";
 import { availableWithPriority } from '../../trips/engines/recurring-priority.engine';
 import { readRecurringPriority, lockRecurringTripFence, lockPassengerSchedule, consumeConfirmedRecurringRights } from '../../trips/services/recurring/recurring-priority-data';
@@ -386,6 +387,7 @@ export class BookingCommandService {
       booking.cancelledBy = actorId;
     }
     await manager.getRepository(Booking).save(booking);
+    if (status === BookingStatus.CANCELLED) await closeBookingChat(manager, booking.id, now, 'IMMEDIATE');
     if (status === BookingStatus.CONFIRMED) {
       await this.writer.openConfirmedChat(manager, booking.id, now);
       await consumeConfirmedRecurringRights(manager, booking.id);

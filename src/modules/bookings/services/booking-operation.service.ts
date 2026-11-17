@@ -1,3 +1,4 @@
+import { closeBookingChat } from '../../chat/services/booking-chat-lifecycle';
 import {
   BadRequestException,
   ConflictException,
@@ -145,6 +146,7 @@ export class BookingOperationService {
           p.accuracyMeters,
         ],
       );
+      await closeBookingChat(m, id, c.clock, 'GRACE');
       await m.query(
         "INSERT INTO review_invitations(booking_id,recipient_id) VALUES($1,$2) ON CONFLICT DO NOTHING",
         [id, c.booking.passenger_id],
@@ -219,6 +221,7 @@ export class BookingOperationService {
         `UPDATE bookings SET status='CANCELLED',cancelled_at=$2,cancelled_by=$3,cancellation_reason_code='PASSENGER_ABSENCE_REPORTED',cancellation_explanation=$4,fare_status='FINALIZED',base_amount=0,total_amount=0,discount_amount=0,platform_fee=0,driver_earnings=0 WHERE id=$1`,
         [id, c.clock, actor, explanation?.trim() || null],
       );
+      await closeBookingChat(m, id, c.clock, 'IMMEDIATE');
       notices = await this.notify(
         m,
         c,

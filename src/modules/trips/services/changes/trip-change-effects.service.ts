@@ -1,3 +1,4 @@
+import { closeBookingChat } from '../../../chat/services/booking-chat-lifecycle';
 import { terminateRecurringPriority, retimeRecurringPriority } from "../recurring/recurring-priority-notifications";
 import { Injectable } from "@nestjs/common";
 import { EntityManager } from "typeorm";
@@ -76,7 +77,9 @@ export class TripChangeEffectsService {
       b.cancellationReasonCode = reason;
       b.cancellationReason = cause;
       b.cancellationExplanation = explanation;
+
       await m.save(Booking, b);
+      await closeBookingChat(m, b.id, clock, 'IMMEDIATE');
       created.push(
         ...(await this.bookingNotice(
           m,

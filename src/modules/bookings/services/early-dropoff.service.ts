@@ -1,3 +1,4 @@
+import { closeBookingChat } from '../../chat/services/booking-chat-lifecycle';
 import {
   BadRequestException,
   ConflictException,
@@ -203,6 +204,7 @@ export class EarlyDropoffService {
           q.reason,
         ],
       );
+      await closeBookingChat(m, q.booking_id, c.clock, 'GRACE');
       const value = await this.fares.finalizeAtAlight(
         m,
         q.booking_id,
