@@ -307,7 +307,8 @@ export class BookingCommandService {
             new Date(booking.plannedPickupTime).getTime() + 15 * 60000
         )
           booking.lateCancellationEligibleAt ??= clock;
-        booking.cancellationExplanation = explanation || undefined;
+        const trimmedExplanation = explanation?.trim() || undefined;
+        booking.cancellationExplanation = trimmedExplanation;
         booking.cancellationReasonCode =
           actorId === booking.passengerId
             ? booking.originalAcceptedPickupTime &&
@@ -318,7 +319,7 @@ export class BookingCommandService {
                 ? "PICKUP_DELAYED"
                 : "PASSENGER_CANCELLED"
             : "DRIVER_CANCELLED";
-        booking.cancellationReason = explanation || null;
+        booking.cancellationReason = trimmedExplanation ?? null;
         const work = await this.applyTransition(
           manager,
           booking,

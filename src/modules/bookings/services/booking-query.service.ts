@@ -2,8 +2,10 @@ import {
   BadRequestException,
   Injectable,
   NotFoundException,
+  Optional,
 } from "@nestjs/common";
 import { DataSource } from "typeorm";
+import { StorageService } from "../../../core/storage/storage.service";
 import {
   BookingDto,
   BookingPage,
@@ -14,6 +16,7 @@ import { BookingListScope } from "../enums/booking-list-scope.enum";
 const FIELDS = `CASE WHEN b.fare_status<>'FINALIZED' THEN 'UNFINALIZED' WHEN b.no_payment_reason IS NOT NULL OR b.total_amount=0 THEN 'NOT_REQUIRED' WHEN b.receipt_confirmed_at IS NOT NULL THEN 'RECEIVED' ELSE 'UNCONFIRMED' END AS "collectionState",
  b.receipt_confirmed_at AS "receiptConfirmedAt",b.no_payment_reason AS "exemptionReason",coalesce(t.journey_fare_policy_version,0)=2 AS "supportsDropoffSettlement",
  b.fare_status AS "fareStatus",b.total_amount AS "totalAmount",b.cancellation_reason_code AS "cancellationReasonCode",
+ b.cancellation_explanation AS "cancellationExplanation",
  b.base_amount AS "baseAmount", b.discount_percent AS "discountPercent", b.discount_amount AS "discountAmount",
  (SELECT occurred_at FROM booking_stop_events e WHERE e.booking_id=b.id AND event_type='BOARD') AS "boardedAt",
  (SELECT occurred_at FROM booking_stop_events e WHERE e.booking_id=b.id AND event_type='ALIGHT') AS "alightedAt",b.id,b.booking_code AS "bookingCode",b.trip_id AS "tripId",b.status,
@@ -27,6 +30,8 @@ const FIELDS = `CASE WHEN b.fare_status<>'FINALIZED' THEN 'UNFINALIZED' WHEN b.n
   b.rejection_reason_code AS "rejectionReasonCode",
   b.driver_rejection_explanation AS "driverRejectionExplanation",
   u.full_name AS "passengerDisplayName",
+  t.driver_id AS "driverId",
+  d.avatar_url AS "storedDriverAvatar",
   d.full_name AS "driverDisplayName",
   concat_ws(' ',v.make,v.model) AS "vehicleLabel",v.plate_number AS "vehiclePlate",
   ST_Y(b.pickup_location) AS "pickupLatitude",ST_X(b.pickup_location) AS "pickupLongitude",
@@ -62,10 +67,7 @@ function actorFields(actorParameter:string):string {
     ORDER BY e.created_at DESC,e.id DESC LIMIT 1) ELSE NULL END AS "recurringEnrollment"`;
 }
 
-function page(rows: any[], first: number): BookingPage {
-  const items = rows
-    .slice(0, first)
-    .map((row) => Object.assign(new BookingDto(), row));
+function page(items: BookingDto[], rows: any[], first: number): BookingPage {
   const last = rows[Math.min(first, rows.length) - 1];
   return {
     items,
@@ -80,7 +82,25 @@ function page(rows: any[], first: number): BookingPage {
 
 @Injectable()
 export class BookingQueryService {
-  constructor(private readonly db: DataSource) {}
+  constructor(
+    private readonly db: DataSource,
+    @Optional() private readonly storage?: StorageService,
+  ) {}
+
+  private async toDto(row: any): Promise<BookingDto> {
+    const { storedDriverAvatar, driverId, ...rest } = row;
+    const dto = Object.assign(new BookingDto(), rest);
+    if (storedDriverAvatar && this.storage) {
+      dto.driverAvatarUrl = this.storage.isGoogleAvatar(storedDriverAvatar)
+        ? storedDriverAvatar
+        : await this.storage
+            .getReadSasUrl(storedDriverAvatar, driverId, "AVATAR")
+            .catch(() => null);
+    } else {
+      dto.driverAvatarUrl = null;
+    }
+    return dto;
+  }
 
   async findForActor(actorId: string, bookingId: string): Promise<BookingDto> {
     const rows = await this.db.query(
@@ -91,7 +111,7 @@ export class BookingQueryService {
       [bookingId, actorId],
     );
     if (!rows.length) throw new NotFoundException("Không tìm thấy đặt chỗ.");
-    return Object.assign(new BookingDto(), rows[0]);
+    return this.toDto(rows[0]);
   }
 
   async listForActor(
@@ -115,11 +135,14 @@ export class BookingQueryService {
       ORDER BY b.requested_at DESC,b.id DESC LIMIT $2`,
       cursor ? [actorId, first + 1, ...cursor] : [actorId, first + 1],
     );
-    return page(rows, first);
+    const items = await Promise.all(
+      rows.slice(0, first).map((row: any) => this.toDto(row)),
+    );
+    return page(items, rows, first);
   }
 
   async upcomingForPassenger(passengerId: string): Promise<BookingDto[]> {
-    return this.db.query(
+    const rows = await this.db.query(
       `SELECT ${actorFields("$1")}
       FROM bookings b JOIN trips t ON t.id=b.trip_id JOIN users u ON u.id=b.passenger_id
       JOIN users d ON d.id=t.driver_id LEFT JOIN vehicles v ON v.id=t.vehicle_id
@@ -129,6 +152,7 @@ export class BookingQueryService {
       ORDER BY b.planned_pickup_time,b.id LIMIT 3`,
       [passengerId],
     );
+    return Promise.all(rows.map((row: any) => this.toDto(row)));
   }
 
   async listForDriverTrip(
@@ -158,7 +182,10 @@ export class BookingQueryService {
         ? [tripId, driverId, first + 1, status ?? null, ...cursor]
         : [tripId, driverId, first + 1, status ?? null],
     );
-    return page(rows, first);
+    const items = await Promise.all(
+      rows.slice(0, first).map((row: any) => this.toDto(row)),
+    );
+    return page(items, rows, first);
   }
 
   async pendingCountsForDriver(

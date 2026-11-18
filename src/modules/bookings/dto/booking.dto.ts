@@ -30,6 +30,7 @@ export class BookingDto {
   @Field(() => Date, { nullable: true }) boardedAt?: Date;
   @Field(() => Date, { nullable: true }) alightedAt?: Date;
   @Field({ nullable: true }) cancellationReasonCode?: string;
+  @Field({ nullable: true }) cancellationExplanation?: string;
 
   @Field(() => ID) id: string;
   @Field(() => String) bookingCode: string;
@@ -51,6 +52,7 @@ export class BookingDto {
   @Field(() => String, { nullable: true }) driverRejectionExplanation:
     string | null;
   @Field(() => String, { nullable: true }) passengerDisplayName: string | null;
+  @Field(() => String, { nullable: true }) driverAvatarUrl?: string | null;
   @Field(() => String, { nullable: true }) driverDisplayName: string | null;
   @Field(() => String, { nullable: true }) vehicleLabel: string | null;
   @Field(() => String, { nullable: true }) vehiclePlate: string | null;
