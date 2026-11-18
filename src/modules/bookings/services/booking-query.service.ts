@@ -2,6 +2,7 @@ import {
   BadRequestException,
   Injectable,
   NotFoundException,
+  Optional,
 } from "@nestjs/common";
 import { DataSource } from "typeorm";
 import { StorageService } from "../../../core/storage/storage.service";
@@ -83,13 +84,13 @@ function page(items: BookingDto[], rows: any[], first: number): BookingPage {
 export class BookingQueryService {
   constructor(
     private readonly db: DataSource,
-    private readonly storage: StorageService,
+    @Optional() private readonly storage?: StorageService,
   ) {}
 
   private async toDto(row: any): Promise<BookingDto> {
     const { storedDriverAvatar, driverId, ...rest } = row;
     const dto = Object.assign(new BookingDto(), rest);
-    if (storedDriverAvatar) {
+    if (storedDriverAvatar && this.storage) {
       dto.driverAvatarUrl = this.storage.isGoogleAvatar(storedDriverAvatar)
         ? storedDriverAvatar
         : await this.storage
