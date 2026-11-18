@@ -14,6 +14,8 @@ export class BookingChatMessage {
 export class BookingChatHistory {
   @Field(() => ID) conversationId: string;
   @Field() canSend: boolean;
+  @Field(() => Int, { nullable: true }) accessRemainingMs: number | null;
+  @Field(() => Int, { nullable: true }) sendRemainingMs: number | null;
   @Field() counterpartName: string;
   @Field(() => GraphQLISODateTime) departureTime: Date;
   @Field(() => GraphQLISODateTime) plannedPickupTime: Date;

@@ -25,6 +25,16 @@ export class OperationEvidenceCleanupService {
          DELETE FROM booking_chat_messages msg USING expired
          WHERE msg.position = expired.position`,
       );
+      await m.query(
+        `WITH expired AS (
+           SELECT report_id, message_id FROM booking_incident_evidence
+           WHERE expires_at <= statement_timestamp()
+           ORDER BY expires_at, report_id, message_id
+           LIMIT 500 FOR UPDATE SKIP LOCKED
+         )
+         DELETE FROM booking_incident_evidence evidence USING expired
+         WHERE evidence.report_id = expired.report_id AND evidence.message_id = expired.message_id`,
+      );
     });
   }
 }

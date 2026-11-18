@@ -8,6 +8,8 @@ type HistoryRow = Omit<BookingChatMessage, 'id' | 'position'> & {
   position: string | null;
   conversationId: string;
   canSend: boolean;
+  accessRemainingMs: number | null;
+  sendRemainingMs: number | null;
   unreadCount: number;
   counterpartName: string;
   departureTime: Date;
@@ -33,6 +35,8 @@ export class ChatHistoryService {
                WHERE unread.conversation_id = c.id AND unread.sender_id <> $2
                  AND unread.expires_at > statement_timestamp()
                  AND unread.position > coalesce(r.through_position, 0)) AS "unreadCount",
+              CASE WHEN c.send_cutoff_at IS NOT NULL THEN LEAST(extract(epoch FROM (c.send_cutoff_at + interval '24 hours' - statement_timestamp())) * 1000, 2147483647)::int END AS "accessRemainingMs",
+              CASE WHEN c.send_cutoff_at IS NOT NULL THEN LEAST(extract(epoch FROM (c.send_cutoff_at - statement_timestamp())) * 1000, 2147483647)::int END AS "sendRemainingMs",
               m.id, m.position::text, m.sender_id AS "senderId", m.body,
               m.milestone, m.created_at AS "createdAt"
        FROM booking_chat_conversations c
@@ -64,6 +68,8 @@ export class ChatHistoryService {
     return {
       conversationId: conversation.conversationId,
       canSend: conversation.canSend,
+      accessRemainingMs: conversation.accessRemainingMs,
+      sendRemainingMs: conversation.sendRemainingMs,
       counterpartName: conversation.counterpartName,
       departureTime: conversation.departureTime,
       plannedPickupTime: conversation.plannedPickupTime,

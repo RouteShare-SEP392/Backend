@@ -95,3 +95,9 @@ Isolated integration checks: provision disposable PostgreSQL database `outbox_ch
 ## Focused local regression check
 
 `npm run test:recurring:local` checks the two additive migrations up/down, batch idempotency/conflicts/rollback, appointment baselines, replacement/cancellation, and inbox/outbox atomicity. It uses only PostgreSQL/PostGIS at `127.0.0.1:55439`, database `routeshare_test`, with the local fixture credentials defined in the test; it never reads `.env`. Each run creates and removes its own randomly named schema. Map routing, Redis and phone delivery are stubs; native/device delivery acceptance remains separate.
+
+## Booking chat acceptance
+
+Set `CHAT_LOCAL_PG_PORT=55439` and run `npm test -- --runInBand booking-chat.integration.spec.ts` from Backend. Provision the disposable `routeshare_test` database on loopback using the same test credentials as the recurring regression check. The suite applies all three chat migrations in an isolated schema and checks participant authorization, duplicate retry, cursor catch-up, unread state, send closure, and independent evidence expiry.
+
+For native acceptance, use a driver and passenger account on separate devices. Confirm a booking, open chat on both devices, and send a message in each direction. Disconnect the receiver, send additional messages, and reconnect to verify catch-up ordering and deduplication. Background the receiver, verify the generic notification and deep link, and check that a third account cannot open either user's history. Close sending via a booking lifecycle transition and verify its read window. Submit a report from history and use ADMIN to save a selected report message.
