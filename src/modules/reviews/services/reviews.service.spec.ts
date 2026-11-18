@@ -1,4 +1,16 @@
 import { ReviewsService } from "./reviews.service";
+it.each([undefined, '11111111-1111-4111-8111-111111111111'])(
+  'scopes invitations in SQL before the inbox limit (booking %s)',
+  async (bookingId) => {
+    const db = { query: jest.fn().mockResolvedValue([]) };
+    await new ReviewsService(db as never).invitations('actor', bookingId);
+    const [sql, args] = db.query.mock.calls[0];
+    expect(args).toEqual(['actor', bookingId ?? null]);
+    expect(sql).toContain('b.id=$2::uuid');
+    expect(sql.indexOf('b.id=$2::uuid')).toBeLessThan(sql.indexOf('LIMIT 20'));
+    expect(sql).toContain('i.recipient_id=$1');
+  },
+);
 it.each([1, 2])(
   "requires a non-blank reason at %s stars for both roles before any database access",
   async (rating) => {

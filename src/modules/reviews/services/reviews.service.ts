@@ -29,6 +29,7 @@ interface TripRow {
   id: string;
   driver_id: string;
   status: string;
+  journey_fare_policy_version?: number | null;
 }
 @Injectable()
 export class ReviewsService {
@@ -102,7 +103,7 @@ export class ReviewsService {
     if (
       !b.boarded ||
       !b.alighted ||
-      b.status === "CANCELLED" ||
+      !(b.status === "COMPLETED" || (b.status === "CONFIRMED" && t.journey_fare_policy_version !== 2)) ||
       (driver && t.status !== "COMPLETED")
     )
       throw new ConflictException("Hành trình chưa đủ điều kiện đánh giá.");
@@ -115,7 +116,7 @@ export class ReviewsService {
   ): Promise<boolean> {
     return this.db.transaction(async (m) => {
       const [trip]: TripRow[] = await m.query(
-        "SELECT id,driver_id,status FROM trips WHERE id=$1 FOR UPDATE",
+        "SELECT id,driver_id,status,journey_fare_policy_version FROM trips WHERE id=$1 FOR UPDATE",
         [tripId],
       );
       if (!trip || (driver && trip.driver_id !== actor))
@@ -207,7 +208,7 @@ export class ReviewsService {
    i.id AS "invitationId",CASE WHEN t.driver_id=$1 THEN 'DRIVER' ELSE 'PASSENGER' END AS role,
    CASE WHEN t.driver_id=$1 THEN p.full_name ELSE d.full_name END AS "revieweeName",
    EXISTS(SELECT 1 FROM reviews r WHERE r.booking_id=b.id AND r.reviewer_id=$1) AS "alreadyReviewed",
-   (b.status<>'CANCELLED' AND EXISTS(SELECT 1 FROM booking_stop_events e WHERE e.booking_id=b.id AND event_type='BOARD')
+    ((b.status='COMPLETED' OR (b.status='CONFIRMED' AND t.journey_fare_policy_version IS DISTINCT FROM 2)) AND EXISTS(SELECT 1 FROM booking_stop_events e WHERE e.booking_id=b.id AND event_type='BOARD')
    AND EXISTS(SELECT 1 FROM booking_stop_events e WHERE e.booking_id=b.id AND event_type='ALIGHT')
    AND (b.passenger_id=$1 OR t.status='COMPLETED')) AS eligible
    FROM bookings b JOIN trips t ON t.id=b.trip_id JOIN users p ON p.id=b.passenger_id JOIN users d ON d.id=t.driver_id
@@ -222,16 +223,16 @@ export class ReviewsService {
       }),
     );
   }
-  async invitations(actor: string): Promise<ReviewOpportunity[]> {
+  async invitations(actor: string, bookingId?: string): Promise<ReviewOpportunity[]> {
     return (
       await this.opportunities(
         actor,
-        `i.id IS NOT NULL AND i.acknowledged_at IS NULL AND b.status<>'CANCELLED'
+        `($2::uuid IS NULL OR b.id=$2::uuid) AND i.id IS NOT NULL AND i.acknowledged_at IS NULL AND (b.status='COMPLETED' OR (b.status='CONFIRMED' AND t.journey_fare_policy_version IS DISTINCT FROM 2))
         AND (b.passenger_id=$1 OR t.status='COMPLETED')
         AND EXISTS(SELECT 1 FROM booking_stop_events e WHERE e.booking_id=b.id AND event_type='BOARD')
         AND EXISTS(SELECT 1 FROM booking_stop_events e WHERE e.booking_id=b.id AND event_type='ALIGHT')
         AND NOT EXISTS(SELECT 1 FROM reviews r WHERE r.booking_id=b.id AND r.reviewer_id=$1)`,
-        [],
+        [bookingId ?? null],
         20,
       )
     )

@@ -768,7 +768,7 @@ type Query {
   myPublishedTrips(status: TripStatus): [Trip!]!
   myRecurringEnrollments(after: String, first: Int! = 20): RecurringEnrollmentPage!
   myRecurringTripTemplates: [RecurringTemplateView!]!
-  myReviewInvitations: [ReviewOpportunity!]!
+  myReviewInvitations(bookingId: ID): [ReviewOpportunity!]!
   myReviews(after: String, bookingId: ID, first: Int! = 20): ReviewHistoryPage!
   myTripPendingBookingCounts: [TripPendingBookingCount!]!
   myUpcomingBookings: [BookingDto!]!
