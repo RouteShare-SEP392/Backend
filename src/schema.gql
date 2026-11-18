@@ -135,10 +135,12 @@ type BookingDto {
   baseAmount: String
   boardedAt: DateTime
   bookingCode: String!
+  cancellationExplanation: String
   cancellationReasonCode: String
   collectionState: BookingCollectionState!
   discountAmount: String
   discountPercent: String
+  driverAvatarUrl: String
   driverDisplayName: String
   driverEarnings: String
   driverRejectionExplanation: String
