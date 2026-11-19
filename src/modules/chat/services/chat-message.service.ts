@@ -1,5 +1,5 @@
 import { ChatUpdatesService } from './chat-updates.service';
-import { NotificationDeliveryService } from '../../notifications/services/notification-delivery.service';
+import { ChatPushDeliveryService } from '../../notifications/services/chat-push-delivery.service';
 import {
   BadRequestException,
   ConflictException,
@@ -24,7 +24,7 @@ export class ChatMessageService {
   constructor(
     private readonly db: DataSource,
     private readonly settings: SettingsService,
-    private readonly delivery: NotificationDeliveryService,
+    private readonly delivery: ChatPushDeliveryService,
     private readonly updates: ChatUpdatesService,
   ) {}
 
@@ -69,18 +69,8 @@ export class ChatMessageService {
          RETURNING ${MESSAGE_FIELDS}`,
         [conversationId, actor, requestId, body, now, chatMessageRetentionDays],
       );
-      const notices = await this.delivery.persist(manager, {
-        eventId: message.id,
-        type: chat.enrollmentId ? 'enrollment.chat.message' : 'booking.chat.message',
-        bookingId: chat.bookingId ?? undefined,
-        recurringEnrollmentId: chat.enrollmentId ?? undefined,
-        aggregateVersion: 1,
-        messages: [{
-          recipientId: actor === chat.driverId ? chat.passengerId : chat.driverId,
-          title: 'RouteShare',
-          body: 'Bạn có tin nhắn mới',
-        }],
-      });
+      const recipientId = actor === chat.driverId ? chat.passengerId : chat.driverId;
+      const notices = await this.delivery.persist(manager, message.id, recipientId);
       return { message, notices, bookingId: chat.bookingId ?? chat.enrollmentId };
     });
     if (result.bookingId) this.updates.notify(result.bookingId);

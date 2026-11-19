@@ -132,3 +132,11 @@ ORDER BY table_name, ordinal_position;
 ~~~
 
 The master-context DBML mirrors these structures for diagrams. The executable upgrade scripts remain the TypeORM migrations. Native two-device acceptance remains a release check.
+
+## Chat push delivery upgrade
+
+Apply AddChatPushDelivery1795075200000 before starting upgraded chat senders and workers. It adds chat_push_deliveries with one row per message/token, frozen token fingerprint, recipient, delivery state, bounded attempts, retry time, expiry and fenced lease. Chat messages create no notifications inbox row.
+
+Coordinate the upgrade with old writers/workers stopped. The migration transfers still-pending legacy chat device sends into the dedicated table and removes legacy participant-chat notifications and their dependent outbox records. Booking/trip lifecycle notices retain their existing storage. Provider acceptance remains distinct from device presentation. Message cleanup cascades dedicated chat delivery rows after message expiry.
+
+Native acceptance must cover chat in focus, another foreground screen, Home, ordinary termination, delayed push after returning to foreground, denied permission, account switching and socket/FCM arrival in either order.

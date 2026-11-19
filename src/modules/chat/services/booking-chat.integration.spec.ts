@@ -1,3 +1,5 @@
+import { ChatPushDeliveryService } from '../../notifications/services/chat-push-delivery.service';
+import { AddChatPushDelivery1795075200000 } from '../../../core/database/migrations/1795075200000-AddChatPushDelivery';
 import { closeEnrollmentChats } from './enrollment-chat-lifecycle';
 import { AddEnrollmentChatSubject1794902403000 } from '../../../core/database/migrations/1794902403000-AddEnrollmentChatSubject';
 import { randomUUID } from 'node:crypto';
@@ -69,6 +71,18 @@ const port = Number(process.env.CHAT_LOCAL_PG_PORT);
     } finally {
       await enrollmentRunner.release();
     }
+    await db.query(`CREATE EXTENSION IF NOT EXISTS pgcrypto;
+      CREATE TABLE user_push_tokens(id uuid PRIMARY KEY DEFAULT gen_random_uuid(),user_id uuid,token text,created_at timestamptz DEFAULT now(),updated_at timestamptz DEFAULT now());
+      CREATE TABLE notifications(id uuid PRIMARY KEY,event_id uuid,recipient_id uuid,notification_type text);
+      CREATE TABLE notification_push_outbox(notification_id uuid REFERENCES notifications(id) ON DELETE CASCADE,state text,expires_at timestamptz,created_at timestamptz,devices_snapshotted boolean);
+      CREATE TABLE notification_push_devices(notification_id uuid,token_id uuid,attempts int,state text);
+      CREATE TABLE notification_push_replays(notification_id uuid);
+    `);
+    const pushRunner = db.createQueryRunner();
+    try { await new AddChatPushDelivery1795075200000().up(pushRunner); }
+    finally { await pushRunner.release(); }
+    await db.query("INSERT INTO user_push_tokens(user_id,token) VALUES($1,'test-token')", [passenger]);
+
   });
 
   afterAll(async () => {
@@ -86,7 +100,7 @@ const port = Number(process.env.CHAT_LOCAL_PG_PORT);
     const messages = new ChatMessageService(
       db,
       { getAppSettings: async () => ({ chatMessageRetentionDays: 30 }) } as never,
-      { persist: async () => [] } as never,
+      new ChatPushDeliveryService(db, { enqueueChat: jest.fn() } as never, {} as never),
       { notify: jest.fn() } as never,
     );
     const reports = new BookingIncidentReportService(db);
@@ -96,12 +110,40 @@ const port = Number(process.env.CHAT_LOCAL_PG_PORT);
     const key = randomUUID();
     const first = await messages.send(driver, page.conversationId, key, 'Tôi ở cổng B');
     const retry = await messages.send(driver, page.conversationId, key, 'Tôi ở cổng B');
+    expect((await db.query('SELECT count(*)::int AS count FROM notifications'))[0].count).toBe(0);
+    expect((await db.query('SELECT count(*)::int AS count FROM chat_push_deliveries WHERE message_id=$1',[first.id]))[0].count).toBe(1);
+    const [deliveryRow] = await db.query('SELECT id FROM chat_push_deliveries WHERE message_id=$1',[first.id]);
+    const provider = { sendToTokens: jest.fn(async (..._args: unknown[]) => [{ status: 'success' }]) };
+    const worker = new ChatPushDeliveryService(db, { enqueueChat: jest.fn() } as never, provider as never);
+    await worker.deliver(deliveryRow.id);
+    expect(provider.sendToTokens.mock.calls[0]).toEqual([
+      ['test-token'],
+      expect.objectContaining({ data: expect.objectContaining({ messageId: first.id, recipientId: passenger, bookingId: booking }) }),
+    ]);
+    expect((await db.query('SELECT state FROM chat_push_deliveries WHERE id=$1',[deliveryRow.id]))[0].state).toBe('ACCEPTED');
+
+
     expect(retry.id).toBe(first.id);
     const beforeRead = await history.list(passenger, booking, 20, undefined, page.messages[0].position);
     expect(beforeRead.messages.map(message => message.id)).toEqual([first.id]);
     expect(beforeRead.unreadCount).toBe(1);
     await messages.markRead(passenger, page.conversationId, first.id);
     expect((await history.list(passenger, booking, 20)).unreadCount).toBe(0);
+
+    const failedKey = randomUUID();
+    const pushWriter = new ChatPushDeliveryService(db, {} as never, {} as never);
+    const failingWriter = new ChatMessageService(
+      db,
+      { getAppSettings: async () => ({ chatMessageRetentionDays: 30 }) } as never,
+      { persist: async (manager, messageId, recipientId) => {
+        await pushWriter.persist(manager, messageId, recipientId);
+        throw new Error('intent failure');
+      } } as never,
+      { notify: jest.fn() } as never,
+    );
+    await expect(failingWriter.send(driver,page.conversationId,failedKey,'Rollback')).rejects.toThrow('intent failure');
+    expect((await db.query('SELECT count(*)::int AS count FROM booking_chat_messages WHERE client_request_id=$1',[failedKey]))[0].count).toBe(0);
+    expect((await db.query('SELECT count(*)::int AS count FROM chat_push_deliveries'))[0].count).toBe(1);
 
     await db.transaction(manager => closeBookingChat(manager, booking, new Date(), 'IMMEDIATE'));
     expect((await history.list(passenger, booking, 20)).canSend).toBe(false);
@@ -132,7 +174,7 @@ const port = Number(process.env.CHAT_LOCAL_PG_PORT);
     const messages = new ChatMessageService(
       db,
       { getAppSettings: async () => ({ chatMessageRetentionDays: 30 }) } as never,
-      { persist: async () => [] } as never,
+      new ChatPushDeliveryService(db, { enqueueChat: jest.fn() } as never, {} as never),
       { notify: jest.fn() } as never,
     );
     const sent = await messages.send(passenger, page.conversationId, randomUUID(), 'Hẹn thứ Tư');

@@ -24,6 +24,8 @@ function setup(cutoff: Date | null = null, existing?: object, sent = 0) {
 it('persists a participant message with the accepted expiry setting', async () => {
   const { service, query, delivery } = setup();
   await expect(service.send('driver', conversationId, requestId, ' hello ')).resolves.toMatchObject({ id: 'saved' });
+  expect(delivery.persist).toHaveBeenCalledWith(expect.anything(), 'saved', 'passenger');
+  expect(query.mock.calls.some(([sql]) => sql.includes('INSERT INTO notifications'))).toBe(false);
   expect(query).toHaveBeenCalledWith(expect.stringContaining("interval '24 hours'"), [
     conversationId, 'driver', requestId, 'hello', now, 7,
   ]);

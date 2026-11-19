@@ -804,6 +804,25 @@ Table booking_chat_read_positions {
   }
 }
 
+Table chat_push_deliveries {
+  id uuid [pk]
+  message_id uuid [not null]
+  recipient_id uuid [not null]
+  token_id uuid [not null]
+  token_fingerprint text [not null]
+  state text [not null, default: 'PENDING']
+  attempts integer [not null, default: 0]
+  available_at timestamptz [not null]
+  expires_at timestamptz [not null]
+  lease_until timestamptz
+  fence uuid
+  indexes {
+    (message_id, token_id) [unique]
+    (available_at, id)
+  }
+  Note: 'Transient per-device chat push delivery. Due index is partial for pending/leased rows. Token ID and fingerprint remain immutable delivery evidence.'
+}
+
 Table booking_incident_reports {
   id uuid [pk]
   booking_id uuid
@@ -981,6 +1000,8 @@ Ref: booking_chat_conversations.booking_id > bookings.id
 Ref: booking_chat_conversations.enrollment_id > recurring_trip_enrollments.id
 Ref: booking_chat_messages.conversation_id > booking_chat_conversations.id
 Ref: booking_chat_messages.sender_id > users.id
+Ref: chat_push_deliveries.message_id > booking_chat_messages.id
+Ref: chat_push_deliveries.recipient_id > users.id
 Ref: booking_chat_read_positions.conversation_id > booking_chat_conversations.id
 Ref: booking_chat_read_positions.account_id > users.id
 Ref: booking_incident_reports.booking_id > bookings.id
@@ -1498,7 +1519,7 @@ Migration `1793068800000-AddJourneyOperationsAndReviews` is required before depe
 - The chat header shows the other participant name and a context subtitle. Booking chat shows the trip date and saved pickup appointment in Vietnam time. Enrollment chat shows the Định kỳ context and currently approved weekdays.
 - In the initial release, passengers open booking chat from booking detail or the active journey, drivers open it from the relevant booking row, and both open enrollment chat from enrollment details. Show “Nhắn tin” while sending is allowed and “Xem tin nhắn” during the read-only window. Authorized push links open the conversation directly.
 - Both conversation types support plain text and preset replies in the initial release. Preset replies appear above the composer and populate an editable draft. The user explicitly sends the draft.
-- Booking chat shows system milestones once per committed booking confirmation and trip start. Confirmation covers manual and automatic approval. Trip start appears for confirmed bookings still participating at start. Bookings approved after start show their confirmation and the current active trip state. Milestones do not increment unread message counts or send additional push notifications. Existing lifecycle notifications remain authoritative.
+- Booking chat shows system milestones once per committed booking confirmation and trip start. Render confirmation with a check-circle icon and trip start with a vehicle icon. Broadcast affected booking chat updates after the trip-start transaction commits. Confirmation covers manual and automatic approval. Trip start appears for confirmed bookings still participating at start. Bookings approved after start show their confirmation and the current active trip state. Milestones do not increment unread message counts or send additional push notifications. Existing lifecycle notifications remain authoritative.
 - For participant messages in booking and enrollment chat, use the generic push text 'Bạn có tin nhắn mới' when the recipient is outside the app. Tapping the notification opens the authorized conversation.
 - Advance the account read position only through the latest message actually displayed in the open conversation. New messages below the visible area remain unread. Synchronize unread counts across devices for the same account.
 - Show sending until server persistence is acknowledged. Preserve failed message content for explicit user retry using the original send identifier to avoid duplicates. Reject new sends after the conversation cutoff and surface the closed state.
@@ -1511,3 +1532,7 @@ Migration `1793068800000-AddJourneyOperationsAndReviews` is required before depe
 - Completed recurring trips appear individually in trip history with the Định kỳ tag. Báo cáo sự cố in trip history targets the dated booking. The same action in recurring enrollment details targets incidents specific to the enrollment conversation. Reporting remains available after participant chat access ends. Submitting a report preserves the conversation's existing send and read lifecycle.
 - Users with the ADMIN role may view relevant messages from the reported conversation when handling the report. Access requires the ADMIN role and a valid report linked to the conversation.
 - The Báo cáo sự cố form displays: “Quản trị viên có thể xem tin nhắn liên quan để xử lý báo cáo.”
+
+- Chat message alerts use transient push delivery and never create notifications inbox rows. Persist push delivery intents separately from inbox records. Booking and trip lifecycle notices retain their existing inbox behavior.
+
+- Chat push delivery is persisted per message/device in chat_push_deliveries and dispatched through the existing notification-push queue. Foreground devices suppress system chat banners/sound. A focused chat catches up via GraphQL on socket or push events; other screens show one generic in-app banner per message. Background/ordinary termination uses OS push presentation without waiting for presence TTL. Push receipt never marks messages read.
