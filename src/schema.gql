@@ -173,6 +173,7 @@ type BookingDto {
   tripId: ID!
   vehicleLabel: String
   vehiclePlate: String
+  vehicleType: VehicleType
 }
 
 enum BookingListScope {

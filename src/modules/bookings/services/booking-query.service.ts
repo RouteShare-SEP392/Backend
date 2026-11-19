@@ -34,6 +34,7 @@ const FIELDS = `CASE WHEN b.fare_status<>'FINALIZED' THEN 'UNFINALIZED' WHEN b.n
   d.avatar_url AS "storedDriverAvatar",
   d.full_name AS "driverDisplayName",
   concat_ws(' ',v.make,v.model) AS "vehicleLabel",v.plate_number AS "vehiclePlate",
+  v.vehicle_type AS "vehicleType",
   ST_Y(b.pickup_location) AS "pickupLatitude",ST_X(b.pickup_location) AS "pickupLongitude",
   ST_Y(b.dropoff_location) AS "dropoffLatitude",ST_X(b.dropoff_location) AS "dropoffLongitude"`;
 
