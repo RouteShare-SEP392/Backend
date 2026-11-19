@@ -766,27 +766,72 @@ Table reviews {
   }
 }
 
-Table trip_conversations {
+Table booking_chat_conversations {
   id uuid [pk]
-  trip_id uuid [not null]
-  participant_one_id uuid [not null]
-  participant_two_id uuid [not null]
-  created_at timestamp [default: `now()`]
+  booking_id uuid [unique]
+  enrollment_id uuid [unique]
+  send_cutoff_at timestamptz
+  created_at timestamptz [not null]
+  Note: 'Exactly one booking or enrollment subject. Ownership derives from the subject.'
 }
 
-Table trip_messages {
-  id uuid [pk]
+Table booking_chat_messages {
+  position bigint [pk, increment]
+  id uuid [not null, unique]
   conversation_id uuid [not null]
-  sender_id uuid [not null]
-  content text [not null]
-  is_read boolean [not null, default: false]
-  created_at timestamp [default: `now()`]
-
+  sender_id uuid
+  client_request_id uuid
+  body text
+  milestone varchar(32)
+  created_at timestamptz [not null]
+  expires_at timestamptz [not null]
   indexes {
-    conversation_id
-    sender_id
-    created_at
+    (conversation_id, sender_id, client_request_id) [unique]
+    (conversation_id, milestone) [unique]
+    (conversation_id, position)
+    (expires_at, position)
+    (sender_id, created_at)
   }
+  Note: 'Participant messages require sender/request/body. System milestones require milestone only. Sender-time index is partial for participant messages.'
+}
+
+Table booking_chat_read_positions {
+  conversation_id uuid [not null]
+  account_id uuid [not null]
+  through_position bigint [not null]
+  indexes {
+    (conversation_id, account_id) [pk]
+  }
+}
+
+Table booking_incident_reports {
+  id uuid [pk]
+  booking_id uuid
+  enrollment_id uuid
+  reporter_id uuid [not null]
+  client_request_id uuid [not null]
+  description text [not null]
+  created_at timestamptz [not null]
+  indexes {
+    (reporter_id, client_request_id) [unique]
+    (created_at, id)
+  }
+  Note: 'Exactly one booking or enrollment subject.'
+}
+
+Table booking_incident_evidence {
+  report_id uuid [not null]
+  message_id uuid [not null]
+  position bigint [not null]
+  sender_id uuid [not null]
+  body text [not null]
+  sent_at timestamptz [not null]
+  expires_at timestamptz [not null]
+  indexes {
+    (report_id, message_id) [pk]
+    (expires_at, report_id, message_id)
+  }
+  Note: 'Evidence copies expire 30 days after capture independently of original message deletion.'
 }
 
 Table emergency_contacts {
@@ -930,13 +975,18 @@ Ref: reviews.trip_id > trips.id
 Ref: reviews.booking_id > bookings.id
 Ref: reviews.reviewer_id > users.id
 Ref: reviews.reviewee_id > users.id
-Ref: trip_conversations.trip_id > trips.id
-Ref: trip_conversations.participant_one_id > users.id
-Ref: trip_conversations.participant_two_id > users.id
-Ref: trip_messages.conversation_id > trip_conversations.id
-Ref: trip_messages.sender_id > users.id
 
 // Emergency & Reports
+Ref: booking_chat_conversations.booking_id > bookings.id
+Ref: booking_chat_conversations.enrollment_id > recurring_trip_enrollments.id
+Ref: booking_chat_messages.conversation_id > booking_chat_conversations.id
+Ref: booking_chat_messages.sender_id > users.id
+Ref: booking_chat_read_positions.conversation_id > booking_chat_conversations.id
+Ref: booking_chat_read_positions.account_id > users.id
+Ref: booking_incident_reports.booking_id > bookings.id
+Ref: booking_incident_reports.enrollment_id > recurring_trip_enrollments.id
+Ref: booking_incident_reports.reporter_id > users.id
+Ref: booking_incident_evidence.report_id > booking_incident_reports.id
 Ref: emergency_contacts.user_id > users.id
 Ref: sos_events.trip_id > trips.id
 Ref: sos_events.user_id > users.id
@@ -1436,7 +1486,7 @@ Migration `1793068800000-AddJourneyOperationsAndReviews` is required before depe
 
 - Show schedule conflicts as soon as the driver selects a vehicle and departure with a known route ETA, or the passenger has a pickup/dropoff ETA. Revalidate at write time. Driver and vehicle trips use the existing inclusive 30-minute buffer. Passenger bookings check against confirmed pickup-to-dropoff intervals without that buffer. Unpublished recurring templates do not reserve time.
 
-### Planned chat scope
+### Chat runtime contract
 
 - Release booking chat first, then recurring enrollment chat using the shared chat infrastructure and screen.
 
