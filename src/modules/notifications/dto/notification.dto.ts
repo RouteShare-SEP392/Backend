@@ -1,6 +1,7 @@
 import { Field, ID, ObjectType } from '@nestjs/graphql';
 @ObjectType()
 export class InboxNotification {
+    @Field(() => String, { nullable: true }) notificationType?: string;
     @Field(() => ID)
     id: string;
     @Field(() => ID, { nullable: true })

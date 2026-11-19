@@ -313,7 +313,7 @@ const enabled = !!process.env.OUTBOX_LOCAL_PG_PORT;
     push.sendToTokens
       .mockResolvedValueOnce([{ token: "a", status: "transient" }])
       .mockResolvedValue([{ token: "a", status: "success" }]);
-    const processor = new NotificationPushProcessor(worker);
+    const processor = new NotificationPushProcessor(worker, {} as never);
     const w = new Worker(
       queue.name,
       (job, lock) => processor.process(job, lock),

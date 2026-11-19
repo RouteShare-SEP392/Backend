@@ -134,3 +134,7 @@
 - Recurring template deletion archives the owner's template, stops future publication and reminders, and sends each affected passenger one notice. Preserve existing trips and bookings.
 
 - Show schedule conflicts as soon as the driver selects a vehicle and departure with a known route ETA, or the passenger has a pickup/dropoff ETA. Revalidate at write time. Driver and vehicle trips use the existing inclusive 30-minute buffer. Passenger bookings check against confirmed pickup-to-dropoff intervals without that buffer. Unpublished recurring templates do not reserve time.
+
+- Planned chat uses one private conversation per booking and a separate conversation per recurring enrollment. Booking chat opens on CONFIRMED and follows the server-owned send cutoff in master context. Enrollment chat permits sending from driver approval until the enrollment stops. Initial chat supports text and preset replies. Booking confirmation and trip start appear as system milestones without extra push. Follow master context for chat history access, server-configured message retention, generic chat push and report entry points.
+
+- Chat message alerts use transient push delivery and never create notifications inbox rows. Persist push delivery intents separately from inbox records. Booking and trip lifecycle notices retain their existing inbox behavior.

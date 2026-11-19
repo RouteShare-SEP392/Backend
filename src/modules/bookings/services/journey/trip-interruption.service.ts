@@ -1,3 +1,4 @@
+import { closeBookingChat } from '../../../chat/services/booking-chat-lifecycle';
 import {
   BadRequestException,
   ConflictException,
@@ -88,10 +89,11 @@ export class TripInterruptionService {
         if (b.alighted || !["PENDING", "CONFIRMED"].includes(b.status))
           continue;
         const [changed] = await m.query(
-          `WITH changed AS (UPDATE bookings SET status='CANCELLED',cancellation_reason_code='VEHICLE_BREAKDOWN',cancellation_reason='Chuyến gián đoạn do xe hỏng',cancelled_at=clock_timestamp(),cancelled_by=$2,base_amount=0,discount_amount=0,total_amount=0,platform_fee=0,driver_earnings=0,fare_status='FINALIZED',no_payment_reason='BREAKDOWN',transition_version=transition_version+1 WHERE id=$1 RETURNING *) SELECT * FROM changed`,
-          [b.id, actorId],
+          `WITH changed AS (UPDATE bookings SET status='CANCELLED',cancellation_reason_code='VEHICLE_BREAKDOWN',cancellation_reason='Chuyến gián đoạn do xe hỏng',cancelled_at=$3,cancelled_by=$2,base_amount=0,discount_amount=0,total_amount=0,platform_fee=0,driver_earnings=0,fare_status='FINALIZED',no_payment_reason='BREAKDOWN',transition_version=transition_version+1 WHERE id=$1 RETURNING *) SELECT * FROM changed`,
+          [b.id, actorId, now],
         );
         ids.push(b.id);
+        await closeBookingChat(m, b.id, new Date(now), b.boarded ? 'GRACE' : 'IMMEDIATE');
         notices.push(
           ...(await this.delivery.persist(m, {
             eventId: lifecycleNotificationId(
@@ -110,8 +112,8 @@ export class TripInterruptionService {
         );
       }
       await m.query(
-        "UPDATE trips SET status='CANCELLED',cancellation_reason='VEHICLE_BREAKDOWN',cancelled_by=$2,actual_completed_at=clock_timestamp() WHERE id=$1",
-        [tripId, actorId],
+        "UPDATE trips SET status='CANCELLED',cancellation_reason='VEHICLE_BREAKDOWN',cancelled_by=$2,actual_completed_at=$3 WHERE id=$1",
+        [tripId, actorId, now],
       );
       await m.query(
         "UPDATE booking_early_dropoff_quotes SET superseded_at=clock_timestamp() WHERE trip_id=$1 AND completed_at IS NULL AND superseded_at IS NULL",
