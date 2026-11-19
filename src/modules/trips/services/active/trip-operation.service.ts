@@ -1,3 +1,4 @@
+import { ChatUpdatesService } from '../../../chat/services/chat-updates.service';
 import { recordBookingChatTripStart } from '../../../chat/services/booking-chat-lifecycle';
 import { SettingsService } from '../../../settings/services/settings.service';
 import { terminateRecurringPriority } from "../recurring/recurring-priority-notifications";
@@ -21,13 +22,14 @@ export class TripOperationService {
     private readonly db: DataSource,
     private readonly delivery: NotificationDeliveryService,
     private readonly settings: SettingsService,
+    private readonly chatUpdates: ChatUpdatesService,
   ) {}
   async start(driverId: string, tripId: string): Promise<Trip> {
     if (process.env.NODE_ENV === "production")
       throw new ConflictException(
         "Chức năng bắt đầu chuyến chưa được mở trong phiên bản này.",
       );
-    const { trip, created } = await this.db.transaction(async (manager) => {
+    const { trip, created, chatBookingIds } = await this.db.transaction(async (manager) => {
       const repo = manager.getRepository(Trip);
       const trip = await repo.findOne({
         where: { id: tripId },
@@ -35,7 +37,7 @@ export class TripOperationService {
       });
       if (!trip || trip.driverId !== driverId)
         throw new NotFoundException("Không tìm thấy chuyến đi.");
-      if (trip.status === TripStatus.IN_PROGRESS) return { trip, created: [] };
+      if (trip.status === TripStatus.IN_PROGRESS) return { trip, created: [], chatBookingIds: [] };
       if (trip.status !== TripStatus.PUBLISHED)
         throw new ConflictException("Chuyến đi không thể bắt đầu.");
       const [{ now }] = await manager.query("SELECT clock_timestamp() AS now");
@@ -53,13 +55,14 @@ export class TripOperationService {
       await recordBookingChatTripStart(manager, trip.id, clock, chatMessageRetentionDays);
       const recurringCreated=await terminateRecurringPriority(manager,trip,this.delivery);
       const passengers: Array<{
+        bookingId: string;
         passengerId: string;
         pickupLabel: string;
         dropoffLabel: string;
         plannedPickupTime: Date;
         seatsBooked: number;
       }> = await manager.query(
-        `SELECT passenger_id AS "passengerId",pickup_label AS "pickupLabel",dropoff_label AS "dropoffLabel",planned_pickup_time AS "plannedPickupTime",seats_booked AS "seatsBooked" FROM bookings WHERE trip_id=$1 AND status='CONFIRMED'`,
+        `SELECT id AS "bookingId",passenger_id AS "passengerId",pickup_label AS "pickupLabel",dropoff_label AS "dropoffLabel",planned_pickup_time AS "plannedPickupTime",seats_booked AS "seatsBooked" FROM bookings WHERE trip_id=$1 AND status='CONFIRMED'`,
         [trip.id],
       );
       const created = await this.delivery.persist(manager, {
@@ -84,8 +87,9 @@ export class TripOperationService {
         }),
       });
       created.push(...recurringCreated);
-      return { trip, created };
+      return { trip, created, chatBookingIds: passengers.map(passenger => passenger.bookingId) };
     });
+    for (const bookingId of chatBookingIds) this.chatUpdates.notify(bookingId);
     if (created.length) await this.delivery.enqueueCreated(created);
     return trip;
   }

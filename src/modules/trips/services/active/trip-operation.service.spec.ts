@@ -16,7 +16,7 @@ function setup(now = "2026-10-23T02:45:00Z") {
       sql.includes('recurring_trip_enrollment_occurrences')?[]:
       (sql.includes("clock_timestamp") && !sql.includes("recurring_trip_enrollment_occurrences"))
         ? [{ now }]
-        : [{ passengerId: "passenger" }],
+        : [{ bookingId: "booking", passengerId: "passenger" }],
     ),
   };
   let committed = false;
@@ -33,7 +33,9 @@ function setup(now = "2026-10-23T02:45:00Z") {
       expect(committed).toBe(true);
     }),
   };
+  const updates = { notify: jest.fn(() => { expect(committed).toBe(true); }) };
   return {
+    updates,
     trip,
     manager,
     delivery,
@@ -41,6 +43,7 @@ function setup(now = "2026-10-23T02:45:00Z") {
       db as never,
       delivery as never,
       { getAppSettings: async () => ({ chatMessageRetentionDays: 30 }) } as never,
+      updates as never,
     ),
   };
 }
@@ -59,6 +62,8 @@ it("starts at the lower boundary and persists notices before push", async () => 
   );
   await c.service.start("driver", "trip");
   expect(c.delivery.persist).toHaveBeenCalledTimes(1);
+  expect(c.updates.notify).toHaveBeenCalledTimes(1);
+  expect(c.updates.notify).toHaveBeenCalledWith("booking");
   const milestones = c.manager.query.mock.calls.filter(([sql]) =>
     sql.includes("'TRIP_STARTED'"),
   );

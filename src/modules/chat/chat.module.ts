@@ -10,5 +10,5 @@ import { Module } from '@nestjs/common';
 import { ChatResolver } from './chat.resolver';
 import { ChatHistoryService } from './services/chat-history.service';
 
-@Module({ imports: [AuthModule, SettingsModule, NotificationsModule], providers: [ChatResolver, ChatHistoryService, ChatMessageService, ChatSubscriptionResolver, ChatUpdatesService, BookingIncidentReportResolver, BookingIncidentReportService] })
+@Module({ exports: [ChatUpdatesService], imports: [AuthModule, SettingsModule, NotificationsModule], providers: [ChatResolver, ChatHistoryService, ChatMessageService, ChatSubscriptionResolver, ChatUpdatesService, BookingIncidentReportResolver, BookingIncidentReportService] })
 export class ChatModule {}
