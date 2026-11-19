@@ -1,3 +1,5 @@
+import { closeEnrollmentChats } from './enrollment-chat-lifecycle';
+import { AddEnrollmentChatSubject1794902403000 } from '../../../core/database/migrations/1794902403000-AddEnrollmentChatSubject';
 import { randomUUID } from 'node:crypto';
 import { DataSource } from 'typeorm';
 import { CreateBookingChat1794902400000 } from '../../../core/database/migrations/1794902400000-CreateBookingChat';
@@ -17,6 +19,9 @@ const port = Number(process.env.CHAT_LOCAL_PG_PORT);
   const stranger = randomUUID();
   const trip = randomUUID();
   const booking = randomUUID();
+  const enrolled = randomUUID();
+  const pending = randomUUID();
+  const template = randomUUID();
   let db: DataSource;
 
   beforeAll(async () => {
@@ -49,6 +54,21 @@ const port = Number(process.env.CHAT_LOCAL_PG_PORT);
     await db.query("INSERT INTO users VALUES ($1,'Tài xế'),($2,'Khách'),($3,'Người ngoài')", [driver, passenger, stranger]);
     await db.query('INSERT INTO trips VALUES ($1,$2,now())', [trip, driver]);
     await db.query('INSERT INTO bookings VALUES ($1,$2,$3,now())', [booking, trip, passenger]);
+    await db.query(`CREATE TABLE recurring_trip_templates (id uuid PRIMARY KEY, owner_id uuid NOT NULL);
+      CREATE TABLE recurring_trip_enrollments (
+        id uuid PRIMARY KEY, template_id uuid NOT NULL, passenger_id uuid NOT NULL,
+        approved_scope jsonb, approved_at timestamptz, stopped_at timestamptz
+      )`);
+    await db.query('INSERT INTO recurring_trip_templates VALUES ($1, $2)', [template, driver]);
+    await db.query(`INSERT INTO recurring_trip_enrollments VALUES
+      ($1, $3, $4, '{"weekdays":[1,3]}', now(), NULL), ($2, $3, $4, NULL, NULL, NULL)`,
+      [enrolled, pending, template, passenger]);
+    const enrollmentRunner = db.createQueryRunner();
+    try {
+      await new AddEnrollmentChatSubject1794902403000().up(enrollmentRunner);
+    } finally {
+      await enrollmentRunner.release();
+    }
   });
 
   afterAll(async () => {
@@ -94,5 +114,39 @@ const port = Number(process.env.CHAT_LOCAL_PG_PORT);
     expect((await reports.detail(report.id)).savedEvidence.map(message => message.id)).toEqual([first.id]);
     await db.query("UPDATE booking_incident_evidence SET expires_at = now() - interval '1 second' WHERE report_id = $1", [report.id]);
     expect((await reports.detail(report.id)).savedEvidence).toEqual([]);
+  });
+
+  it('adds a separate subject for approved enrollments without changing dated chat', async () => {
+    const rows = await db.query('SELECT booking_id, enrollment_id FROM booking_chat_conversations');
+    expect(rows).toEqual(expect.arrayContaining([
+      { booking_id: booking, enrollment_id: null },
+      { booking_id: null, enrollment_id: enrolled },
+    ]));
+    expect(rows).toHaveLength(2);
+    const history = new ChatHistoryService(db);
+    await expect(history.listEnrollment(driver, enrolled, 20)).resolves.toMatchObject({
+      canSend: true, approvedWeekdays: [1, 3],
+    });
+    await expect(history.listEnrollment(stranger, enrolled, 20)).rejects.toThrow('Không tìm thấy cuộc trò chuyện.');
+    const page = await history.listEnrollment(passenger, enrolled, 20);
+    const messages = new ChatMessageService(
+      db,
+      { getAppSettings: async () => ({ chatMessageRetentionDays: 30 }) } as never,
+      { persist: async () => [] } as never,
+      { notify: jest.fn() } as never,
+    );
+    const sent = await messages.send(passenger, page.conversationId, randomUUID(), 'Hẹn thứ Tư');
+    expect((await history.listEnrollment(driver, enrolled, 20)).unreadCount).toBe(1);
+    await db.transaction(manager => closeEnrollmentChats(manager, [enrolled], new Date()));
+    expect((await history.listEnrollment(driver, enrolled, 20)).canSend).toBe(false);
+    await expect(messages.send(driver, page.conversationId, randomUUID(), 'Đã nhận'))
+      .rejects.toThrow('Cuộc trò chuyện đã đóng.');
+    const reports = new BookingIncidentReportService(db);
+    const report = await reports.submitEnrollment(driver, enrolled, randomUUID(), 'Cần kiểm tra lịch');
+    expect(report).toMatchObject({ bookingId: null, enrollmentId: enrolled });
+    await expect(reports.saveEvidence(report.id, [sent.id])).resolves.toBe(1);
+    expect((await reports.detail(report.id)).savedEvidence.map(message => message.id)).toEqual([sent.id]);
+    await expect(db.query('INSERT INTO booking_chat_conversations (booking_id, enrollment_id) VALUES ($1, $2)', [booking, pending]))
+      .rejects.toMatchObject({ code: '23514' });
   });
 });

@@ -43,4 +43,15 @@ export class ChatResolver {
   ): Promise<BookingChatHistory> {
     return this.history.list(actor, bookingId, first, before ?? undefined, after ?? undefined);
   }
+
+  @Query(() => BookingChatHistory)
+  enrollmentChatHistory(
+    @CurrentUser('id') actor: string,
+    @Args('enrollmentId', { type: () => ID }) enrollmentId: string,
+    @Args('first', { type: () => Int, defaultValue: 20 }) first: number,
+    @Args('before', { type: () => String, nullable: true }) before?: string,
+    @Args('after', { type: () => String, nullable: true }) after?: string,
+  ): Promise<BookingChatHistory> {
+    return this.history.listEnrollment(actor, enrollmentId, first, before ?? undefined, after ?? undefined);
+  }
 }

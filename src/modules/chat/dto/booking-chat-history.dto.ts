@@ -17,8 +17,9 @@ export class BookingChatHistory {
   @Field(() => Int, { nullable: true }) accessRemainingMs: number | null;
   @Field(() => Int, { nullable: true }) sendRemainingMs: number | null;
   @Field() counterpartName: string;
-  @Field(() => GraphQLISODateTime) departureTime: Date;
-  @Field(() => GraphQLISODateTime) plannedPickupTime: Date;
+  @Field(() => GraphQLISODateTime, { nullable: true }) departureTime: Date | null;
+  @Field(() => GraphQLISODateTime, { nullable: true }) plannedPickupTime: Date | null;
+  @Field(() => [Int], { nullable: true }) approvedWeekdays: number[] | null;
   @Field(() => Int) unreadCount: number;
   @Field(() => String, { nullable: true }) nextCursor: string | null;
   @Field(() => [BookingChatMessage]) messages: BookingChatMessage[];

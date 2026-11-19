@@ -13,6 +13,10 @@ import {
   PushRetryError,
   PushFailedError,
 } from "./notification-push-policy";
+function isChatNotice(type: string): boolean {
+  return type === 'booking.chat.message' || type === 'enrollment.chat.message';
+}
+
 interface Notice {
   recipient_id: string;
   title: string;
@@ -63,7 +67,7 @@ export class NotificationPushOutboxService {
         !row ||
         claimed[0].expired ||
         !pushRelevant(row.notification_type, row) ||
-        (row.notification_type === 'booking.chat.message' && !await this.chatPushIsCurrent(m, outboxId))
+        (isChatNotice(row.notification_type) && !await this.chatPushIsCurrent(m, outboxId))
       ) {
         const state = claimed[0].expired ? "EXPIRED" : "SKIPPED";
         await this.finish(m, outboxId, fence, state);
@@ -111,7 +115,7 @@ export class NotificationPushOutboxService {
           if (!lease) return null;
           if (
             (notice.notification_type === RECURRING_ENROLLMENT_NOTICES.INVITED && !await recurringInvitationIsCurrent(m, outboxId)) ||
-            (notice.notification_type === 'booking.chat.message' && !await this.chatPushIsCurrent(m, outboxId))
+            (isChatNotice(notice.notification_type) && !await this.chatPushIsCurrent(m, outboxId))
           ) {
             await m.query(`UPDATE notification_push_devices SET state='SKIPPED',updated_at=now()
               WHERE notification_id=$1 AND token_id=$2 AND state='PENDING'`,[outboxId,device.token_id]);
@@ -156,7 +160,7 @@ export class NotificationPushOutboxService {
             body: notice.body,
             data: {
               notificationId: outboxId,
-              ...(notice.notification_type === 'booking.chat.message'
+              ...(isChatNotice(notice.notification_type)
                 ? { notificationType: notice.notification_type }
                 : {}),
               ...notificationSubject({bookingId: notice.booking_id, tripId: notice.trip_id,
@@ -284,11 +288,14 @@ export class NotificationPushOutboxService {
     const rows = await manager.query(
       `SELECT 1 FROM notifications n
        JOIN booking_chat_messages msg ON msg.id = n.event_id
-       JOIN booking_chat_conversations c ON c.id = msg.conversation_id AND c.booking_id = n.booking_id
-       JOIN bookings b ON b.id = c.booking_id
-       JOIN trips t ON t.id = b.trip_id
+       JOIN booking_chat_conversations c ON c.id = msg.conversation_id
+         AND (c.booking_id = n.booking_id OR c.enrollment_id = n.recurring_enrollment_id)
+       LEFT JOIN bookings b ON b.id = c.booking_id
+       LEFT JOIN trips t ON t.id = b.trip_id
+       LEFT JOIN recurring_trip_enrollments e ON e.id = c.enrollment_id
+       LEFT JOIN recurring_trip_templates template ON template.id = e.template_id
        LEFT JOIN booking_chat_read_positions r ON r.conversation_id = c.id AND r.account_id = n.recipient_id
-       WHERE n.id = $1 AND n.recipient_id IN (t.driver_id, b.passenger_id)
+       WHERE n.id = $1 AND n.recipient_id IN (coalesce(t.driver_id, template.owner_id), coalesce(b.passenger_id, e.passenger_id))
          AND msg.expires_at > statement_timestamp()
          AND msg.position > coalesce(r.through_position, 0)
          AND (c.send_cutoff_at IS NULL OR c.send_cutoff_at + interval '24 hours' > statement_timestamp())`,

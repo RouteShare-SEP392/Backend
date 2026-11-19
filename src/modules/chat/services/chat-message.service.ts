@@ -13,7 +13,7 @@ import { SettingsService } from '../../settings/services/settings.service';
 import type { BookingChatMessage } from '../dto/booking-chat-history.dto';
 import { ChatAccessService } from './chat-access.service';
 
-type LockedChat = { bookingId: string; driverId: string; passengerId: string; cutoff: Date | null };
+type LockedChat = { bookingId: string | null; enrollmentId: string | null; driverId: string; passengerId: string; cutoff: Date | null };
 
 const MESSAGE_FIELDS = 'id, position::text AS position, sender_id AS "senderId", body, milestone, created_at AS "createdAt"';
 
@@ -71,8 +71,9 @@ export class ChatMessageService {
       );
       const notices = await this.delivery.persist(manager, {
         eventId: message.id,
-        type: 'booking.chat.message',
-        bookingId: chat.bookingId,
+        type: chat.enrollmentId ? 'enrollment.chat.message' : 'booking.chat.message',
+        bookingId: chat.bookingId ?? undefined,
+        recurringEnrollmentId: chat.enrollmentId ?? undefined,
         aggregateVersion: 1,
         messages: [{
           recipientId: actor === chat.driverId ? chat.passengerId : chat.driverId,
@@ -80,7 +81,7 @@ export class ChatMessageService {
           body: 'Bạn có tin nhắn mới',
         }],
       });
-      return { message, notices, bookingId: chat.bookingId };
+      return { message, notices, bookingId: chat.bookingId ?? chat.enrollmentId };
     });
     if (result.bookingId) this.updates.notify(result.bookingId);
     if (result.notices.length) await this.delivery.enqueueCreated(result.notices);
@@ -111,7 +112,7 @@ export class ChatMessageService {
         [conversationId, actor, messageId, now],
       );
       if (!rows[0]?.valid) throw this.notFound();
-      return rows[0].changed ? chat.bookingId : null;
+      return rows[0].changed ? chat.bookingId ?? chat.enrollmentId : null;
     });
     if (bookingId) this.updates.notify(bookingId);
     return true;
@@ -120,11 +121,17 @@ export class ChatMessageService {
   private async lockChat(manager: EntityManager, actor: string, conversationId: string): Promise<LockedChat> {
     if (!isUUID(conversationId)) throw this.notFound();
     const [row] = await manager.query(
-      `SELECT b.id AS "bookingId", t.driver_id AS "driverId", b.passenger_id AS "passengerId", c.send_cutoff_at AS cutoff
+      `SELECT b.id AS "bookingId", e.id AS "enrollmentId",
+              coalesce(t.driver_id, template.owner_id) AS "driverId",
+              coalesce(b.passenger_id, e.passenger_id) AS "passengerId", c.send_cutoff_at AS cutoff
        FROM booking_chat_conversations c
-       JOIN bookings b ON b.id = c.booking_id
-       JOIN trips t ON t.id = b.trip_id
-       WHERE c.id = $1 AND $2::uuid IN (b.passenger_id, t.driver_id)
+       LEFT JOIN bookings b ON b.id = c.booking_id
+       LEFT JOIN trips t ON t.id = b.trip_id
+       LEFT JOIN recurring_trip_enrollments e ON e.id = c.enrollment_id
+       LEFT JOIN recurring_trip_templates template ON template.id = e.template_id
+       WHERE c.id = $1 AND $2::uuid IN (
+         coalesce(b.passenger_id, e.passenger_id), coalesce(t.driver_id, template.owner_id)
+       )
        FOR UPDATE OF c`,
       [conversationId, actor],
     );

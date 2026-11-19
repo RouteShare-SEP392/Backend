@@ -4,13 +4,21 @@ import { DataSource } from 'typeorm';
 import type { BookingIncidentReport, BookingIncidentReportDetail } from '../dto/booking-incident-report.dto';
 import type { BookingChatMessage } from '../dto/booking-chat-history.dto';
 
-const REPORT_FIELDS = 'id, booking_id AS "bookingId", reporter_id AS "reporterId", description, created_at AS "createdAt"';
+const REPORT_FIELDS = 'id, booking_id AS "bookingId", enrollment_id AS "enrollmentId", reporter_id AS "reporterId", description, created_at AS "createdAt"';
 
 @Injectable()
 export class BookingIncidentReportService {
   constructor(private readonly db: DataSource) {}
 
   async submit(actor: string, bookingId: string, requestId: string, text: string): Promise<BookingIncidentReport> {
+    return this.submitSubject(actor, bookingId, requestId, text, false);
+  }
+
+  async submitEnrollment(actor: string, enrollmentId: string, requestId: string, text: string): Promise<BookingIncidentReport> {
+    return this.submitSubject(actor, enrollmentId, requestId, text, true);
+  }
+
+  private async submitSubject(actor: string, bookingId: string, requestId: string, text: string, enrollment: boolean): Promise<BookingIncidentReport> {
     const description = text.trim();
     if (!isUUID(bookingId) || !isUUID(requestId) || !description || description.length > 2000 || description.includes('\0')) {
       throw new BadRequestException('Nội dung báo cáo không hợp lệ.');
@@ -18,17 +26,20 @@ export class BookingIncidentReportService {
 
     const [report]: BookingIncidentReport[] = await this.db.query(
       `WITH accepted AS (
-         INSERT INTO booking_incident_reports (booking_id, reporter_id, client_request_id, description)
-         SELECT b.id, $2, $3, $4
-         FROM bookings b JOIN trips t ON t.id = b.trip_id
-         WHERE b.id = $1 AND $2::uuid IN (b.passenger_id, t.driver_id)
+         INSERT INTO booking_incident_reports (${enrollment ? 'enrollment_id' : 'booking_id'}, reporter_id, client_request_id, description)
+         ${enrollment
+           ? `SELECT e.id, $2, $3, $4 FROM recurring_trip_enrollments e
+              JOIN recurring_trip_templates template ON template.id = e.template_id
+              WHERE e.id = $1 AND e.approved_at IS NOT NULL AND $2::uuid IN (e.passenger_id, template.owner_id)`
+           : `SELECT b.id, $2, $3, $4 FROM bookings b JOIN trips t ON t.id = b.trip_id
+              WHERE b.id = $1 AND $2::uuid IN (b.passenger_id, t.driver_id)`}
          ON CONFLICT (reporter_id, client_request_id) DO UPDATE SET client_request_id = excluded.client_request_id
          RETURNING ${REPORT_FIELDS}
        ) SELECT * FROM accepted`,
       [bookingId, actor, requestId, description],
     );
     if (!report) throw new NotFoundException('Không tìm thấy lượt đặt.');
-    if (report.bookingId !== bookingId || report.description !== description) {
+    if ((enrollment ? report.enrollmentId : report.bookingId) !== bookingId || report.description !== description) {
       throw new ConflictException('Mã báo cáo đã được sử dụng.');
     }
     return report;
@@ -59,7 +70,7 @@ export class BookingIncidentReportService {
         SELECT report.id, msg.id, msg.position, msg.sender_id, msg.body, msg.created_at,
                statement_timestamp() + interval '720 hours'
         FROM booking_incident_reports report
-        JOIN booking_chat_conversations chat ON chat.booking_id = report.booking_id
+        JOIN booking_chat_conversations chat ON chat.booking_id = report.booking_id OR chat.enrollment_id = report.enrollment_id
         JOIN booking_chat_messages msg ON msg.conversation_id = chat.id
         WHERE report.id = $1 AND msg.id = ANY($2::uuid[])
           AND msg.sender_id IS NOT NULL AND msg.created_at <= report.created_at
@@ -86,14 +97,14 @@ export class BookingIncidentReportService {
               msg.created_at AS "createdAt"
        FROM booking_chat_messages msg
        JOIN booking_chat_conversations chat ON chat.id = msg.conversation_id
-       WHERE chat.booking_id = $1 AND msg.expires_at > statement_timestamp()
+       WHERE ${report.enrollmentId ? 'chat.enrollment_id' : 'chat.booking_id'} = $1 AND msg.expires_at > statement_timestamp()
          AND msg.created_at <= $3
          AND ($2::uuid IS NULL OR msg.position < (
            SELECT position FROM booking_chat_messages
            WHERE id = $2 AND conversation_id = chat.id
          ))
        ORDER BY msg.position DESC LIMIT 50`,
-      [report.bookingId, messageBefore ?? null, report.createdAt],
+      [report.enrollmentId ?? report.bookingId, messageBefore ?? null, report.createdAt],
     );
     const savedEvidence: BookingChatMessage[] = await this.db.query(
       `SELECT message_id AS id, position::text, sender_id AS "senderId", body,

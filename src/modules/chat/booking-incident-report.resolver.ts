@@ -23,6 +23,17 @@ export class BookingIncidentReportResolver {
     return this.reports.submit(actor, bookingId, clientRequestId, description);
   }
 
+  @Mutation(() => BookingIncidentReport)
+  @UseGuards(GqlJwtGuard)
+  reportEnrollmentIncident(
+    @CurrentUser('id') actor: string,
+    @Args('enrollmentId', { type: () => ID }) enrollmentId: string,
+    @Args('clientRequestId', { type: () => ID }) clientRequestId: string,
+    @Args('description') description: string,
+  ) {
+    return this.reports.submitEnrollment(actor, enrollmentId, clientRequestId, description);
+  }
+
   @Query(() => [BookingIncidentReport])
   @UseGuards(GqlJwtGuard, RolesGuard)
   @Roles(UserRole.ADMIN)
