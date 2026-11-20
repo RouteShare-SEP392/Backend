@@ -33,6 +33,15 @@ export class UsersResolver {
   ) {}
 
   @ResolveField(() => Int)
+  async totalRidesAsDriver(
+    @Parent() user: User,
+    @Context() context: ReviewCountsContext,
+  ): Promise<number> {
+    const load = (context.userReviewCounts ??= this.reviewCounts.createLoader());
+    return (await load(user.id)).completedTrips;
+  }
+
+  @ResolveField(() => Int)
   async reviewCountAsDriver(
     @Parent() user: User,
     @Context() context: ReviewCountsContext,
