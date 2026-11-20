@@ -23,7 +23,10 @@ export class ChatPushDeliveryService implements OnModuleInit, OnModuleDestroy {
        SELECT msg.id,$2,p.id,encode(digest(p.token,'sha256'),'hex'),
               least(msg.expires_at,statement_timestamp()+interval '24 hours')
        FROM booking_chat_messages msg JOIN user_push_tokens p ON p.user_id=$2
-       WHERE msg.id=$1 ON CONFLICT(message_id,token_id) DO NOTHING RETURNING id`,
+       WHERE msg.id=$1 AND NOT EXISTS (
+         SELECT 1 FROM booking_chat_hidden_participants h
+         WHERE h.conversation_id=msg.conversation_id AND h.account_id=$2
+       ) ON CONFLICT(message_id,token_id) DO NOTHING RETURNING id`,
       [messageId, recipientId],
     );
     return rows.map(row => row.id);
@@ -97,6 +100,8 @@ export class ChatPushDeliveryService implements OnModuleInit, OnModuleDestroy {
          AND encode(digest(p.token,'sha256'),'hex')=d.token_fingerprint
        LEFT JOIN booking_chat_read_positions rp ON rp.conversation_id=c.id AND rp.account_id=d.recipient_id
        WHERE d.id=$1 AND d.fence=$2 AND d.state='LEASED'
+         AND NOT EXISTS (SELECT 1 FROM booking_chat_hidden_participants h
+           WHERE h.conversation_id=c.id AND h.account_id=d.recipient_id)
          AND d.expires_at>statement_timestamp() AND msg.expires_at>statement_timestamp()
          AND msg.position>coalesce(rp.through_position,0)
          AND d.recipient_id IN (coalesce(b.passenger_id,e.passenger_id),coalesce(t.driver_id,template.owner_id))

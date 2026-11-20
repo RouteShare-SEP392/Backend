@@ -5,9 +5,14 @@ const requestId = 'b0c5e834-af04-483e-8735-44cd140704ed';
 const now = new Date('2026-11-17T10:00:00Z');
 
 function setup(cutoff: Date | null = null, existing?: object, sent = 0) {
+  const hidden = new Set<unknown>();
   const query = jest.fn(async (sql: string, _params: unknown[]) => {
     if (sql.includes('FOR UPDATE')) return [{ bookingId: 'booking', driverId: 'driver', passengerId: 'passenger', cutoff }];
     if (sql.includes('clock_timestamp')) return [{ now }];
+    if (sql.includes('INSERT INTO booking_chat_hidden_participants')) hidden.add(_params[1]);
+    if (sql.includes('SELECT 1 FROM booking_chat_hidden_participants')) {
+      return hidden.has(_params[1]) ? [1] : [];
+    }
     if (sql.includes('client_request_id =')) return existing ? [existing] : [];
     if (sql.includes('count(*)')) return [{ sent }];
     if (sql.includes('INSERT INTO booking_chat_read_positions')) return [{ changed: true, valid: true }];
@@ -20,6 +25,18 @@ function setup(cutoff: Date | null = null, existing?: object, sent = 0) {
   const delivery = { persist: jest.fn(async () => []), enqueueCreated: jest.fn(async () => {}) };
   return { query, settings, delivery, service: new ChatMessageService(db as never, settings as never, delivery as never, { notify: jest.fn() } as never) };
 }
+
+it('hides chat for one participant without blocking the other participant from sending', async () => {
+  const { service } = setup();
+  await expect(service.hideForMe('passenger', conversationId)).resolves.toBe(true);
+  await expect(service.hideForMe('passenger', conversationId)).resolves.toBe(true);
+  await expect(service.send('passenger', conversationId, requestId, 'hello')).rejects.toThrow(
+    'Không tìm thấy cuộc trò chuyện.',
+  );
+  await expect(service.send('driver', conversationId, requestId, 'hello')).resolves.toMatchObject({
+    body: 'hello',
+  });
+});
 
 it('persists a participant message with the accepted expiry setting', async () => {
   const { service, query, delivery } = setup();

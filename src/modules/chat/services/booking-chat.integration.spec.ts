@@ -96,7 +96,7 @@ const port = Number(process.env.CHAT_LOCAL_PG_PORT);
 
   it('persists one send, applies read and send cutoffs, and preserves selected evidence independently', async () => {
     await db.transaction(manager => openBookingChat(manager, booking, new Date(), 30));
-    const history = new ChatHistoryService(db);
+    const history = new ChatHistoryService(db, {} as never);
     const messages = new ChatMessageService(
       db,
       { getAppSettings: async () => ({ chatMessageRetentionDays: 30 }) } as never,
@@ -165,7 +165,7 @@ const port = Number(process.env.CHAT_LOCAL_PG_PORT);
       { booking_id: null, enrollment_id: enrolled },
     ]));
     expect(rows).toHaveLength(2);
-    const history = new ChatHistoryService(db);
+    const history = new ChatHistoryService(db, {} as never);
     await expect(history.listEnrollment(driver, enrolled, 20)).resolves.toMatchObject({
       canSend: true, approvedWeekdays: [1, 3],
     });

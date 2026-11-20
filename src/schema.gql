@@ -105,6 +105,8 @@ type AppSettings {
   repeatPassengerDiscountMaxPercent: Int!
   tripEditCutoffMinutes: Int!
   tripScheduleChangeToleranceMinutes: Int!
+  bookingChatSendGraceMinutes: Int!
+  chatMessageRetentionDays: Int!
 }
 
 input ArchiveRecurringTemplateInput {
@@ -640,6 +642,12 @@ type Mutation {
 
   """Xác thực mã OTP SMS và liên kết số điện thoại chính chủ"""
   verifyPhone(otp: String!, phone: String!): User!
+  hideChatForMe(conversationId: ID!): Boolean!
+  markBookingChatRead(conversationId: ID!, throughMessageId: ID!): Boolean!
+  reportBookingIncident(bookingId: ID!, clientRequestId: ID!, description: String!): BookingIncidentReport!
+  reportEnrollmentIncident(clientRequestId: ID!, description: String!, enrollmentId: ID!): BookingIncidentReport!
+  saveBookingIncidentEvidence(messageIds: [ID!]!, reportId: ID!): Int!
+  sendBookingChatMessage(clientRequestId: ID!, conversationId: ID!, text: String!): BookingChatMessage!
 }
 
 type NotificationPage {
@@ -812,6 +820,12 @@ type Query {
   tripDetail(id: ID!): Trip!
   tripReviewCandidates(tripId: ID!): [ReviewOpportunity!]!
   tripScheduleConflict(arrivalTime: DateTime!, departureTime: DateTime!, vehicleId: ID!): String
+  adminBookingIncidentReport(messageBefore: ID, reportId: ID!): BookingIncidentReportDetail!
+  adminBookingIncidentReports(before: ID, first: Int! = 20): [BookingIncidentReport!]!
+  bookingChatHistory(after: String, before: String, bookingId: ID!, first: Int! = 20): BookingChatHistory!
+  enrollmentChatHistory(after: String, before: String, enrollmentId: ID!, first: Int! = 20): BookingChatHistory!
+  myChatInbox(offset: Int! = 0): [ChatInboxItem!]!
+  myUnreadChatCount: Int!
 }
 
 type RecentRepeatPassenger {
@@ -1668,6 +1682,8 @@ input UpdateSystemSettingsInput {
   repeatPassengerDiscountMaxPercent: Int
   tripEditCutoffMinutes: Int
   tripScheduleChangeToleranceMinutes: Int
+  bookingChatSendGraceMinutes: Int
+  chatMessageRetentionDays: Int
 }
 
 type User {
@@ -1770,4 +1786,69 @@ type VerifyOtpResponse {
   message: String
   resetToken: String
   success: Boolean!
+}
+type BookingChatHistory {
+  accessRemainingMs: Int
+  approvedWeekdays: [Int!]
+  canSend: Boolean!
+  conversationId: ID!
+  counterpartAvatarUrl: String
+  counterpartIsDriver: Boolean
+  counterpartName: String!
+  departureTime: DateTime
+  dropoffLabel: String
+  messages: [BookingChatMessage!]!
+  nextCursor: String
+  pickupLabel: String
+  plannedPickupTime: DateTime
+  sendRemainingMs: Int
+  unreadCount: Int!
+}
+
+type BookingChatMessage {
+  body: String
+  createdAt: DateTime!
+  id: ID!
+  milestone: String
+  position: String!
+  senderId: ID
+}
+
+type BookingIncidentReport {
+  bookingId: ID
+  createdAt: DateTime!
+  description: String!
+  enrollmentId: ID
+  id: ID!
+  reporterId: ID!
+}
+
+type BookingIncidentReportDetail {
+  bookingId: ID
+  createdAt: DateTime!
+  description: String!
+  enrollmentId: ID
+  id: ID!
+  messages: [BookingChatMessage!]!
+  reporterId: ID!
+  savedEvidence: [BookingChatMessage!]!
+}
+
+type ChatInboxItem {
+  avatarUrl: String
+  bookingId: ID
+  counterpartIsDriver: Boolean!
+  enrollmentId: ID
+  id: ID!
+  isRecurring: Boolean!
+  lastMessage: String!
+  lastMessageAt: DateTime!
+  lastMessageFromMe: Boolean!
+  name: String!
+  unreadCount: Int!
+}
+
+type Subscription {
+  bookingChatChanged(bookingId: ID!): Boolean!
+  enrollmentChatChanged(enrollmentId: ID!): Boolean!
 }

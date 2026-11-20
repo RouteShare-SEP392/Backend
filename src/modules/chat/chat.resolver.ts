@@ -3,7 +3,7 @@ import { UseGuards } from '@nestjs/common';
 import { Args, ID, Int, Mutation, Query, Resolver } from '@nestjs/graphql';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import { GqlJwtGuard } from '../../common/guards/gql-jwt.guard';
-import { BookingChatHistory, BookingChatMessage } from './dto/booking-chat-history.dto';
+import { BookingChatHistory, BookingChatMessage, ChatInboxItem } from './dto/booking-chat-history.dto';
 import { ChatHistoryService } from './services/chat-history.service';
 
 @Resolver()
@@ -13,6 +13,27 @@ export class ChatResolver {
     private readonly history: ChatHistoryService,
     private readonly messages: ChatMessageService,
   ) {}
+
+  @Mutation(() => Boolean)
+  hideChatForMe(
+    @CurrentUser('id') actor: string,
+    @Args('conversationId', { type: () => ID }) conversationId: string,
+  ): Promise<boolean> {
+    return this.messages.hideForMe(actor, conversationId);
+  }
+
+  @Query(() => Int)
+  myUnreadChatCount(@CurrentUser('id') actor: string): Promise<number> {
+    return this.history.unreadCount(actor);
+  }
+
+  @Query(() => [ChatInboxItem])
+  myChatInbox(
+    @CurrentUser('id') actor: string,
+    @Args('offset', { type: () => Int, defaultValue: 0 }) offset: number,
+  ): Promise<ChatInboxItem[]> {
+    return this.history.inbox(actor, offset);
+  }
 
   @Mutation(() => BookingChatMessage)
   sendBookingChatMessage(
