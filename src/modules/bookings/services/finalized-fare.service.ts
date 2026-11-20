@@ -4,6 +4,7 @@ import {
   allocateIntervalCents,
   moneyCents,
   moneyText,
+  roundPayableCents,
 } from "../engines/finalized-fare.engine";
 interface Span {
   id: string;
@@ -83,9 +84,9 @@ export class FinalizedFareService {
         "UPDATE booking_segments SET segment_amount=$2,finalized_at=$3 WHERE id=$1",
         [span.id, moneyText(totals.get(span.id)!), now],
       );
-    const bookings: Array<{ id: string; discount_percent: string }> =
+    const bookings: Array<{ id: string; discount_percent: string; round_payable_to_hundreds: boolean }> =
       await m.query(
-        `SELECT id,discount_percent FROM bookings WHERE trip_id=$1 AND status='CONFIRMED' ORDER BY id FOR UPDATE`,
+        `SELECT id,discount_percent,round_payable_to_hundreds FROM bookings WHERE trip_id=$1 AND status='CONFIRMED' ORDER BY id FOR UPDATE`,
         [tripId],
       );
     for (const b of bookings) {
@@ -98,7 +99,8 @@ export class FinalizedFareService {
       if (discountBasis > 10000n)
         throw new BadRequestException("Tỷ lệ giảm không hợp lệ.");
       const discount = (base * discountBasis + 5000n) / 10000n;
-      const total = base - discount;
+      const unroundedTotal = base - discount;
+      const total = b.round_payable_to_hundreds ? roundPayableCents(unroundedTotal) : unroundedTotal;
       const fee = (base * feeBasis + 5000n) / 10000n;
       await m.query(
         `UPDATE bookings SET fare_status='FINALIZED',base_amount=$2,discount_amount=$3,total_amount=$4,platform_fee=$5,driver_earnings=$6,status='COMPLETED' WHERE id=$1`,

@@ -2,6 +2,7 @@ import { Field, Float, ID, Int, ObjectType } from "@nestjs/graphql";
 import { BookingStatus } from "../enums/booking-status.enum";
 import { BookingRejectionReason } from "../enums/booking-rejection-reason.enum";
 import { Booking } from "../entities/booking.entity";
+import { VehicleType } from "../../vehicles/enums/vehicle-type.enum";
 @ObjectType()
 export class DriverRecurringPassengerTag {
   @Field(()=>ID) enrollmentId:string;
@@ -23,6 +24,8 @@ export class BookingDto {
   @Field({ nullable: true }) fareStatus?: string;
   @Field({ nullable: true }) totalAmount?: string;
   @Field(() => String, { nullable: true }) baseAmount?: string | null;
+  @Field(() => String, { nullable: true }) discountSource?: string | null;
+  @Field(() => String, { nullable: true }) originalFareAmount?: string | null;
   @Field(() => String, { nullable: true }) discountPercent?: string;
   @Field(() => String, { nullable: true }) discountAmount?: string;
   @Field(() => String, { nullable: true }) platformFee?: string | null;
@@ -36,6 +39,7 @@ export class BookingDto {
   @Field(() => String) bookingCode: string;
   @Field(() => ID) tripId: string;
   @Field(() => Boolean, { nullable: true }) isRecurringTrip?: boolean;
+  @Field(() => Number, { nullable: true }) bookedDistanceMeters?: number | null;
   @Field(() => BookingStatus) status: BookingStatus;
   @Field(() => Int) seatsBooked: number;
   @Field(() => String, { nullable: true }) estimatedTotalAmount: string | null;
@@ -55,6 +59,7 @@ export class BookingDto {
   @Field(() => String, { nullable: true }) driverAvatarUrl?: string | null;
   @Field(() => String, { nullable: true }) driverDisplayName: string | null;
   @Field(() => String, { nullable: true }) vehicleLabel: string | null;
+  @Field(() => VehicleType, { nullable: true }) vehicleType?: VehicleType | null;
   @Field(() => String, { nullable: true }) vehiclePlate: string | null;
   @Field(() => Float, { nullable: true }) pickupLatitude: number | null;
   @Field(() => Float, { nullable: true }) pickupLongitude: number | null;

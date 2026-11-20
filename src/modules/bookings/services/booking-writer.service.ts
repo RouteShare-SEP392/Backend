@@ -134,6 +134,7 @@ export class BookingWriterService {
           seatsBooked: input.seatsBooked,
           status,
           estimatedTotalAmount: estimate,
+          roundPayableToHundreds: true,
           discountPercent: String(discountRate),
           discountSource: discountRate > 0 ? 'WISHLIST' : 'NONE',
           expiresAt:

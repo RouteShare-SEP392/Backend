@@ -1,3 +1,4 @@
+import { DRIVER_RECEIPT_TOTALS } from "../../bookings/engines/driver-receipt-totals";
 import { TripLifecycleSchedulerService } from "./lifecycle/trip-lifecycle-scheduler.service";
 import { attachRecurringTripTags } from './recurring/recurring-trip-tags';
 import {
@@ -83,6 +84,24 @@ export class TripsService {
       order: { departureTime: "DESC" },
     });
     await attachRecurringTripTags(this.dataSource,trips);
+    const endedIds = trips
+      .filter(({ status }) => status === TripStatus.COMPLETED || status === TripStatus.CANCELLED)
+      .map(({ id }) => id);
+    if (endedIds.length) {
+      const receipts: { tripId: string; amount: string | null; netCollectedAmount: string | null }[] = await this.dataSource.query(
+        `SELECT trip_id AS "tripId", SUM(receipt_confirmed_amount)::text AS amount,
+         ${DRIVER_RECEIPT_TOTALS}
+         FROM bookings WHERE trip_id = ANY($1::uuid[]) AND receipt_confirmed_at IS NOT NULL
+         GROUP BY trip_id`,
+        [endedIds],
+      );
+      const byTrip = new Map(receipts.map((receipt) => [receipt.tripId, receipt]));
+      for (const trip of trips) {
+        const receipt = byTrip.get(trip.id);
+        trip.historyCollectedAmount = receipt?.amount ?? undefined;
+        trip.historyNetCollectedAmount = receipt?.netCollectedAmount ?? undefined;
+      }
+    }
     return trips;
   }
 

@@ -28,6 +28,23 @@ export class ChatMessageService {
     private readonly updates: ChatUpdatesService,
   ) {}
 
+  async hideForMe(actor: string, conversationId: string): Promise<boolean> {
+    const subjectId = await this.db.transaction(async (manager) => {
+      const chat = await this.lockChat(manager, actor, conversationId);
+      if (this.access.resolve([chat.driverId, chat.passengerId], actor, chat.cutoff, await this.clock(manager)) === 'NONE') {
+        throw this.notFound();
+      }
+      await manager.query(
+        `INSERT INTO booking_chat_hidden_participants (conversation_id, account_id)
+         VALUES ($1, $2) ON CONFLICT DO NOTHING`,
+        [conversationId, actor],
+      );
+      return chat.bookingId ?? chat.enrollmentId;
+    });
+    if (subjectId) this.updates.notify(subjectId);
+    return true;
+  }
+
   async send(actor: string, conversationId: string, requestId: string, text: string): Promise<BookingChatMessage> {
     const body = text.trim();
     if (!isUUID(requestId) || !body || body.length > 2000 || body.includes('\0')) {
@@ -36,6 +53,7 @@ export class ChatMessageService {
 
     const result = await this.db.transaction(async (manager) => {
       const chat = await this.lockChat(manager, actor, conversationId);
+      await this.assertVisible(manager, actor, conversationId);
       await manager.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [`chat-send:${actor}`]);
       const now = await this.clock(manager);
       const access = this.access.resolve([chat.driverId, chat.passengerId], actor, chat.cutoff, now);
@@ -82,6 +100,7 @@ export class ChatMessageService {
     if (!isUUID(messageId)) throw this.notFound();
     const bookingId = await this.db.transaction(async (manager) => {
       const chat = await this.lockChat(manager, actor, conversationId);
+      await this.assertVisible(manager, actor, conversationId);
       const now = await this.clock(manager);
       if (this.access.resolve([chat.driverId, chat.passengerId], actor, chat.cutoff, now) === 'NONE') {
         throw this.notFound();
@@ -132,6 +151,14 @@ export class ChatMessageService {
   private async clock(manager: EntityManager): Promise<Date> {
     const [{ now }] = await manager.query('SELECT clock_timestamp() AS now');
     return now;
+  }
+
+  private async assertVisible(manager: EntityManager, actor: string, conversationId: string) {
+    const hidden = await manager.query(
+      'SELECT 1 FROM booking_chat_hidden_participants WHERE conversation_id = $1 AND account_id = $2',
+      [conversationId, actor],
+    );
+    if (hidden.length) throw this.notFound();
   }
 
   private notFound(): NotFoundException {
