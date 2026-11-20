@@ -80,6 +80,8 @@ export class RecurringTripsService {
       estimatedDurationMinutes: template.prepared.schedule?.totalDurationMinutes,
       originName: template.prepared.input.origin.stopName,
       destinationName: template.prepared.input.destination.stopName,
+      originAddress: template.prepared.input.origin.stopAddress,
+      destinationAddress: template.prepared.input.destination.stopAddress,
       publicationMode:template.publicationMode,
       nextCheckAt:template.nextCheckAt,
       automationAuthorizedAt:template.automationAuthorizedAt,
@@ -335,15 +337,6 @@ export class RecurringTripsService {
     );
     return result;
   }
-  private window(dates?: string[]): { windowStart: string; windowEnd: string } {
-    const start = tripHorizon().start + 7 * 3600000;
-    return {
-      windowStart: dates?.[0] ?? new Date(start).toISOString().slice(0, 10),
-      windowEnd:
-        dates?.[dates.length - 1] ??
-        new Date(start + 7 * 86400000).toISOString().slice(0, 10),
-    };
-  }
   private async dateOutcomes(
     manager: EntityManager,
     ownerId: string,
@@ -448,16 +441,26 @@ export class RecurringTripsService {
       await this.schedule.lockResources(manager, ownerId, [
         template.prepared.input.vehicleId,
       ]);
+      const policy = await this.publication.getPolicy(manager);
+      const now = Date.now();
+      const windowDates = recurringDates(
+        [0, 1, 2, 3, 4, 5, 6],
+        template.localTime,
+        policy.minDepartureLeadMinutes,
+        now,
+      );
       const dates = await this.dateOutcomes(
         manager,
         ownerId,
         template,
         undefined,
-        await this.publication.getPolicy(manager),
+        policy,
+        now,
       );
       return {
         template: this.view(template),
-        ...this.window(dates.map((row) => row.localDate)),
+        windowStart: windowDates[0],
+        windowEnd: windowDates[windowDates.length - 1],
         dates,
       };
     });
@@ -603,7 +606,7 @@ export class RecurringTripsService {
     templateVersion: template.version,
     clientRequestId: input.clientRequestId,
     fingerprint,
-    windowStart: this.window().windowStart,
+    windowStart: new Date(tripHorizon().start + 7 * 3600000).toISOString().slice(0, 10),
     state: invalid ? "BLOCKED" : "PUBLISHED",
     outcomes,
     tripIds: [],

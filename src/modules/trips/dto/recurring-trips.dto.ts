@@ -13,6 +13,8 @@ export class RecurringTemplateView {
   @Field() localTime: string;
   @Field() originName: string;
   @Field() destinationName: string;
+  @Field(() => String, { nullable: true }) originAddress?: string;
+  @Field(() => String, { nullable: true }) destinationAddress?: string;
   @Field(()=>PublicationMode,{nullable:true}) publicationMode?:PublicationMode;
   @Field(()=>Date,{nullable:true}) nextCheckAt?:Date;
   @Field(()=>Date,{nullable:true}) automationAuthorizedAt?:Date;
