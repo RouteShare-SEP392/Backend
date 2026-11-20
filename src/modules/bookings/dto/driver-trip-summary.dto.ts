@@ -28,6 +28,8 @@ export class DriverSeatInterval {
 @ObjectType()
 export class DriverTripSummary {
   @Field({ nullable: true }) collectedAmount?: string;
+  @Field(() => String, { nullable: true }) netCollectedAmount?: string | null;
+  @Field(() => String, { nullable: true }) collectedPlatformFee?: string | null;
   @Field({ nullable: true }) uncollectedAmount?: string;
   @Field({ nullable: true }) finalizedTotalAmount?: string;
   @Field({ nullable: true }) platformFee?: string;
