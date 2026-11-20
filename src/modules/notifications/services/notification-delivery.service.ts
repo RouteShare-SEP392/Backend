@@ -1,3 +1,4 @@
+import { formatNotificationMoney } from "./notification-money";
 import { notificationSubject, NotificationSubject } from "../notification-subject";
 import { Injectable } from "@nestjs/common";
 import { randomUUID } from "crypto";
@@ -48,6 +49,7 @@ export class NotificationDeliveryService {
     const created: CreatedNotification[] = [];
     for (const message of batch.messages) {
       const id = randomUUID();
+      const body = formatNotificationMoney(message.body);
       const rows = await manager.query(
         `WITH inserted AS (INSERT INTO notifications
         (id,event_id,recipient_id,notification_type,booking_id,trip_id,aggregate_version,title,body,recurring_template_id,recurring_enrollment_id,recurring_management_id)
@@ -69,7 +71,7 @@ export class NotificationDeliveryService {
           batch.tripId ?? null,
           batch.aggregateVersion,
           message.title,
-          message.body,
+          body,
           batch.recurringTemplateId ?? null,
           batch.recurringEnrollmentId ?? null,
           batch.expiresAt ?? null,
@@ -81,7 +83,7 @@ export class NotificationDeliveryService {
           id,
           recipientId: message.recipientId,
           title: message.title,
-          body: message.body,
+          body,
           ...subject,
         });
     }

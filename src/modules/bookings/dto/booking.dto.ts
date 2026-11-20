@@ -24,6 +24,8 @@ export class BookingDto {
   @Field({ nullable: true }) fareStatus?: string;
   @Field({ nullable: true }) totalAmount?: string;
   @Field(() => String, { nullable: true }) baseAmount?: string | null;
+  @Field(() => String, { nullable: true }) discountSource?: string | null;
+  @Field(() => String, { nullable: true }) originalFareAmount?: string | null;
   @Field(() => String, { nullable: true }) discountPercent?: string;
   @Field(() => String, { nullable: true }) discountAmount?: string;
   @Field(() => String, { nullable: true }) platformFee?: string | null;
@@ -37,6 +39,7 @@ export class BookingDto {
   @Field(() => String) bookingCode: string;
   @Field(() => ID) tripId: string;
   @Field(() => Boolean, { nullable: true }) isRecurringTrip?: boolean;
+  @Field(() => Number, { nullable: true }) bookedDistanceMeters?: number | null;
   @Field(() => BookingStatus) status: BookingStatus;
   @Field(() => Int) seatsBooked: number;
   @Field(() => String, { nullable: true }) estimatedTotalAmount: string | null;

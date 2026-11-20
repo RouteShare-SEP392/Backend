@@ -96,6 +96,8 @@ export class Booking {
   status: BookingStatus;
   @Column({ name: "fare_status", type: "varchar", default: "ESTIMATED" })
   fareStatus: string;
+  @Column({ name: "round_payable_to_hundreds", type: "boolean", default: false })
+  roundPayableToHundreds: boolean;
   @Column({
     name: "estimated_total_amount",
     type: "decimal",
