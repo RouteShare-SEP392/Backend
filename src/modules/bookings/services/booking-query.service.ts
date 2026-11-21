@@ -62,7 +62,8 @@ function actorFields(actorParameter:string):string {
   return `${FIELDS},
     CASE WHEN t.driver_id=${actorParameter} THEN b.platform_fee END AS "platformFee",
     CASE WHEN t.driver_id=${actorParameter} THEN b.discount_source END AS "discountSource",
-    CASE WHEN t.driver_id=${actorParameter} AND b.fare_status='FINALIZED'
+    CASE WHEN (t.driver_id=${actorParameter} OR (b.passenger_id=${actorParameter} AND b.discount_amount > 0))
+      AND b.fare_status='FINALIZED'
       THEN (b.base_amount + b.platform_fee)::text END AS "originalFareAmount",
     CASE WHEN t.driver_id=${actorParameter} THEN b.driver_earnings END AS "driverEarnings",
     CASE WHEN t.driver_id=${actorParameter} THEN (SELECT jsonb_build_object('enrollmentId',e.id,'status',e.status,'mode',e.mode)
