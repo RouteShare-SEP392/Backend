@@ -25,7 +25,7 @@ export class TripSearchService {
     const settings = await this.settingsService.getAppSettings();
     const pickupRadius = Math.min((input.maxPickupRadiusKm ?? settings.defaultSearchRadiusMeters / 1000) * 1000, 5000);
     const dropoffRadius = Math.min((input.maxDropoffRadiusKm ?? settings.defaultSearchRadiusMeters / 1000) * 1000, 5000);
-    const windowMs = (input.timeWindowMinutes ?? 60) * 60000;
+    const windowMs = (input.timeWindowMinutes ?? settings.defaultSearchTimeWindowMinutes) * 60000;
     const windowStart = new Date(Math.max(now, requestedAt.getTime() - windowMs));
     const windowEnd = new Date(Math.min(tripHorizon(now).end - 1, requestedAt.getTime() + windowMs));
     if (windowStart > windowEnd) return [];
@@ -35,7 +35,7 @@ export class TripSearchService {
     let offset = 0;
     // Bound work for a public search while allowing full first pages to be skipped.
     while (result.length < 100 && offset < 1000) {
-      const pairs = await this.candidates.findCandidates(input, pickupRadius, dropoffRadius, windowStart, windowEnd, offset);
+      const pairs = await this.candidates.findCandidates(input, pickupRadius, dropoffRadius, windowStart, windowEnd, offset, undefined, passengerId);
       if (!pairs.length) break;
       offset += pairs.length;
       const ids = [...new Set(pairs.map(pair => pair.tripId))];
@@ -57,7 +57,7 @@ export class TripSearchService {
       const confirmed = occupied.filter((row: any) => row.trip_id === pair.tripId).map((row: any) => ({
         tripLegId: row.trip_leg_id, startFraction: row.start_fraction, endFraction: row.end_fraction, seatsBooked: Number(row.seats_booked),
       }));
-      const available = availableWithPriority(trip.totalSeatsOffered,spans,confirmed,priority.get(trip.id)?.rights??[]);
+       const available = availableWithPriority(trip.totalSeatsOffered,spans,confirmed,priority.get(trip.id)?.rights??[],passengerId);
       if (available < (input.seatsNeeded ?? 1)) continue;
       // Candidates are ranked by distance, then pickup time. Keep the first
       // seat-qualified pair, allowing later pairs when an earlier interval is full.
@@ -66,7 +66,7 @@ export class TripSearchService {
       result.push({ trip, nearestPickupDistanceKm: pair.pickup.distanceMeters / 1000,
         nearestDropoffDistanceKm: pair.dropoff.distanceMeters / 1000,
         nearestPickupLabel: 'Điểm đón trên tuyến',
-        isBestMatch: pair.pickup.distanceMeters <= 2000 && pair.dropoff.distanceMeters <= 2000,
+        isBestMatch: pair.pickup.distanceMeters <= settings.bestMatchRadiusMeters && pair.dropoff.distanceMeters <= settings.bestMatchRadiusMeters,
         pickupTripLegId: pair.pickup.tripLegId, pickupFraction: pair.pickup.fraction,
         pickupLatitude: pair.pickup.latitude, pickupLongitude: pair.pickup.longitude,
         plannedPickupTime: pair.pickup.plannedAt,

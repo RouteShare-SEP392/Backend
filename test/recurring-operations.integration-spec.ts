@@ -5,6 +5,7 @@ import { BookingWriterService } from '../src/modules/bookings/services/booking-w
 import { BookingRouteService } from '../src/modules/bookings/services/booking-route.service';
 import { PendingCapacityService } from '../src/modules/bookings/services/pending-capacity.service';
 import { BookingNotificationService } from '../src/modules/notifications/services/booking-notification.service';
+import { BookingCommandService } from '../src/modules/bookings/services/booking-command.service';
 import { RecurringEnrollmentService } from '../src/modules/bookings/services/recurring/recurring-enrollment.service';
 import { EnrollmentMode, EnrollmentStatus } from '../src/modules/bookings/recurring/recurring-enrollment.types';
 import { RecurringTripEnrollment } from '../src/modules/bookings/entities/recurring-trip-enrollment.entity';
@@ -86,6 +87,16 @@ import { AddNotificationPushOutbox1793155200000 } from "../src/core/database/mig
 import { UserRole } from "../src/modules/users/enums/user-role.enum";
 import { tripHorizon } from "../src/modules/trips/utils/trip-horizon";
 import { encodePolyline } from "../src/modules/maps/utils/polyline";
+import { TripSearchService } from '../src/modules/trips/services/search/trip-search.service';
+import { TripRouteCandidatesService } from '../src/modules/trips/services/search/trip-route-candidates.service';
+import { AddRepeatPassengerPreferences1794355203000 } from '../src/core/database/migrations/1794355203000-AddRepeatPassengerPreferences';
+import { ArchiveRecurringTemplates1794441600000 } from '../src/core/database/migrations/1794441600000-ArchiveRecurringTemplates';
+import { AddRecurringPendingWeekdays1794800000000 } from '../src/core/database/migrations/1794800000000-AddRecurringPendingWeekdays';
+import { AddNotificationExpiry1794441601000 } from '../src/core/database/migrations/1794441601000-AddNotificationExpiry';
+import { AddWeeklyRecurringNotices1794441602000 } from '../src/core/database/migrations/1794441602000-AddWeeklyRecurringNotices';
+import { CreateBookingChat1794902400000 } from '../src/core/database/migrations/1794902400000-CreateBookingChat';
+import { CreateBookingIncidentReports1794902401000 } from '../src/core/database/migrations/1794902401000-CreateBookingIncidentReports';
+import { AddEnrollmentChatSubject1794902403000 } from '../src/core/database/migrations/1794902403000-AddEnrollmentChatSubject';
 
 // Deliberately isolated fixture: never reads .env or connects to an application database.
 const schema = "recurring_test_" + randomUUID().replace(/-/g, "");
@@ -107,6 +118,7 @@ const db = new DataSource({
   database: "routeshare_test",
   entities: [join(process.cwd(), "src/**/*.entity.ts").replace(/\\/g, "/")],
   synchronize: true,
+  logging: process.env.ROUTESHARE_LOCAL_SQL_ERRORS === '1' ? ['error'] : false,
   extra: {
     max: 6,
     options: `-c statement_timeout=15000 -c search_path=${schema},public`,
@@ -172,6 +184,7 @@ beforeAll(async () => {
   await bootstrap.query('CREATE EXTENSION IF NOT EXISTS pgcrypto WITH SCHEMA public');
   await bootstrap.query(`CREATE SCHEMA "${schema}"`);
   await db.initialize();
+  await db.query(`SET search_path TO "${schema}", public`);
   driver = await db.getRepository(User).save({
     phone: "0900000091",
     passwordHash: "test-only",
@@ -271,6 +284,15 @@ beforeAll(async () => {
   await new AddRecurringEnrollmentAutomation1794355200000().up(runner);
   await new AddRecurringNotificationSubjects1794355201000().up(runner);
   await new AddRecurringAutomationEvidence1794355202000().up(runner);
+  await runner.query('DROP TABLE IF EXISTS driver_passenger_preferences');
+  await new AddRepeatPassengerPreferences1794355203000().up(runner);
+  await new ArchiveRecurringTemplates1794441600000().up(runner);
+  await new AddNotificationExpiry1794441601000().up(runner);
+  await new AddWeeklyRecurringNotices1794441602000().up(runner);
+  await new AddRecurringPendingWeekdays1794800000000().up(runner);
+  await new CreateBookingChat1794902400000().up(runner);
+  await new CreateBookingIncidentReports1794902401000().up(runner);
+  await new AddEnrollmentChatSubject1794902403000().up(runner);
   await db.query('ALTER TABLE notifications ADD COLUMN read_at timestamptz');
   await runner.release();
   delivery = new NotificationDeliveryService({
@@ -595,6 +617,67 @@ function bookingWriter() {
   const settings = new SettingsService(db.getRepository(SystemSetting), db);
   return new BookingWriterService(new BookingRouteService(settings),new BookingNotificationService(delivery),new PendingCapacityService(),settings);
 }
+
+function searchTrips() {
+  return new TripSearchService(db, new SettingsService(db.getRepository(SystemSetting), db),
+    new TripRouteCandidatesService(db));
+}
+
+function tripSearchInput(trip: Trip, reverse = false) {
+  const coordinates = (n: number) => ({ latitude: point(n).latitude, longitude: point(n).longitude });
+  return { origin: coordinates(reverse ? 1 : 0), destination: coordinates(reverse ? 0 : 1),
+    departureTime: trip.departureTime, seatsNeeded: 1 };
+}
+
+it('search acceptance: driver publishes, passenger finds and books, only eligible trips remain', async () => {
+  const trip = await trips.createTrip(driver.id, input());
+  const search = searchTrips(), criteria = tripSearchInput(trip);
+  expect(await search.search(criteria, driver.id)).toEqual([]);
+  expect(await search.search(tripSearchInput(trip, true), passenger.id)).toEqual([]);
+  const [match] = await search.search(criteria, passenger.id);
+  expect(match.trip.id).toBe(trip.id);
+  const request = { ...await writerInput(trip), pickupTripLegId: match.pickupTripLegId,
+    dropoffTripLegId: match.dropoffTripLegId, pickupFraction: match.pickupFraction,
+    dropoffFraction: match.dropoffFraction, acceptedPickupTime: match.plannedPickupTime };
+  const commands = new BookingCommandService(db, bookingWriter(), new BookingNotificationService(delivery), delivery);
+  const saved = await commands.create(passenger.id, request);
+  expect(saved.status).toBe(BookingStatus.PENDING);
+  expect(await search.search(criteria, passenger.id)).toEqual([]);
+  await expect(commands.confirm(passenger.id, saved.id)).rejects.toThrow('Chỉ tài xế của chuyến');
+  expect((await commands.confirm(driver.id, saved.id)).status).toBe(BookingStatus.CONFIRMED);
+  expect(await search.search(criteria, passenger.id)).toEqual([]);
+});
+
+it('search acceptance: persisted search policy changes results without editing a published trip', async () => {
+  const trip = await trips.createTrip(driver.id, input());
+  const admin = await db.getRepository(User).save({
+    phone: '0900000093', passwordHash: 'test-only', fullName: 'Admin local', role: UserRole.ADMIN,
+  });
+  const settings = new SettingsService(db.getRepository(SystemSetting), db);
+  const original = await settings.getAppSettings();
+  const search = searchTrips();
+  const base = tripSearchInput(trip);
+  const offset = {
+    ...base,
+    origin: { ...base.origin, latitude: base.origin.latitude + 0.01, longitude: base.origin.longitude - 0.01 },
+  };
+  const later = { ...base, departureTime: new Date(trip.departureTime.getTime() + 30 * 60000) };
+
+  try {
+    expect(await search.search(offset, passenger.id)).toEqual([expect.objectContaining({ isBestMatch: true })]);
+    expect(await search.search(later, passenger.id)).toHaveLength(1);
+    await settings.updateSettings(admin.id, { defaultSearchTimeWindowMinutes: 15, bestMatchRadiusMeters: 500 });
+    expect(await search.search(later, passenger.id)).toEqual([]);
+    expect(await search.search(offset, passenger.id)).toEqual([expect.objectContaining({ isBestMatch: false })]);
+    await settings.updateSettings(admin.id, { defaultSearchRadiusMeters: 500 });
+    expect(await search.search(offset, passenger.id)).toEqual([]);
+    expect((await search.search(base, passenger.id))[0].trip.departureTime).toEqual(trip.departureTime);
+  } finally {
+    const { defaultSearchTimeWindowMinutes, defaultSearchRadiusMeters, bestMatchRadiusMeters } = original;
+    await settings.updateSettings(admin.id, { defaultSearchTimeWindowMinutes, defaultSearchRadiusMeters, bestMatchRadiusMeters });
+    await db.getRepository(User).delete(admin.id);
+  }
+});
 async function writerInput(t: Trip) {
   const leg = await db.getRepository(TripLeg).findOneByOrFail({tripId:t.id,sequenceOrder:0});
   return {clientRequestId:randomUUID(),tripId:t.id,pickup:point(0),dropoff:point(1),pickupLabel:'A',dropoffLabel:'B',
@@ -736,6 +819,23 @@ it('auto-confirms approved recurring scope on a manual trip exactly once',async(
   expect(await db.getRepository(Booking).count()).toBe(1);
   expect((await db.query('SELECT count(*)::int AS n FROM notifications WHERE booking_id=$1',[result.bookingId]))[0].n).toBe(2);
   expect((await new RecurringPriorityService().readForTrips(db.manager,[trip.id])).get(trip.id).rights).toEqual([]);
+});
+
+it.each([EnrollmentMode.AUTO_BOOK, EnrollmentMode.REMIND_TO_BOOK])('search acceptance: dated recurring booking (%s)', async (mode) => {
+  const { trip, right, enrollmentId } = await protectedRecurringTrip(undefined, mode);
+  const search = searchTrips(), criteria = tripSearchInput(trip);
+  const work = await passengerWork(enrollmentId, right.occurrenceId), service = recurringBookings();
+  const result = await service.process(work.id);
+  if (mode === EnrollmentMode.REMIND_TO_BOOK) {
+    expect(result.state).toBe('INVITED');
+    expect((await search.search(criteria, passenger.id)).some(match => match.trip.id === trip.id)).toBe(true);
+    const enrollment = await db.getRepository(RecurringTripEnrollment).findOneByOrFail({ id: enrollmentId });
+    expect((await service.acceptInvitation(passenger.id, { enrollmentId, occurrenceId: right.occurrenceId,
+      clientRequestId: randomUUID(), expectedVersion: enrollment.version })).state).toBe('BOOKED');
+  } else {
+    expect(result.state).toBe('BOOKED');
+  }
+  expect((await search.search(criteria, passenger.id)).some(match => match.trip.id === trip.id)).toBe(false);
 });
 it('invites reminder holders without booking, then confirms explicit owner acceptance without another driver approval',async()=>{
   const {right,enrollmentId}=await protectedRecurringTrip(undefined,EnrollmentMode.REMIND_TO_BOOK),service=recurringBookings();

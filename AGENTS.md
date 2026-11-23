@@ -60,6 +60,7 @@
 - Passenger-history search personalization is excluded from this release; AI-based ranking remains a proposal pending approval. Preserve explicit search constraints and interval seat checks.
 - Search in PostGIS using ST_DWithin on trip_route_legs.geometry::geography, ordered route positions, and interpolated pickup time windows. Do not filter whole trip lists in Node.js; the search radius ceiling is 5 km, with the default supplied by system settings.
 - Search returns one seat-qualified match per trip; preserve alternative passage pairs until capacity is checked.
+- Authenticated passenger search excludes owned trips and trips with an active booking for that passenger; a recurring enrollment alone is not a booking. General search must not suggest reverse-facing snapped pairs.
 - Trip transitions emit stakeholder notifications after commit, including driver expiry and driver/passenger cancellation notices with suggested alternatives.
 - Trip state and violation writes share a transaction. Lock driver profiles and deduplicate strikes by trip/type; strike three revokes driver approval until admin review.
 - At departure + 15 minutes, expire trips without CONFIRMED passengers; otherwise atomically cancel trip/bookings and record driver no-show. Persist both parties' inbox notifications with state; push after commit. Recover overdue published trips through BullMQ. Never claim an unperformed refund.
