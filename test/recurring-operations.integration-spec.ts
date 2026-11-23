@@ -5,7 +5,6 @@ import { BookingWriterService } from '../src/modules/bookings/services/booking-w
 import { BookingRouteService } from '../src/modules/bookings/services/booking-route.service';
 import { PendingCapacityService } from '../src/modules/bookings/services/pending-capacity.service';
 import { BookingNotificationService } from '../src/modules/notifications/services/booking-notification.service';
-import { BookingCommandService } from '../src/modules/bookings/services/booking-command.service';
 import { RecurringEnrollmentService } from '../src/modules/bookings/services/recurring/recurring-enrollment.service';
 import { EnrollmentMode, EnrollmentStatus } from '../src/modules/bookings/recurring/recurring-enrollment.types';
 import { RecurringTripEnrollment } from '../src/modules/bookings/entities/recurring-trip-enrollment.entity';
