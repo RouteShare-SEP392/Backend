@@ -35,14 +35,14 @@ export class SearchTripsInput {
   seatsNeeded: number = 1;
 
   @Field(() => Int, {
-    defaultValue: 60,
+    nullable: true,
     description: 'Khoảng thời gian chấp nhận quanh giờ tìm kiếm (phút)',
   })
   @IsOptional()
   @IsInt()
   @Min(15)
   @Max(360)
-  timeWindowMinutes?: number = 60;
+  timeWindowMinutes?: number;
 
   // Không đặt default GraphQL: omission/null phải tới service để dùng config admin.
   @Field(() => Float, {

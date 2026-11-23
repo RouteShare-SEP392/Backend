@@ -12,7 +12,7 @@ class SearchInputContractResolver {
 }
 
 describe('SearchTripsInput GraphQL contract', () => {
-  it('accepts omitted and null radii so the service can apply admin policy', async () => {
+  it('passes omitted and null search limits through without GraphQL defaults', async () => {
     const module = await Test.createTestingModule({
       imports: [GraphQLSchemaBuilderModule],
     }).compile();
@@ -23,15 +23,18 @@ describe('SearchTripsInput GraphQL contract', () => {
         destination: { latitude: 11, longitude: 107 },
         departureTime: '2026-10-20T01:00:00.000Z',
       };
-      for (const radii of [{}, { maxPickupRadiusKm: null, maxDropoffRadiusKm: null }]) {
+      for (const limits of [{}, { maxPickupRadiusKm: null, maxDropoffRadiusKm: null, timeWindowMinutes: null }]) {
+        const searchContract = jest.fn((_args: { input: SearchTripsInput }) => 'ok');
         const result = await graphql({
           schema,
           source: 'query($input: SearchTripsInput!) { searchContract(input: $input) }',
-          variableValues: { input: { ...base, ...radii } },
-          rootValue: { searchContract: () => 'ok' },
+          variableValues: { input: { ...base, ...limits } },
+          rootValue: { searchContract },
         });
         expect(result.errors).toBeUndefined();
         expect(result.data?.searchContract).toBe('ok');
+        expect(searchContract).toHaveBeenCalledWith({ input: expect.objectContaining({ ...limits, seatsNeeded: 1 }) }, undefined, expect.anything());
+        expect(searchContract.mock.calls[0][0].input.timeWindowMinutes).toBe(limits.timeWindowMinutes);
       }
     } finally {
       await module.close();

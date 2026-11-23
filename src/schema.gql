@@ -93,6 +93,8 @@ type AppSettings {
   bookingChatSendGraceMinutes: Int!
   chatMessageRetentionDays: Int!
   defaultSearchRadiusMeters: Int!
+  defaultSearchTimeWindowMinutes: Int!
+  bestMatchRadiusMeters: Int!
   maxCostPerKm: Float!
   maxSearchRadiusMeters: Int!
   maxStopWaitMinutes: Int!
@@ -1446,7 +1448,7 @@ input SearchTripsInput {
   seatsNeeded: Int! = 1
 
   """Khoảng thời gian chấp nhận quanh giờ tìm kiếm (phút)"""
-  timeWindowMinutes: Int! = 60
+  timeWindowMinutes: Int
 
   """Lọc theo loại phương tiện (tùy chọn — v2 UI)"""
   vehicleType: VehicleType
@@ -1757,6 +1759,8 @@ input UpdateSystemSettingsInput {
   bookingChatSendGraceMinutes: Int
   chatMessageRetentionDays: Int
   defaultSearchRadiusMeters: Int
+  defaultSearchTimeWindowMinutes: Int
+  bestMatchRadiusMeters: Int
   maxCostPerKm: Float
   maxStopWaitMinutes: Int
   maxWaypointDistanceMeters: Int

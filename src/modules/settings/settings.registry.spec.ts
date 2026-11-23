@@ -17,6 +17,8 @@ describe("typed effective settings", () => {
       minCostPerKm: 800,
       maxCostPerKm: 2500,
       defaultSearchRadiusMeters: 5000,
+      defaultSearchTimeWindowMinutes: 60,
+      bestMatchRadiusMeters: 2000,
       maxSearchRadiusMeters: 5000,
       minDepartureLeadMinutes: 15,
       maxStopWaitMinutes: 30,
@@ -57,6 +59,15 @@ describe("typed effective settings", () => {
   it("has registered active-trip settings and a fixed search ceiling", () => {
     expect(SETTINGS_REGISTRY.activeGpsMaxAgeSeconds.defaultValue).toBe(30);
   });
+});
+
+it.each([
+  ['trip.search_time_window_minutes', '14'],
+  ['trip.search_time_window_minutes', '361'],
+  ['trip.search_best_match_radius_meters', '499'],
+  ['trip.search_best_match_radius_meters', '5001'],
+])('rejects invalid search setting %s=%s', (settingKey, settingValue) => {
+  expect(() => resolveSettings([{ settingKey, settingValue }])).toThrow();
 });
 
 it.each(["99", "5001", "1.5", "", "NaN"])(
