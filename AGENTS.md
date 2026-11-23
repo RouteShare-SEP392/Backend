@@ -1,5 +1,7 @@
 # RouteShare Backend - Agent Rules
 
+- Reminder-mode recurring publication keeps the Friday 18:00 Vietnam-time driver reminder and adds an independent reminder after the last published trip is completed if the same template has no upcoming published trip. Keep the Sunday missing-date check.
+
 - For approved recurring enrollments, passengers may request weekday changes within the driver template through the enrollment card menu. Keep one pending revision per enrollment and preserve the approved weekdays until the owner driver approves the latest revision. Rejection preserves the approved schedule. Approval applies the selected weekdays to future booking work, evaluates eligible already-published trips for newly added weekdays under the existing booking mode, and preserves bookings already created. An empty weekday selection uses the separate stop action.
 
 ## Scope and source of truth

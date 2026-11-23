@@ -1542,3 +1542,7 @@ Migration `1793068800000-AddJourneyOperationsAndReviews` is required before depe
 - Chat message alerts use transient push delivery and never create notifications inbox rows. Persist push delivery intents separately from inbox records. Booking and trip lifecycle notices retain their existing inbox behavior.
 
 - Chat push delivery is persisted per message/device in chat_push_deliveries and dispatched through the existing notification-push queue. Foreground devices suppress system chat banners/sound. A focused chat catches up via GraphQL on socket or push events; other screens show one generic in-app banner per message. Background/ordinary termination uses OS push presentation without waiting for presence TTL. Push receipt never marks messages read.
+
+## Driver reminders for recurring publication
+
+For active reminder-only templates, retain the driver reminder at 18:00 Friday Vietnam time. Add an independent driver reminder after a dated recurring trip reaches COMPLETED and the same template has no upcoming published trip. Evaluate after completion is persisted, deduplicate by completed trip, and link to recurring management. The Friday reminder does not suppress the completion reminder. The Sunday 18:00 Vietnam-time missing-date check remains in effect for affected drivers and approved passengers.
