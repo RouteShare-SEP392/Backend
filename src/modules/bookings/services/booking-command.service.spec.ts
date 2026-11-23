@@ -227,7 +227,7 @@ describe("BookingCommandService.confirm", () => {
       const positions = { assertCanApprove: jest.fn(async () => {}) };
       const service = new BookingCommandService(
         db as never,
-        {} as never,
+        { openConfirmedChat: jest.fn() } as never,
         queue as never,
         queue as never,
         pending as never,

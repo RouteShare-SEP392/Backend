@@ -3,7 +3,9 @@ import {
   ConflictException,
   Injectable,
   NotFoundException,
+  Optional,
 } from "@nestjs/common";
+import { StorageService } from "../../../core/storage/storage.service";
 import { DataSource, EntityManager } from "typeorm";
 import { ReviewEntryInput, ReviewOpportunity } from "../dto/review.dto";
 export const PASSENGER_FEEDBACK = [
@@ -33,7 +35,7 @@ interface TripRow {
 }
 @Injectable()
 export class ReviewsService {
-  constructor(private readonly db: DataSource) {}
+  constructor(private readonly db: DataSource, @Optional() private readonly storage?: StorageService) {}
   async submitPassenger(
     actor: string,
     input: ReviewEntryInput,
@@ -202,26 +204,45 @@ export class ReviewsService {
     where: string,
     args: unknown[],
     limit?: number,
+    includePassengerAvatar = false,
   ): Promise<ReviewOpportunity[]> {
     const rows = await this.db.query(
       `SELECT b.id AS "bookingId",b.trip_id AS "tripId",b.seats_booked AS seats,b.pickup_label AS "pickupLabel",b.dropoff_label AS "dropoffLabel",
    i.id AS "invitationId",CASE WHEN t.driver_id=$1 THEN 'DRIVER' ELSE 'PASSENGER' END AS role,
    CASE WHEN t.driver_id=$1 THEN p.full_name ELSE d.full_name END AS "revieweeName",
-   EXISTS(SELECT 1 FROM reviews r WHERE r.booking_id=b.id AND r.reviewer_id=$1) AS "alreadyReviewed",
+    ${includePassengerAvatar ? 'p.id AS "passengerId",p.avatar_url AS "passengerAvatar",' : ""}
+    (r.id IS NOT NULL) AS "alreadyReviewed",
+    CASE WHEN r.id IS NOT NULL THEN jsonb_build_object('rating',r.rating,'feedbackCodes',r.feedback_codes,'comment',r.comment) END AS "submittedReview",
     ((b.status='COMPLETED' OR (b.status='CONFIRMED' AND t.journey_fare_policy_version IS DISTINCT FROM 2)) AND EXISTS(SELECT 1 FROM booking_stop_events e WHERE e.booking_id=b.id AND event_type='BOARD')
    AND EXISTS(SELECT 1 FROM booking_stop_events e WHERE e.booking_id=b.id AND event_type='ALIGHT')
    AND (b.passenger_id=$1 OR t.status='COMPLETED')) AS eligible
    FROM bookings b JOIN trips t ON t.id=b.trip_id JOIN users p ON p.id=b.passenger_id JOIN users d ON d.id=t.driver_id
    LEFT JOIN review_invitations i ON i.booking_id=b.id AND i.recipient_id=$1
+   LEFT JOIN reviews r ON r.booking_id=b.id AND r.reviewer_id=$1
    WHERE (b.passenger_id=$1 OR t.driver_id=$1) AND ${where} ORDER BY b.planned_pickup_time,b.id${limit ? ` LIMIT ${limit}` : ""}`,
       [actor, ...args],
     );
-    return rows.map(
-      ({ eligible, ...r }: ReviewOpportunity & { eligible: boolean }) => ({
-        ...r,
-        canReview: eligible && !r.alreadyReviewed,
-      }),
-    );
+    const avatars = new Map<string, Promise<string | null>>();
+    const storage = this.storage;
+    return Promise.all(rows.map(
+      async ({ eligible, passengerId, passengerAvatar, ...r }: ReviewOpportunity & {
+        eligible: boolean;
+        passengerId?: string;
+        passengerAvatar?: string | null;
+      }) => {
+        let avatar: Promise<string | null> | undefined;
+        if (storage && passengerId && passengerAvatar && (eligible || r.alreadyReviewed)) {
+          avatar = avatars.get(passengerId);
+          if (!avatar) {
+            avatar = storage.isGoogleAvatar(passengerAvatar)
+              ? Promise.resolve(passengerAvatar)
+              : storage.getReadSasUrl(passengerAvatar, passengerId, "AVATAR").catch(() => null);
+            avatars.set(passengerId, avatar);
+          }
+        }
+        return { ...r, canReview: eligible && !r.alreadyReviewed, revieweeAvatarUrl: await avatar };
+      },
+    ));
   }
   async invitations(actor: string, bookingId?: string): Promise<ReviewOpportunity[]> {
     return (
@@ -253,7 +274,7 @@ export class ReviewsService {
       [tripId, actor],
     );
     if (!owner) throw new NotFoundException("Không tìm thấy chuyến đi.");
-    return (await this.opportunities(actor, "b.trip_id=$2", [tripId])).filter(
+    return (await this.opportunities(actor, "b.trip_id=$2 AND t.driver_id=$1", [tripId], undefined, true)).filter(
       (r) => r.canReview || r.alreadyReviewed,
     );
   }

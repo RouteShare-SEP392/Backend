@@ -1,3 +1,4 @@
+import { closeEnrollmentChats } from '../../../chat/services/enrollment-chat-lifecycle';
 import { BadRequestException, ConflictException, ForbiddenException, HttpException, Injectable, ServiceUnavailableException } from '@nestjs/common';
 import { randomUUID } from 'crypto';
 import { DataSource, EntityManager } from 'typeorm';
@@ -51,6 +52,7 @@ export class RecurringEnrollmentCancellationService {
           row.stoppedAt=new Date((await manager.query('SELECT clock_timestamp() AS now'))[0].now);
           row.stoppedBy=actorId;row.version+=1;
           await manager.save(row);
+          await closeEnrollmentChats(manager, [row.id], row.stoppedAt);
         } else if(dates) {
           if([EnrollmentStatus.STOPPED,EnrollmentStatus.REJECTED].includes(row.status)) throw new ConflictException('Đăng ký đã dừng.');
           await manager.createQueryBuilder().insert().into(RecurringTripEnrollmentException).values({enrollmentId:row.id,

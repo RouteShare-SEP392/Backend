@@ -3,6 +3,7 @@ import {
   allocateIntervalCents,
   moneyCents,
   moneyText,
+  roundPayableCents,
 } from "./finalized-fare.engine";
 import {
   FareAmounts,
@@ -15,6 +16,7 @@ export function applyFarePolicy(
   baseAmount: string,
   discountPercent: string,
   feePercent: string,
+  roundPayable = false,
 ): FareAmounts {
   const base = moneyCents(baseAmount),
     discountRate = moneyCents(discountPercent),
@@ -24,12 +26,13 @@ export function applyFarePolicy(
   const fee = (base * feeRate + 5000n) / 10000n;
   const gross = base + fee;
   const discount = (gross * discountRate + 5000n) / 10000n;
+  const payable = roundPayable ? roundPayableCents(gross - discount) : gross - discount;
   return {
     baseAmount: moneyText(base),
     discountAmount: moneyText(discount),
-    totalAmount: moneyText(gross - discount),
+    totalAmount: moneyText(payable),
     platformFee: moneyText(fee),
-    driverEarnings: moneyText(base - discount),
+    driverEarnings: moneyText(payable - fee),
   };
 }
 
@@ -117,6 +120,7 @@ export function allocateJourneyFare(
       moneyText(total),
       target.discountPercent,
       input.feePercent,
+      input.roundPayable,
     ),
     assignments,
   };

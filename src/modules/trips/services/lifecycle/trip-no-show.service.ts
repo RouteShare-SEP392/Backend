@@ -1,3 +1,4 @@
+import { closeBookingChat } from '../../../chat/services/booking-chat-lifecycle';
 import { terminateRecurringPriority } from "../recurring/recurring-priority-notifications";
 import { lifecycleNotificationId } from "../../../notifications/utils/lifecycle-notification-id";
 import { compactLabel, segmentSummary, vietnamNotificationTime } from '../../../notifications/services/notification-content';
@@ -92,6 +93,7 @@ export class TripNoShowService {
           booking.cancellationReason = reason;
         }
         await manager.save(Booking, booking);
+        if (noShow) await closeBookingChat(manager, booking.id, clock, 'IMMEDIATE');
         const type = noShow ? BOOKING_EVENTS.CANCELLED : BOOKING_EVENTS.EXPIRED;
         notifications.push(
           ...(await this.delivery.persist(manager, {

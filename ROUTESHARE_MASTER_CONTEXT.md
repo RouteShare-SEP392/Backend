@@ -766,27 +766,91 @@ Table reviews {
   }
 }
 
-Table trip_conversations {
+Table booking_chat_conversations {
   id uuid [pk]
-  trip_id uuid [not null]
-  participant_one_id uuid [not null]
-  participant_two_id uuid [not null]
-  created_at timestamp [default: `now()`]
+  booking_id uuid [unique]
+  enrollment_id uuid [unique]
+  send_cutoff_at timestamptz
+  created_at timestamptz [not null]
+  Note: 'Exactly one booking or enrollment subject. Ownership derives from the subject.'
 }
 
-Table trip_messages {
-  id uuid [pk]
+Table booking_chat_messages {
+  position bigint [pk, increment]
+  id uuid [not null, unique]
   conversation_id uuid [not null]
-  sender_id uuid [not null]
-  content text [not null]
-  is_read boolean [not null, default: false]
-  created_at timestamp [default: `now()`]
-
+  sender_id uuid
+  client_request_id uuid
+  body text
+  milestone varchar(32)
+  created_at timestamptz [not null]
+  expires_at timestamptz [not null]
   indexes {
-    conversation_id
-    sender_id
-    created_at
+    (conversation_id, sender_id, client_request_id) [unique]
+    (conversation_id, milestone) [unique]
+    (conversation_id, position)
+    (expires_at, position)
+    (sender_id, created_at)
   }
+  Note: 'Participant messages require sender/request/body. System milestones require milestone only. Sender-time index is partial for participant messages.'
+}
+
+Table booking_chat_read_positions {
+  conversation_id uuid [not null]
+  account_id uuid [not null]
+  through_position bigint [not null]
+  indexes {
+    (conversation_id, account_id) [pk]
+  }
+}
+
+Table chat_push_deliveries {
+  id uuid [pk]
+  message_id uuid [not null]
+  recipient_id uuid [not null]
+  token_id uuid [not null]
+  token_fingerprint text [not null]
+  state text [not null, default: 'PENDING']
+  attempts integer [not null, default: 0]
+  available_at timestamptz [not null]
+  expires_at timestamptz [not null]
+  lease_until timestamptz
+  fence uuid
+  indexes {
+    (message_id, token_id) [unique]
+    (available_at, id)
+  }
+  Note: 'Transient per-device chat push delivery. Due index is partial for pending/leased rows. Token ID and fingerprint remain immutable delivery evidence.'
+}
+
+Table booking_incident_reports {
+  id uuid [pk]
+  booking_id uuid
+  enrollment_id uuid
+  reporter_id uuid [not null]
+  client_request_id uuid [not null]
+  description text [not null]
+  created_at timestamptz [not null]
+  indexes {
+    (reporter_id, client_request_id) [unique]
+    (created_at, id)
+  }
+  Note: 'Exactly one booking or enrollment subject.'
+}
+
+Table booking_incident_evidence {
+  report_id uuid [not null]
+  message_id uuid [not null]
+  position bigint [not null]
+  sender_id uuid [not null]
+  body text [not null]
+  sent_at timestamptz [not null]
+  expires_at timestamptz [not null]
+  indexes {
+    (report_id, message_id) [pk]
+    (expires_at, report_id, message_id)
+  }
+  Note: 'Evidence copies expire 30 days after capture independently of original message deletion.'
 }
 
 Table emergency_contacts {
@@ -930,13 +994,20 @@ Ref: reviews.trip_id > trips.id
 Ref: reviews.booking_id > bookings.id
 Ref: reviews.reviewer_id > users.id
 Ref: reviews.reviewee_id > users.id
-Ref: trip_conversations.trip_id > trips.id
-Ref: trip_conversations.participant_one_id > users.id
-Ref: trip_conversations.participant_two_id > users.id
-Ref: trip_messages.conversation_id > trip_conversations.id
-Ref: trip_messages.sender_id > users.id
 
 // Emergency & Reports
+Ref: booking_chat_conversations.booking_id > bookings.id
+Ref: booking_chat_conversations.enrollment_id > recurring_trip_enrollments.id
+Ref: booking_chat_messages.conversation_id > booking_chat_conversations.id
+Ref: booking_chat_messages.sender_id > users.id
+Ref: chat_push_deliveries.message_id > booking_chat_messages.id
+Ref: chat_push_deliveries.recipient_id > users.id
+Ref: booking_chat_read_positions.conversation_id > booking_chat_conversations.id
+Ref: booking_chat_read_positions.account_id > users.id
+Ref: booking_incident_reports.booking_id > bookings.id
+Ref: booking_incident_reports.enrollment_id > recurring_trip_enrollments.id
+Ref: booking_incident_reports.reporter_id > users.id
+Ref: booking_incident_evidence.report_id > booking_incident_reports.id
 Ref: emergency_contacts.user_id > users.id
 Ref: sos_events.trip_id > trips.id
 Ref: sos_events.user_id > users.id
@@ -1070,7 +1141,7 @@ Ref: system_settings.updated_by > users.id
      $$SubintervalPrice = \\frac{SubintervalDistance \\times CostPerKm}{\\text{ActualBoardedPassengersOnSubinterval}}$$
    - Segments without passengers incur no passenger fee and must not divide by zero. Passengers who do not board are excluded from the denominator. Estimates use expected passengers per segment; settlement uses actual passengers.
    - \`base_amount\`: sum of passenger's share across their boarded legs.
-   - **Booking settlement**. Let `B` be the assigned booking base, `f` the snapshotted platform fee percentage, and `d` the snapshotted booking discount percentage. Compute `platformFee = B * f / 100`, `grossFare = B + platformFee`, `discount = grossFare * d / 100`, `payable = grossFare - discount`, and `driverNet = payable - platformFee`. The platform retains the full fee and the driver funds the full discount. A zero assigned base produces zero fee and zero payable.
+   - **Booking settlement**. Let `B` be the assigned booking base, `f` the snapshotted platform fee percentage, and `d` the snapshotted booking discount percentage. Compute `platformFee = B * f / 100`, `grossFare = B + platformFee`, `discount = grossFare * d / 100`, `unroundedPayable = grossFare - discount`, and `driverNet = payable - platformFee`. For new bookings, snapshot rounding to the nearest 100 VND after the discount, with 50 VND rounded up. Set driver net to the rounded payable minus the full fee. Keep allocation, fee and discount precision. Existing bookings retain their saved settlement policy. A zero assigned base produces zero fee and zero payable.
    - Booking \`fare_status\` transitions from \`ESTIMATED\` $\\to$ \`FINALIZED\`.
 
 ### 5.4 Payment & Settlement Flow
@@ -1345,7 +1416,7 @@ These decisions supersede earlier published-only approval, pre-pickup cancellati
 
 ### Platform fee and driver-funded discount
 
-The default platform fee is 10% per booking through the typed `platformFeePercent` setting (0–100%, up to two decimal places). Snapshot the rate when publishing. Let `B` be the assigned booking base, `f` the snapshotted platform fee percentage, and `d` the snapshotted booking discount percentage. Compute `platformFee = B * f / 100`, `grossFare = B + platformFee`, `discount = grossFare * d / 100`, `payable = grossFare - discount`, and `driverNet = payable - platformFee`. The platform retains the full fee and the driver funds the full discount. A zero assigned base produces zero fee and zero payable. Finalized fares are immutable. Fare finalization and receipt confirmation are separate.
+The default platform fee is 10% per booking through the typed `platformFeePercent` setting (0–100%, up to two decimal places). Snapshot the rate when publishing. Let `B` be the assigned booking base, `f` the snapshotted platform fee percentage, and `d` the snapshotted booking discount percentage. Compute `platformFee = B * f / 100`, `grossFare = B + platformFee`, `discount = grossFare * d / 100`, `unroundedPayable = grossFare - discount`, and `driverNet = payable - platformFee`. For new bookings, snapshot rounding to the nearest 100 VND after the discount, with 50 VND rounded up. Set driver net to the rounded payable minus the full fee. Keep allocation, fee and discount precision. Existing bookings retain their saved settlement policy. A zero assigned base produces zero fee and zero payable. Finalized fares are immutable. Fare finalization and receipt confirmation are separate.
 
 
 ### Active journey runtime — development acceptance (2026-10-25)
@@ -1369,7 +1440,7 @@ Migration `1793068800000-AddJourneyOperationsAndReviews` is required before depe
 - Only verified BOARD participants share costs from their boarding position forward; keep historical occupants after their booking becomes COMPLETED. Whole-trip completion preserves finalized amounts, retains operational destination/itinerary checks and accepts uncollected fares. The owner driver can acknowledge actual receipt later in trip detail without repricing or restoring tracking. Missing acknowledgment does not establish passenger fault.
 - Voluntary early dropoff is an explicit exception to charging only traveled portions: the whole fixed booked party may leave early while retaining its originally booked-route obligation. Passenger accepts the exact point, amount and remaining obligation; driver confirms actual exit. Changed quote/allocation inputs require fresh consent. Forced exit is not voluntary consent; offline/disputed cases are not silently completed.
 - Finalize the early booking from actual historical sharing plus current already-boarded participants' relevant remaining booked intervals, excluding unboarded future pickups. Its remaining-interval base obligation offsets those same saved-route intervals even if unpaid; later boarded passengers split only uncovered cost and may owe zero. Preserve the original obligation and collection against its booking, with no refund/top-up merely because another person boards later. Physical occupancy ends at ALIGHT and is never fabricated by financial coverage.
-- Base-cost coverage precedes driver-funded discounts and snapshotted platform fees. Do not charge covered base twice. Fully covered zero bookings show "Không cần thanh toán", create no fictitious receipt and add no duplicate platform fee; actual driver-confirmed ALIGHT remains required. Monetary display preserves the finalized amount rather than silently rounding it differently from the notice.
+- Base-cost coverage precedes driver-funded discounts and snapshotted platform fees. Do not charge covered base twice. Fully covered zero bookings show "Không cần thanh toán", create no fictitious receipt and add no duplicate platform fee; actual driver-confirmed ALIGHT remains required. Customer-facing monetary amounts and notices display the nearest 100 VND. Retain missing values and the stored per-kilometer rate.
 - Terminal vehicle breakdown exempts bookings still onboard from the entire fare; unboarded bookings owe no fare. Preserve already-alighted finalized bookings, including "Chưa thu", without refunds. Record interruption evidence/reason, notify both parties, revoke tracking and do not infer driver fault. Acknowledgment can still be recorded for prior alighted receivables after interruption.
 - Short UI labels: "Đã thu", "Chưa thu", "Phí nền tảng", "Thu nhập". Optional unpaid reporting preserves the debt, does not block trip completion and does not automatically impose penalties. Full receipt acknowledgment only; partial payments, generic corrections/disputes and automated refunds are outside this slice.
 - Migration `1793232000000-AddBookingFareReceiptsAndCoverage` must precede upgraded writers/mobile. New starts use fare policy version 2; existing already-active versionless journeys retain legacy finalization. Historical finalized records are never inferred as paid. GPS quote/interruption evidence uses the existing 30-day cleanup with dispute hold.
@@ -1441,3 +1512,33 @@ Migration `1793068800000-AddJourneyOperationsAndReviews` is required before depe
 - Recurring template deletion archives the owner's template, stops future publication and reminders, and sends each affected passenger one notice. Preserve existing trips and bookings.
 
 - Show schedule conflicts as soon as the driver selects a vehicle and departure with a known route ETA, or the passenger has a pickup/dropoff ETA. Revalidate at write time. Driver and vehicle trips use the existing inclusive 30-minute buffer. Passenger bookings check against confirmed pickup-to-dropoff intervals without that buffer. Unpublished recurring templates do not reserve time.
+
+### Chat runtime contract
+
+- Release booking chat first, then recurring enrollment chat using the shared chat infrastructure and screen.
+
+- Use the RouteShare NestJS backend for chat. GraphQL handles sends, history and read state. PostgreSQL is authoritative. Deliver realtime updates over WebSocket after commit, catch up from persisted history after reconnect, and reuse the BullMQ/FCM push pipeline.
+- Authenticate WebSocket connections with JWT. Enforce the same server-side participant and lifecycle authorization for GraphQL operations, WebSocket subscriptions and delivery, and push deep links. Enforce send and read cutoffs for existing sessions as well as new requests.
+- Limit participant sends to 10 new messages per account in a rolling 30-second window by default, across devices and both conversation types. Successful idempotent replays do not consume another slot. On rate limiting, preserve the message content for an explicit retry.
+
+- Booking and enrollment conversations open in a dedicated full-screen chat view.
+- The chat header shows the other participant name and a context subtitle. Booking chat shows the trip date and saved pickup appointment in Vietnam time. Enrollment chat shows the Định kỳ context and currently approved weekdays.
+- In the initial release, passengers open booking chat from booking detail or the active journey, drivers open it from the relevant booking row, and both open enrollment chat from enrollment details. Show “Nhắn tin” while sending is allowed and “Xem tin nhắn” during the read-only window. Authorized push links open the conversation directly.
+- Both conversation types support plain text and preset replies in the initial release. Preset replies appear above the composer and populate an editable draft. The user explicitly sends the draft.
+- Booking chat shows system milestones once per committed booking confirmation and trip start. Render confirmation with a check-circle icon and trip start with a vehicle icon. Broadcast affected booking chat updates after the trip-start transaction commits. Confirmation covers manual and automatic approval. Trip start appears for confirmed bookings still participating at start. Bookings approved after start show their confirmation and the current active trip state. Milestones do not increment unread message counts or send additional push notifications. Existing lifecycle notifications remain authoritative.
+- For participant messages in booking and enrollment chat, use the generic push text 'Bạn có tin nhắn mới' when the recipient is outside the app. Tapping the notification opens the authorized conversation.
+- Advance the account read position only through the latest message actually displayed in the open conversation. New messages below the visible area remain unread. Synchronize unread counts across devices for the same account.
+- Show sending until server persistence is acknowledged. Preserve failed message content for explicit user retry using the original send identifier to avoid duplicates. Reject new sends after the conversation cutoff and surface the closed state.
+
+- Each booking has its own private conversation between the trip owner driver and the booking holder, including multi-seat bookings, dated bookings from the same recurring enrollment, and rebookings. Booking chat opens when the booking becomes CONFIRMED, for both automatic and manual approval.
+- Booking chat sending closes immediately on pre-boarding cancellation or recorded absence. Verified ALIGHT and trip termination due to breakdown while the passenger is onboard start a server-configured send grace period (default 120 minutes), measured from the persisted event time. Snapshot the send cutoff at the qualifying event. Setting changes apply to future qualifying events. After the cutoff, the conversation becomes read-only.
+- Each recurring enrollment has a separate private conversation between the template owner driver and the enrollment holder. Sending opens on driver approval and closes when the enrollment stops. Individual dated booking changes follow their own lifecycle. Chat does not amend the enrollment; schedule changes follow the enrollment revision workflow.
+- Participants may view booking and recurring enrollment chat history for 24 hours after sending closes. Participant access ends at that deadline.
+- Delete each message when it reaches the server-configured retention period (default 30 days from sending), including in open booking and enrollment conversations. Record each message's expiry when it is accepted. Retention setting changes apply only to new messages. ADMIN may save only selected relevant participant messages still available from the reported conversation. Evidence copies expire 30 days after they are saved. The original messages retain their own expiry. Reports remain available after message deletion.
+- Completed recurring trips appear individually in trip history with the Định kỳ tag. Báo cáo sự cố in trip history targets the dated booking. The same action in recurring enrollment details targets incidents specific to the enrollment conversation. Reporting remains available after participant chat access ends. Submitting a report preserves the conversation's existing send and read lifecycle.
+- Users with the ADMIN role may view relevant messages from the reported conversation when handling the report. Access requires the ADMIN role and a valid report linked to the conversation.
+- The Báo cáo sự cố form displays: “Quản trị viên có thể xem tin nhắn liên quan để xử lý báo cáo.”
+
+- Chat message alerts use transient push delivery and never create notifications inbox rows. Persist push delivery intents separately from inbox records. Booking and trip lifecycle notices retain their existing inbox behavior.
+
+- Chat push delivery is persisted per message/device in chat_push_deliveries and dispatched through the existing notification-push queue. Foreground devices suppress system chat banners/sound. A focused chat catches up via GraphQL on socket or push events; other screens show one generic in-app banner per message. Background/ordinary termination uses OS push presentation without waiting for presence TTL. Push receipt never marks messages read.

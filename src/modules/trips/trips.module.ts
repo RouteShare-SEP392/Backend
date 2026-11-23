@@ -1,3 +1,4 @@
+import { ChatModule } from '../chat/chat.module';
 import { RecurringPriorityService } from "./services/recurring/recurring-priority.service";
 import { RecurringAutomationService } from './services/recurring/recurring-automation.service';
 import { RecurringSchedulerService } from './services/recurring/recurring-scheduler.service';
@@ -80,6 +81,7 @@ import { TripLifecycleProcessor } from "./queues/trip-lifecycle.processor";
     SettingsModule,
     DriversModule,
     NotificationsModule,
+    ChatModule,
   ],
   providers: [
     RecurringPriorityService,

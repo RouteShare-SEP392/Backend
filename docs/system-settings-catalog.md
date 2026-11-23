@@ -104,3 +104,11 @@ The typed GraphQL field `repeatPassengerDiscountMaxPercent` uses the internal ke
 - If a save exceeds the current cap, reject the write and return the current cap. Keep the form open, refresh the allowed rates, and require the driver to select a valid rate before saving again.
 
 - `recurringDriverReminderExpiryMinutes` (`recurring.driver_reminder_expiry_minutes`) defaults to 2880 minutes, valid integers 1 through 10080. Expired queued publication reminders are obsolete and do not change template registration availability.
+
+### Booking chat send window
+
+- bookingChatSendGraceMinutes uses chat.booking_send_grace_minutes, accepts integers 0 through 2147483647 and defaults to 120 minutes. Applies after verified ALIGHT or breakdown termination while the passenger is onboard. Pre-boarding cancellation or recorded absence closes sending immediately. Snapshot the send cutoff at the qualifying event. Setting changes apply to future qualifying events.
+
+### Chat message retention
+
+- chatMessageRetentionDays uses chat.message_retention_days, accepts integers 1 through 10000 and defaults to 30 days from the time each message is sent. Applies to booking and recurring enrollment chat, including open conversations. Record each message's expiry when it is accepted. Retention setting changes apply only to new messages. Selected ADMIN evidence copies expire 30 days after capture independently of original message expiry.

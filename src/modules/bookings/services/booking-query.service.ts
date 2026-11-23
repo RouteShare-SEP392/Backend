@@ -21,6 +21,7 @@ const FIELDS = `CASE WHEN b.fare_status<>'FINALIZED' THEN 'UNFINALIZED' WHEN b.n
  (SELECT occurred_at FROM booking_stop_events e WHERE e.booking_id=b.id AND event_type='BOARD') AS "boardedAt",
  (SELECT occurred_at FROM booking_stop_events e WHERE e.booking_id=b.id AND event_type='ALIGHT') AS "alightedAt",b.id,b.booking_code AS "bookingCode",b.trip_id AS "tripId",b.status,
  EXISTS(SELECT 1 FROM recurring_trip_occurrences o WHERE o.current_trip_id=b.trip_id
+   UNION ALL SELECT 1 FROM recurring_trip_enrollment_occurrences e WHERE e.booking_id=b.id
    UNION ALL SELECT 1 FROM trip_changes c WHERE c.trip_id=b.trip_id
    AND c.before_values#>>'{recurring,templateId}' IS NOT NULL) AS "isRecurringTrip",
   b.seats_booked AS "seatsBooked",b.estimated_total_amount AS "estimatedTotalAmount",
@@ -34,6 +35,7 @@ const FIELDS = `CASE WHEN b.fare_status<>'FINALIZED' THEN 'UNFINALIZED' WHEN b.n
   d.avatar_url AS "storedDriverAvatar",
   d.full_name AS "driverDisplayName",
   concat_ws(' ',v.make,v.model) AS "vehicleLabel",v.plate_number AS "vehiclePlate",
+  v.vehicle_type AS "vehicleType",
   ST_Y(b.pickup_location) AS "pickupLatitude",ST_X(b.pickup_location) AS "pickupLongitude",
   ST_Y(b.dropoff_location) AS "dropoffLatitude",ST_X(b.dropoff_location) AS "dropoffLongitude"`;
 
@@ -59,6 +61,10 @@ function parseCursor(after?: string): [string, string] | null {
 function actorFields(actorParameter:string):string {
   return `${FIELDS},
     CASE WHEN t.driver_id=${actorParameter} THEN b.platform_fee END AS "platformFee",
+    CASE WHEN t.driver_id=${actorParameter} THEN b.discount_source END AS "discountSource",
+    CASE WHEN (t.driver_id=${actorParameter} OR (b.passenger_id=${actorParameter} AND b.discount_amount > 0))
+      AND b.fare_status='FINALIZED'
+      THEN (b.base_amount + b.platform_fee)::text END AS "originalFareAmount",
     CASE WHEN t.driver_id=${actorParameter} THEN b.driver_earnings END AS "driverEarnings",
     CASE WHEN t.driver_id=${actorParameter} THEN (SELECT jsonb_build_object('enrollmentId',e.id,'status',e.status,'mode',e.mode)
     FROM recurring_trip_enrollments e WHERE e.passenger_id=b.passenger_id AND EXISTS(
@@ -104,7 +110,11 @@ export class BookingQueryService {
 
   async findForActor(actorId: string, bookingId: string): Promise<BookingDto> {
     const rows = await this.db.query(
-      `SELECT ${actorFields("$2")} FROM bookings b JOIN trips t ON t.id=b.trip_id
+      `SELECT ${actorFields("$2")},
+      (SELECT sum((s.end_fraction-s.start_fraction)*l.distance_meters)::double precision
+       FROM booking_segments s JOIN trip_legs l ON l.id=s.trip_leg_id
+       WHERE s.booking_id=b.id) AS "bookedDistanceMeters"
+      FROM bookings b JOIN trips t ON t.id=b.trip_id
       JOIN users u ON u.id=b.passenger_id JOIN users d ON d.id=t.driver_id
       LEFT JOIN vehicles v ON v.id=t.vehicle_id
       WHERE b.id=$1 AND (b.passenger_id=$2 OR t.driver_id=$2)`,

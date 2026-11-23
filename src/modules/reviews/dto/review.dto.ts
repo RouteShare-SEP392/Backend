@@ -43,15 +43,24 @@ export class DriverReviewsInput {
   entries: ReviewEntryInput[];
 }
 @ObjectType()
+export class ReviewOpportunityFeedback {
+  @Field(() => Int) rating: number;
+  @Field(() => [String]) feedbackCodes: string[];
+  @Field(() => String, { nullable: true }) comment?: string | null;
+}
+
+@ObjectType()
 export class ReviewOpportunity {
   @Field(() => ID, { nullable: true }) invitationId?: string;
   @Field(() => ID) bookingId: string;
   @Field(() => ID) tripId: string;
   @Field() role: string;
   @Field() revieweeName: string;
+  @Field(() => String, { nullable: true }) revieweeAvatarUrl?: string | null;
   @Field(() => Int) seats: number;
   @Field() pickupLabel: string;
   @Field() dropoffLabel: string;
   @Field() canReview: boolean;
   @Field() alreadyReviewed: boolean;
+  @Field(() => ReviewOpportunityFeedback, { nullable: true }) submittedReview?: ReviewOpportunityFeedback;
 }

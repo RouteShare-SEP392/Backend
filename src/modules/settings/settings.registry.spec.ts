@@ -134,3 +134,22 @@ it("defaults the repeat passenger discount cap and accepts configured multiples 
 it.each(["4", "23", "30.5", "105"])("rejects an invalid repeat passenger discount cap of %s", (settingValue) => {
   expect(() => resolveSettings([{ settingKey: "repeat_passenger_discount_max_percent", settingValue }])).toThrow();
 });
+
+it('resolves default and configured chat durations', () => {
+  expect(resolveSettings([])).toMatchObject({
+    bookingChatSendGraceMinutes: 120,
+    chatMessageRetentionDays: 30,
+  });
+  expect(resolveSettings([
+    { settingKey: 'chat.booking_send_grace_minutes', settingValue: '0' },
+    { settingKey: 'chat.message_retention_days', settingValue: '7' },
+  ])).toMatchObject({ bookingChatSendGraceMinutes: 0, chatMessageRetentionDays: 7 });
+});
+
+it.each([
+  ['chat.booking_send_grace_minutes', '-1'],
+  ['chat.message_retention_days', '0'],
+  ['chat.message_retention_days', '1.5'],
+])('rejects invalid chat setting %s=%s', (settingKey, settingValue) => {
+  expect(() => resolveSettings([{ settingKey, settingValue }])).toThrow();
+});

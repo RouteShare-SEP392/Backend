@@ -90,6 +90,8 @@ type AppSettings {
   activeStationarySeconds: Int!
   activeUploadSeconds: Int!
   activeViewerPollSeconds: Int!
+  bookingChatSendGraceMinutes: Int!
+  chatMessageRetentionDays: Int!
   defaultSearchRadiusMeters: Int!
   maxCostPerKm: Float!
   maxSearchRadiusMeters: Int!
@@ -123,6 +125,33 @@ type AuthResponse {
   user: User
 }
 
+type BookingChatHistory {
+  accessRemainingMs: Int
+  approvedWeekdays: [Int!]
+  canSend: Boolean!
+  conversationId: ID!
+  counterpartAvatarUrl: String
+  counterpartIsDriver: Boolean
+  counterpartName: String!
+  departureTime: DateTime
+  dropoffLabel: String
+  messages: [BookingChatMessage!]!
+  nextCursor: String
+  pickupLabel: String
+  plannedPickupTime: DateTime
+  sendRemainingMs: Int
+  unreadCount: Int!
+}
+
+type BookingChatMessage {
+  body: String
+  createdAt: DateTime!
+  id: ID!
+  milestone: String
+  position: String!
+  senderId: ID
+}
+
 enum BookingCollectionState {
   NOT_REQUIRED
   RECEIVED
@@ -134,12 +163,14 @@ type BookingDto {
   alightedAt: DateTime
   baseAmount: String
   boardedAt: DateTime
+  bookedDistanceMeters: Float
   bookingCode: String!
   cancellationExplanation: String
   cancellationReasonCode: String
   collectionState: BookingCollectionState!
   discountAmount: String
   discountPercent: String
+  discountSource: String
   driverAvatarUrl: String
   driverDisplayName: String
   driverEarnings: String
@@ -154,6 +185,7 @@ type BookingDto {
   id: ID!
   isRecurringTrip: Boolean
   originalAcceptedPickupTime: DateTime
+  originalFareAmount: String
   passengerDisplayName: String
   pickupLabel: String!
   pickupLatitude: Float
@@ -173,6 +205,27 @@ type BookingDto {
   tripId: ID!
   vehicleLabel: String
   vehiclePlate: String
+  vehicleType: VehicleType
+}
+
+type BookingIncidentReport {
+  bookingId: ID
+  createdAt: DateTime!
+  description: String!
+  enrollmentId: ID
+  id: ID!
+  reporterId: ID!
+}
+
+type BookingIncidentReportDetail {
+  bookingId: ID
+  createdAt: DateTime!
+  description: String!
+  enrollmentId: ID
+  id: ID!
+  messages: [BookingChatMessage!]!
+  reporterId: ID!
+  savedEvidence: [BookingChatMessage!]!
 }
 
 enum BookingListScope {
@@ -277,6 +330,20 @@ input ChangeTripInput {
   previewFingerprint: String!
   route: CreateTripInput
   tripId: ID!
+}
+
+type ChatInboxItem {
+  avatarUrl: String
+  bookingId: ID
+  counterpartIsDriver: Boolean!
+  enrollmentId: ID
+  id: ID!
+  isRecurring: Boolean!
+  lastMessage: String!
+  lastMessageAt: DateTime!
+  lastMessageFromMe: Boolean!
+  name: String!
+  unreadCount: Int!
 }
 
 input CompleteGoogleOnboardingInput {
@@ -416,11 +483,13 @@ type DriverSeatInterval {
 
 type DriverTripSummary {
   collectedAmount: String
+  collectedPlatformFee: String
   confirmedCount: Int!
   driverEarnings: String
   finalizedTotalAmount: String
   intervals: [DriverSeatInterval!]!
   mapBookings: [DriverMapBooking!]!
+  netCollectedAmount: String
   nextPendingPickup: DateTime
   passengerJourneys: Int!
   pendingCount: Int!
@@ -489,6 +558,7 @@ type InboxNotification {
   createdAt: DateTime!
   expiresAt: DateTime
   id: ID!
+  notificationType: String
   readAt: DateTime
   recurringEnrollmentId: ID
   recurringManagementId: ID
@@ -562,10 +632,12 @@ type Mutation {
   declineRecurringInvitation(input: RecurringInvitationActionInput!): RecurringEnrollmentOutcomeView!
   departRest(stopId: ID!, tripId: ID!): Boolean!
   disableRepeatPassengerPreference(passengerId: ID!): RepeatPassengerPreference!
+  hideChatForMe(conversationId: ID!): Boolean!
   interruptTripForBreakdown(explanation: String, tripId: ID!): Boolean!
 
   """Đăng nhập với Google ID Token"""
   loginWithGoogle(idToken: String!): AuthResponse!
+  markBookingChatRead(conversationId: ID!, throughMessageId: ID!): Boolean!
 
   """Đánh dấu thông báo đã đọc"""
   markNotificationRead(id: ID!): InboxNotification!
@@ -581,7 +653,9 @@ type Mutation {
   rejectBooking(explanation: String, id: ID!): BookingDto!
   rejectRecurringEnrollment(input: RejectRecurringEnrollmentInput!): RecurringEnrollmentView!
   renewRecurringEnrollmentConsent(input: RenewRecurringConsentInput!): RecurringEnrollmentView!
+  reportBookingIncident(bookingId: ID!, clientRequestId: ID!, description: String!): BookingIncidentReport!
   reportBookingUnpaid(bookingId: ID!, note: String): BookingSettlementDto!
+  reportEnrollmentIncident(clientRequestId: ID!, description: String!, enrollmentId: ID!): BookingIncidentReport!
   reportPassengerAbsence(bookingId: ID!, explanation: String): Boolean!
 
   """Yêu cầu gửi mã OTP để đặt lại mật khẩu"""
@@ -599,8 +673,10 @@ type Mutation {
 
   """Xác thực và đặt lại mật khẩu mới"""
   resetPassword(input: ResetPasswordInput!): GenericResponse!
+  saveBookingIncidentEvidence(messageIds: [ID!]!, reportId: ID!): Int!
   saveRecurringTripTemplate(expectedVersion: Int, id: ID, input: SaveRecurringTemplateInput!): RecurringTemplateView!
   saveRepeatPassengerPreference(bookingId: ID!, discountPercent: Int!): SaveRepeatPassengerPreferenceResult!
+  sendBookingChatMessage(clientRequestId: ID!, conversationId: ID!, text: String!): BookingChatMessage!
   setRecurringPublicationMode(input: RecurringPublicationModeInput!): RecurringTemplateView!
 
   """Đăng nhập bằng Email hoặc Số điện thoại và Mật khẩu"""
@@ -720,6 +796,8 @@ input PublishRecurringBatchInput {
 
 type Query {
   activeTrip(bookingId: ID, tripId: ID!): ActiveTripView!
+  adminBookingIncidentReport(messageBefore: ID, reportId: ID!): BookingIncidentReportDetail!
+  adminBookingIncidentReports(before: ID, first: Int! = 20): [BookingIncidentReport!]!
 
   """Dành cho Admin: Lấy danh sách giấy tờ tài xế đang chờ duyệt"""
   adminPendingDriverVerifications: [DriverVerification!]!
@@ -737,6 +815,7 @@ type Query {
   appSettings: AppSettings!
   boardingCode(bookingId: ID!): String!
   booking(id: ID!): BookingDto!
+  bookingChatHistory(after: String, before: String, bookingId: ID!, first: Int! = 20): BookingChatHistory!
   bookingPreview(input: BookingPreviewInput!): BookingPreviewDto!
   bookingReviewState(bookingId: ID!): ReviewOpportunity!
 
@@ -746,17 +825,19 @@ type Query {
   driverTripBookings(after: String, first: Int! = 20, status: BookingStatus, tripId: ID!): BookingPage!
   driverTripSummary(tripId: ID!): DriverTripSummary!
   earlyDropoffQuote(bookingId: ID!): EarlyDropoffQuoteDto
+  enrollmentChatHistory(after: String, before: String, enrollmentId: ID!, first: Int! = 20): BookingChatHistory!
 
   """
   Lấy pre-signed SAS URL để upload trực tiếp ảnh giấy tờ (CCCD, GPLX, Đăng ký xe) lên Azure Blob Storage
   """
   getPresignedUploadUrl(input: PresignedUrlInput!): PresignedUrlResponse!
 
-  """Lấy thông tin tài khoản đang đăng nhập"""
+  """Lấy thông tin tài khoản người dùng hiện tại"""
   me: User!
   myActiveRecurringEnrollment(templateId: ID!): RecurringEnrollmentView
   myActiveTrips: [ActiveTripView!]!
   myBookings(after: String, first: Int! = 20, scope: BookingListScope! = ALL): BookingPage!
+  myChatInbox(offset: Int! = 0): [ChatInboxItem!]!
 
   """Lấy thông tin hồ sơ tài xế của người dùng hiện tại"""
   myDriverProfile: DriverProfile
@@ -771,6 +852,7 @@ type Query {
   myReviewInvitations(bookingId: ID): [ReviewOpportunity!]!
   myReviews(after: String, bookingId: ID, first: Int! = 20): ReviewHistoryPage!
   myTripPendingBookingCounts: [TripPendingBookingCount!]!
+  myUnreadChatCount: Int!
   myUpcomingBookings: [BookingDto!]!
 
   """Lấy danh sách các phương tiện đã đăng ký của người dùng hiện tại"""
@@ -1123,6 +1205,7 @@ type RecurringTemplateDraftView {
 type RecurringTemplateRevisionView {
   approvedEnrollmentCount: Int
   automationAuthorizedAt: DateTime
+  destinationAddress: String
   destinationName: String!
   estimatedDurationMinutes: Int
   id: ID!
@@ -1130,6 +1213,7 @@ type RecurringTemplateRevisionView {
   maxStopWaitMinutes: Int!
   maxWaypointDistanceMeters: Int!
   nextCheckAt: DateTime
+  originAddress: String
   originName: String!
   pendingEnrollmentCount: Int
   publicationMode: RecurringPublicationMode
@@ -1143,11 +1227,13 @@ type RecurringTemplateRevisionView {
 type RecurringTemplateView {
   approvedEnrollmentCount: Int
   automationAuthorizedAt: DateTime
+  destinationAddress: String
   destinationName: String!
   estimatedDurationMinutes: Int
   id: ID!
   localTime: String!
   nextCheckAt: DateTime
+  originAddress: String
   originName: String!
   pendingEnrollmentCount: Int
   publicationMode: RecurringPublicationMode
@@ -1278,10 +1364,18 @@ type ReviewOpportunity {
   dropoffLabel: String!
   invitationId: ID
   pickupLabel: String!
+  revieweeAvatarUrl: String
   revieweeName: String!
   role: String!
   seats: Int!
+  submittedReview: ReviewOpportunityFeedback
   tripId: ID!
+}
+
+type ReviewOpportunityFeedback {
+  comment: String
+  feedbackCodes: [String!]!
+  rating: Int!
 }
 
 type RouteLegData {
@@ -1403,6 +1497,11 @@ input SubmitVehicleVerificationInput {
   vehicleId: ID!
 }
 
+type Subscription {
+  bookingChatChanged(bookingId: ID!): Boolean!
+  enrollmentChatChanged(enrollmentId: ID!): Boolean!
+}
+
 type Trip {
   actualCompletedAt: DateTime
   actualStartedAt: DateTime
@@ -1415,6 +1514,8 @@ type Trip {
   driverId: ID!
   driverNotes: String
   estimatedArrivalTime: DateTime!
+  historyCollectedAmount: String
+  historyNetCollectedAmount: String
   id: ID!
   isInstantBooking: Boolean!
   luggageAllowed: LuggageCapacity!
@@ -1653,6 +1754,8 @@ input UpdateSystemSettingsInput {
   activeStationarySeconds: Int
   activeUploadSeconds: Int
   activeViewerPollSeconds: Int
+  bookingChatSendGraceMinutes: Int
+  chatMessageRetentionDays: Int
   defaultSearchRadiusMeters: Int
   maxCostPerKm: Float
   maxStopWaitMinutes: Int

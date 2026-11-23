@@ -1,3 +1,4 @@
+import { closeEnrollmentChats } from '../../../chat/services/enrollment-chat-lifecycle';
 import { BadRequestException, ConflictException, ForbiddenException, HttpException, Injectable, ServiceUnavailableException } from '@nestjs/common';
 import { DataSource, EntityManager, In } from 'typeorm';
 import { RecurringTripsService } from './recurring-trips.service';
@@ -95,13 +96,14 @@ export class RecurringAutomationService {
       await manager.query(`UPDATE recurring_work_outbox SET state='OBSOLETE', lease_token=NULL, lease_until=NULL,
         result='{"state":"OBSOLETE","tripIds":[],"reasonCode":"TEMPLATE_ARCHIVED"}'::jsonb, updated_at=clock_timestamp()
         WHERE template_id=$1 AND state IN ('PENDING','RUNNING','FAILED')`, [template.id]);
-      const followers: { passengerId: string }[] = await manager.query(`
+      const followers: { enrollmentId: string; passengerId: string }[] = await manager.query(`
         WITH stopped AS (
           UPDATE recurring_trip_enrollments SET status='STOPPED', stopped_at=$2, stopped_by=$3,
             version=version+1, updated_at=$2
           WHERE template_id=$1 AND status IN ('PENDING_APPROVAL','APPROVED','NEEDS_CONSENT')
-          RETURNING passenger_id
-        ) SELECT DISTINCT passenger_id AS "passengerId" FROM stopped`, [template.id, template.archivedAt, driverId]);
+          RETURNING id, passenger_id
+        ) SELECT id AS "enrollmentId", passenger_id AS "passengerId" FROM stopped`, [template.id, template.archivedAt, driverId]);
+      await closeEnrollmentChats(manager, followers.map(row => row.enrollmentId), template.archivedAt);
       await manager.query(`UPDATE recurring_trip_enrollment_occurrences
         SET released_at=$2, release_reason='STOPPED', state='OBSOLETE', reason_code='STOPPED', updated_at=$2
         WHERE template_id=$1 AND booking_id IS NULL AND released_at IS NULL`, [template.id, template.archivedAt]);
@@ -115,7 +117,7 @@ export class RecurringAutomationService {
       const notices = followers.length ? await this.delivery.persist(manager, {
         eventId: lifecycleNotificationId(type, template.id), type, recurringTemplateId: template.id,
         aggregateVersion: template.version,
-        messages: followers.map(({ passengerId }) => ({
+        messages: [...new Set(followers.map(row => row.passengerId))].map(passengerId => ({
           recipientId: passengerId, title: 'Mẫu lịch định kỳ đã ngừng',
           body: `Tài xế đã ngừng mẫu ${result.originName} → ${result.destinationName}. Các đặt chỗ đã tạo vẫn được giữ.`,
         })),

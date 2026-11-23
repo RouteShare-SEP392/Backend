@@ -1,3 +1,4 @@
+import { ChatPushDeliveryService } from './services/chat-push-delivery.service';
 import {
   NOTIFICATION_PUSH_QUEUE,
   NotificationPushQueue,
@@ -24,6 +25,7 @@ import { NotificationDeliveryService } from "./services/notification-delivery.se
   ],
   providers: [
     FirebaseNotificationService,
+    ChatPushDeliveryService,
     NotificationsResolver,
     NotificationInboxResolver,
     NotificationPushQueue,
@@ -41,6 +43,7 @@ import { NotificationDeliveryService } from "./services/notification-delivery.se
   ],
   exports: [
     FirebaseNotificationService,
+    ChatPushDeliveryService,
     BookingNotificationService,
     NotificationDeliveryService,
   ],

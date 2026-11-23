@@ -95,3 +95,48 @@ Isolated integration checks: provision disposable PostgreSQL database `outbox_ch
 ## Focused local regression check
 
 `npm run test:recurring:local` checks the two additive migrations up/down, batch idempotency/conflicts/rollback, appointment baselines, replacement/cancellation, and inbox/outbox atomicity. It uses only PostgreSQL/PostGIS at `127.0.0.1:55439`, database `routeshare_test`, with the local fixture credentials defined in the test; it never reads `.env`. Each run creates and removes its own randomly named schema. Map routing, Redis and phone delivery are stubs; native/device delivery acceptance remains separate.
+
+## Booking chat acceptance
+
+Set `CHAT_LOCAL_PG_PORT=55439` and run `npm test -- --runInBand booking-chat.integration.spec.ts` from Backend. Provision the disposable `routeshare_test` database on loopback using the same test credentials as the recurring regression check. The suite applies all three chat migrations in an isolated schema and checks participant authorization, duplicate retry, cursor catch-up, unread state, send closure, and independent evidence expiry.
+
+For native acceptance, use a driver and passenger account on separate devices. Confirm a booking, open chat on both devices, and send a message in each direction. Disconnect the receiver, send additional messages, and reconnect to verify catch-up ordering and deduplication. Background the receiver, verify the generic notification and deep link, and check that a third account cannot open either user's history. Close sending via a booking lifecycle transition and verify its read window. Submit a report from history and use ADMIN to save a selected report message.
+
+## Chat database contract
+
+Apply the migration chain through AddEnrollmentChatSubject1794902403000 before starting chat writers. The four chat migrations are CreateBookingChat1794902400000, CreateBookingIncidentReports1794902401000, CreateBookingIncidentEvidence1794902402000 and AddEnrollmentChatSubject1794902403000.
+
+- booking_chat_conversations has exactly one unique subject, booking_id or enrollment_id. It snapshots send_cutoff_at when sending closes. Enrollment migration backfills previously approved registrations still within their read window.
+- booking_chat_messages stores participant text or a system milestone, ordered by a bigint identity position. Sender/request uniqueness handles retries. expires_at is fixed when the message is accepted. The sender/time index supports account rate checks.
+- booking_chat_read_positions holds a monotonic position per conversation/account.
+- booking_incident_reports has exactly one booking or enrollment subject and deduplicates reporter/client request IDs.
+- booking_incident_evidence stores selected ADMIN copies independently of the original message and expires 30 days after capture.
+- Rollback of enrollment subjects refuses populated enrollment conversations or reports. Preserve data before rolling back. Use the TypeORM migration commands above for existing databases.
+
+Use these read-only checks after upgrading:
+
+~~~sql
+SELECT name FROM migrations
+WHERE timestamp BETWEEN 1794902400000 AND 1794902403000
+ORDER BY timestamp;
+
+SELECT table_name, column_name, is_nullable
+FROM information_schema.columns
+WHERE table_schema = current_schema()
+  AND table_name IN (
+    'booking_chat_conversations', 'booking_chat_messages',
+    'booking_chat_read_positions', 'booking_incident_reports',
+    'booking_incident_evidence'
+  )
+ORDER BY table_name, ordinal_position;
+~~~
+
+The master-context DBML mirrors these structures for diagrams. The executable upgrade scripts remain the TypeORM migrations. Native two-device acceptance remains a release check.
+
+## Chat push delivery upgrade
+
+Apply AddChatPushDelivery1795075200000 before starting upgraded chat senders and workers. It adds chat_push_deliveries with one row per message/token, frozen token fingerprint, recipient, delivery state, bounded attempts, retry time, expiry and fenced lease. Chat messages create no notifications inbox row.
+
+Coordinate the upgrade with old writers/workers stopped. The migration transfers still-pending legacy chat device sends into the dedicated table and removes legacy participant-chat notifications and their dependent outbox records. Booking/trip lifecycle notices retain their existing storage. Provider acceptance remains distinct from device presentation. Message cleanup cascades dedicated chat delivery rows after message expiry.
+
+Native acceptance must cover chat in focus, another foreground screen, Home, ordinary termination, delayed push after returning to foreground, denied permission, account switching and socket/FCM arrival in either order.

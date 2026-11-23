@@ -1,3 +1,4 @@
+import { closeBookingChat } from '../../chat/services/booking-chat-lifecycle';
 import {
   BadRequestException,
   ConflictException,
@@ -20,7 +21,7 @@ import {
 import { lifecycleNotificationId } from "../../notifications/utils/lifecycle-notification-id";
 import { segmentSummary } from "../../notifications/services/notification-content";
 import { EarlyDropoffQuoteDto } from "../dto/booking-settlement.dto";
-import { moneyCents, moneyText } from "../engines/finalized-fare.engine";
+import { formatPayableVnd, moneyCents, moneyText } from "../engines/finalized-fare.engine";
 import { BOOKING_EVENTS } from "../events/booking-event.constants";
 
 @Injectable()
@@ -104,7 +105,7 @@ export class EarlyDropoffService {
           BOOKING_EVENTS.EARLY_DROPOFF_REQUESTED,
           quote.id,
           "Yêu cầu xuống sớm",
-          `Cần trả: ${Number(quote.total_amount).toLocaleString("vi-VN")}đ. Xác nhận phần đường còn lại đã đặt.`,
+          `Cần trả: ${formatPayableVnd(quote.total_amount)}. Xác nhận phần đường còn lại đã đặt.`,
         ),
       };
     });
@@ -203,6 +204,7 @@ export class EarlyDropoffService {
           q.reason,
         ],
       );
+      await closeBookingChat(m, q.booking_id, c.clock, 'GRACE');
       const value = await this.fares.finalizeAtAlight(
         m,
         q.booking_id,
@@ -224,9 +226,11 @@ export class EarlyDropoffService {
         BOOKING_EVENTS.ALIGHTED,
         q.booking_id,
         "Đã đến điểm trả",
-        Number(value.totalAmount) === 0
-          ? "Không cần thanh toán."
-          : `Cần trả: ${Number(value.totalAmount).toLocaleString("vi-VN")}đ.`,
+        value.totalAmount == null
+          ? ""
+          : Number(value.totalAmount) === 0
+            ? "Không cần thanh toán."
+            : `Cần trả: ${formatPayableVnd(value.totalAmount)}.`,
       );
       return { value, bookingId: q.booking_id, notices };
     });

@@ -115,6 +115,7 @@
 - Voluntary early exit requires passenger consent to the point/amount/retained booked-route obligation plus driver exit confirmation. Remaining-interval base obligations cover later passengers even if unpaid; charge only uncovered costs, possibly zero. Distinguish financial obligations from physical occupancy and receipts; see master context.
 - Zero covered bookings require no receipt and add no duplicate platform fee. Breakdown waives onboard bookings only; preserve previously alighted finalized debts, including uncollected amounts, without automatic fault/refund.
 - Keep app labels short. Driver fee-remittance and provider integrations are deferred; no wallet/escrow or overdue publishing restriction is included.
+- Snapshot payable rounding on new bookings. Round to the nearest 100 VND after fees and discounts; keep prior settlement policy and per-kilometer rates. Apply the additive rounding migration before deploying booking writers.
 - Apply the additive settlement migration before upgraded writers; retain legacy behavior for existing versionless active trips. Native two-device acceptance remains required; do not imply the application/cloud DB was migrated.
 
 - Rating visibility uses persisted per-role review counts, never ride counts. Batch counts per GraphQL request; keep missing counts distinct from zero and refresh rating data after review submission without polling.
@@ -136,3 +137,8 @@
 - Recurring template deletion archives the owner's template, stops future publication and reminders, and sends each affected passenger one notice. Preserve existing trips and bookings.
 
 - Show schedule conflicts as soon as the driver selects a vehicle and departure with a known route ETA, or the passenger has a pickup/dropoff ETA. Revalidate at write time. Driver and vehicle trips use the existing inclusive 30-minute buffer. Passenger bookings check against confirmed pickup-to-dropoff intervals without that buffer. Unpublished recurring templates do not reserve time.
+
+- Planned chat uses one private conversation per booking and a separate conversation per recurring enrollment. Booking chat opens on CONFIRMED and follows the server-owned send cutoff in master context. Enrollment chat permits sending from driver approval until the enrollment stops. Initial chat supports text and preset replies. Booking confirmation and trip start appear as system milestones without extra push. Follow master context for chat history access, server-configured message retention, generic chat push and report entry points.
+- Scope chat hiding to the acting participant. Enforce it in participant chat access, unread counts and push delivery; retain shared message and report evidence under existing retention rules.
+
+- Chat message alerts use transient push delivery and never create notifications inbox rows. Persist push delivery intents separately from inbox records. Booking and trip lifecycle notices retain their existing inbox behavior.

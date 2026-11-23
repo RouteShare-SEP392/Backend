@@ -9,6 +9,12 @@ export const moneyText = (cents: bigint) => {
   const n = cents < 0n ? -cents : cents;
   return `${cents < 0n ? "-" : ""}${n / 100n}.${String(n % 100n).padStart(2, "0")}`;
 };
+export function roundPayableCents(cents: bigint): bigint {
+  return ((cents + 5000n) / 10000n) * 10000n;
+}
+export function formatPayableVnd(value: string): string {
+  return `${(roundPayableCents(moneyCents(value)) / 100n).toLocaleString("vi-VN")} đ`;
+}
 export function allocateIntervalCents(
   amount: string,
   occupants: Array<{ id: string; seats: number }>,

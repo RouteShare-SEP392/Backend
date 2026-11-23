@@ -4,6 +4,7 @@ import { DataSource } from 'typeorm';
 export interface UserReviewCounts {
   driver: number;
   passenger: number;
+  completedTrips: number;
 }
 export type ReviewCountsLoader = (id: string) => Promise<UserReviewCounts>;
 export interface ReviewCountsContext {
@@ -28,23 +29,33 @@ export class UserReviewCountsService {
       pending = new Map();
       scheduled = false;
       try {
-        const rows: { id: string; driver: string; passenger: string }[] =
+        const rows: { id: string; driver: string | null; passenger: string | null; completedTrips: string | null }[] =
           await this.db.query(
-            `SELECT reviewee_id AS id,
-           count(*) FILTER (WHERE role='AS_DRIVER') AS driver,
-           count(*) FILTER (WHERE role='AS_PASSENGER') AS passenger
-           FROM reviews WHERE reviewee_id=ANY($1::uuid[]) AND rating BETWEEN 1 AND 5
-           GROUP BY reviewee_id`,
+            `WITH review_counts AS (
+               SELECT reviewee_id,
+                 count(*) FILTER (WHERE role = 'AS_DRIVER') AS driver,
+                 count(*) FILTER (WHERE role = 'AS_PASSENGER') AS passenger
+               FROM reviews WHERE reviewee_id = ANY($1::uuid[]) AND rating BETWEEN 1 AND 5
+               GROUP BY reviewee_id
+             ), trip_counts AS (
+               SELECT driver_id, count(*) AS completed
+               FROM trips WHERE driver_id = ANY($1::uuid[]) AND status = 'COMPLETED'
+               GROUP BY driver_id
+             )
+             SELECT requested.id, r.driver, r.passenger, t.completed AS "completedTrips"
+             FROM unnest($1::uuid[]) AS requested(id)
+             LEFT JOIN review_counts r ON r.reviewee_id = requested.id
+             LEFT JOIN trip_counts t ON t.driver_id = requested.id`,
             [[...batch.keys()]],
           );
         const counts = new Map(
           rows.map((r) => [
             r.id,
-            { driver: Number(r.driver), passenger: Number(r.passenger) },
+            { driver: Number(r.driver), passenger: Number(r.passenger), completedTrips: Number(r.completedTrips) },
           ]),
         );
         for (const [id, task] of batch)
-          task.resolve(counts.get(id) ?? { driver: 0, passenger: 0 });
+          task.resolve(counts.get(id) ?? { driver: 0, passenger: 0, completedTrips: 0 });
       } catch (error) {
         for (const task of batch.values()) task.reject(error);
       }

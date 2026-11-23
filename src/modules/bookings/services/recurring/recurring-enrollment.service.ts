@@ -1,3 +1,4 @@
+import { openEnrollmentChat } from '../../../chat/services/enrollment-chat-lifecycle';
 import { BadRequestException, ConflictException, ForbiddenException, HttpException, Injectable, ServiceUnavailableException } from '@nestjs/common';
 import { DataSource, EntityManager, In } from 'typeorm';
 import { randomUUID } from 'crypto';
@@ -153,6 +154,7 @@ export class RecurringEnrollmentService {
       await apply(manager,row,template);
       row.version+=1;
       await manager.save(row);
+      if (operation === 'APPROVE' && row.approvedAt) await openEnrollmentChat(manager, row.id, row.approvedAt);
       if(operation==='APPROVE' && before.pendingWeekdays) {
         await manager.query(`UPDATE recurring_trip_enrollment_occurrences r
           SET released_at=clock_timestamp(),release_reason='CONSENT_INVALIDATED',state='OBSOLETE',updated_at=clock_timestamp()

@@ -10,7 +10,7 @@ import { segmentSummary } from "../../notifications/services/notification-conten
 import { lifecycleNotificationId } from "../../notifications/utils/lifecycle-notification-id";
 import { BookingSettlementDto } from "../dto/booking-settlement.dto";
 import { collectionState } from "../enums/booking-collection-state.enum";
-import { moneyCents } from "../engines/finalized-fare.engine";
+import { formatPayableVnd, moneyCents } from "../engines/finalized-fare.engine";
 import { BOOKING_EVENTS } from "../events/booking-event.constants";
 
 @Injectable()
@@ -84,7 +84,7 @@ export class BookingReceiptService {
         report === undefined
           ? BOOKING_EVENTS.RECEIPT_CONFIRMED
           : BOOKING_EVENTS.UNPAID_REPORTED;
-      const amount = Number(b.total_amount).toLocaleString("vi-VN");
+      const amount = formatPayableVnd(b.total_amount);
       const notices = await this.delivery.persist(m, {
         eventId: lifecycleNotificationId(type, bookingId),
         type,
@@ -100,7 +100,7 @@ export class BookingReceiptService {
               : report === undefined
                 ? "Đã thanh toán"
                 : "Chưa xác nhận thanh toán",
-          body: `${segmentSummary(b.pickup_label, b.dropoff_label, b.planned_pickup_time, b.seats_booked)} ${report === undefined ? "Đã thu" : "Cần trả"}: ${amount}đ.`,
+          body: `${segmentSummary(b.pickup_label, b.dropoff_label, b.planned_pickup_time, b.seats_booked)} ${report === undefined ? "Đã thu" : "Cần trả"}: ${amount}.`,
         })),
       });
       return { value: output(changed), notices };

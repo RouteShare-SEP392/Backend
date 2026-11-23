@@ -16,7 +16,7 @@ function setup(now = "2026-10-23T02:45:00Z") {
       sql.includes('recurring_trip_enrollment_occurrences')?[]:
       (sql.includes("clock_timestamp") && !sql.includes("recurring_trip_enrollment_occurrences"))
         ? [{ now }]
-        : [{ passengerId: "passenger" }],
+        : [{ bookingId: "booking", passengerId: "passenger" }],
     ),
   };
   let committed = false;
@@ -33,11 +33,18 @@ function setup(now = "2026-10-23T02:45:00Z") {
       expect(committed).toBe(true);
     }),
   };
+  const updates = { notify: jest.fn(() => { expect(committed).toBe(true); }) };
   return {
+    updates,
     trip,
     manager,
     delivery,
-    service: new TripOperationService(db as never, delivery as never),
+    service: new TripOperationService(
+      db as never,
+      delivery as never,
+      { getAppSettings: async () => ({ chatMessageRetentionDays: 30 }) } as never,
+      updates as never,
+    ),
   };
 }
 it("starts at the lower boundary and persists notices before push", async () => {
@@ -55,6 +62,14 @@ it("starts at the lower boundary and persists notices before push", async () => 
   );
   await c.service.start("driver", "trip");
   expect(c.delivery.persist).toHaveBeenCalledTimes(1);
+  expect(c.updates.notify).toHaveBeenCalledTimes(1);
+  expect(c.updates.notify).toHaveBeenCalledWith("booking");
+  const milestones = c.manager.query.mock.calls.filter(([sql]) =>
+    sql.includes("'TRIP_STARTED'"),
+  );
+  expect(milestones).toEqual([
+    [expect.stringContaining('b.status ='), ['trip', new Date('2026-10-23T02:45:00Z'), 30]],
+  ]);
 });
 it.each(["2026-10-23T02:44:59Z", "2026-10-23T03:15:00Z"])(
   "rejects outside start window %s",

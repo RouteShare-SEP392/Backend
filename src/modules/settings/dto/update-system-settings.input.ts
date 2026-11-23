@@ -88,4 +88,14 @@ export class UpdateSystemSettingsInput {
   @ValidateIf((_, v) => v !== undefined)
   @IsNumber({}, numeric)
   activePassedPickupMeters?: number;
+
+  @Field(() => Int, { nullable: true })
+  @ValidateIf((_, v) => v !== undefined)
+  @IsInt(numeric)
+  bookingChatSendGraceMinutes?: number;
+
+  @Field(() => Int, { nullable: true })
+  @ValidateIf((_, v) => v !== undefined)
+  @IsInt(numeric)
+  chatMessageRetentionDays?: number;
 }
