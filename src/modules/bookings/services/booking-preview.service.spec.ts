@@ -7,12 +7,12 @@ describe('BookingPreviewService', () => {
     const alternative={...pair,pickup:{...pair.pickup,tripLegId:'bc',sequenceOrder:1,fraction:'0.000000000'}};
     const query=async(sql:string)=>sql.includes('recurring_trip_enrollment_occurrences')?
       [{id:'right',trip_id:'trip',passenger_id:'regular',seats_booked:2,spans:[{tripLegId:'ab',startFraction:'0.5',endFraction:'1'}],priority_until:new Date('2030-01-01')}]:
-      sql.includes('clock_timestamp')?[{now:new Date('2029-01-01')}]:sql.includes('ST_AsGeoJSON')?[{geometry:{coordinates:[[106,10],[107,11]]}}]:
+      sql.includes('clock_timestamp')?[{now:new Date('2029-01-01')}]:sql.includes('ST_AsGeoJSON')?[{geometry:{coordinates:[[106,10],[107,11]]},distance_meters:620}]:
       sql.includes('ST_LineSubstring')?[{distance_meters:500}]:sql.includes('FROM trip_legs')?
       [{id:'ab',sequence_order:0,distance_meters:1000,cost_per_km:'1000'},{id:'bc',sequence_order:1,distance_meters:1000,cost_per_km:'1000'}]:[];
     const db={query,manager:{query},getRepository:()=>({findOne:async()=>({id:'trip',status:'PUBLISHED',totalSeatsOffered:3,driverId:'driver'})})};
     const service=new BookingPreviewService(db as never,{findForTrip:async()=>pair,findForTripCandidates:async()=>[pair,alternative]} as never,{getAppSettings:async()=>({maxSearchRadiusMeters:5000})} as never);
-    await expect(service.preview('outsider',{...input,seatsBooked:2} as never)).resolves.toMatchObject({pickupTripLegId:'bc',availableSeatsOnSegment:3});
+    await expect(service.preview('outsider',{...input,seatsBooked:2} as never)).resolves.toMatchObject({pickupTripLegId:'bc',availableSeatsOnSegment:3,segmentDistanceMeters:620});
   });
   it('blocks a public party whose interval is protected for an approved recurring holder',async()=>{
     const query=async(sql:string)=>sql.includes('clock_timestamp') && !sql.includes('recurring_trip_enrollment_occurrences')?[{now:new Date('2029-01-01')}]:sql.includes('recurring_trip_enrollment_occurrences')?
@@ -30,8 +30,8 @@ describe('BookingPreviewService', () => {
     longitude: 107, latitude: 11, plannedAt: new Date('2030-01-01T02:00:00Z')}};
   it('returns snapped route positions, interval seats and estimated fare without writing', async () => {
     const query = jest.fn(async (sql: string) => sql.includes('clock_timestamp') ? [{now: new Date('2029-01-01')}]
-      : sql.includes('ST_AsGeoJSON') ? [{geometry: {coordinates: [[106,10],[106.5,10.5]]}},
-          {geometry: {coordinates: [[106.5,10.5],[107,11]]}}]
+      : sql.includes('ST_AsGeoJSON') ? [{geometry: {coordinates: [[106,10],[106.5,10.5]]}, distance_meters: 420},
+          {geometry: {coordinates: [[106.5,10.5],[107,11]]}, distance_meters: 615}]
       : sql.includes('ST_LineSubstring') ? [{distance_meters: 500}]
         : sql.includes('FROM trip_legs') ? [{id: 'ab', sequence_order: 0, distance_meters: 1000, cost_per_km: '1000'},
         {id: 'bc', sequence_order: 1, distance_meters: 1000, cost_per_km: '1000'}]
@@ -44,14 +44,14 @@ describe('BookingPreviewService', () => {
       .preview('passenger', input as never);
     expect(preview).toMatchObject({pickupTripLegId: 'ab', pickupFraction: '0.500000000',
       dropoffTripLegId: 'bc', dropoffFraction: '0.500000000',
-      availableSeatsOnSegment: 2, originalEstimatedTotalAmount: '1100.00',
+      availableSeatsOnSegment: 2, segmentDistanceMeters: 1035, originalEstimatedTotalAmount: '1100.00',
       estimatedTotalAmount: '900.00', repeatPassengerDiscountPercent: 15});
     expect(candidates.findForTripCandidates).toHaveBeenCalledWith('trip', input.pickup, input.dropoff, 3000);
     expect(db).not.toHaveProperty('transaction');
     expect(decodePolyline(preview.segmentPolyline!)).toEqual([
       {latitude: 10, longitude: 106}, {latitude: 10.5, longitude: 106.5}, {latitude: 11, longitude: 107},
     ]);
-    expect(query).toHaveBeenCalledWith(expect.stringContaining('ST_AsGeoJSON'), ['trip', JSON.stringify([
+    expect(query).toHaveBeenCalledWith(expect.stringContaining('ST_Length(segment.line::geography)'), ['trip', JSON.stringify([
       {trip_leg_id: 'ab', start_fraction: 0.5, end_fraction: 1},
       {trip_leg_id: 'bc', start_fraction: 0, end_fraction: 0.5},
     ])]);
