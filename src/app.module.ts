@@ -1,4 +1,5 @@
 import { ChatModule } from './modules/chat/chat.module';
+import { SupportModule } from './modules/support/support.module';
 import { ReviewsModule } from "./modules/reviews/reviews.module";
 import { SettingsModule } from "./modules/settings/settings.module";
 import { Module } from "@nestjs/common";
@@ -28,6 +29,7 @@ import { ConfigService } from "@nestjs/config";
   imports: [
     ReviewsModule,
     ChatModule,
+    SupportModule,
     AppConfigModule,
     BullModule.forRootAsync({
       inject: [ConfigService],
