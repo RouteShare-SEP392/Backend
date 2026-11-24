@@ -1,5 +1,5 @@
-import { Field, GraphQLISODateTime, ID, ObjectType } from '@nestjs/graphql';
-import { BookingChatMessage } from './booking-chat-history.dto';
+import { Field, GraphQLISODateTime, ID, ObjectType } from "@nestjs/graphql";
+import { BookingChatMessage } from "../../chat/dto/booking-chat-history.dto";
 
 @ObjectType()
 export class BookingIncidentReport {

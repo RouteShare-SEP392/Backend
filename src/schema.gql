@@ -80,6 +80,76 @@ input AdminReviewVehicleVerificationInput {
   verificationId: ID!
 }
 
+type AdminSupportCase {
+  answer: String!
+  assignedAdminId: ID
+  bookingId: ID
+  createdAt: DateTime!
+  handlingIssueKey: String!
+  id: ID!
+  issueLabel: String!
+  priority: Int!
+  prompt: String!
+  reporterId: ID!
+  responses: [SupportResponse!]!
+  status: String!
+  subject: SupportSubjectSummary!
+  tripId: ID
+}
+
+type AdminSupportCaseDetail {
+  answer: String!
+  assignedAdminId: ID
+  bookingId: ID
+  callbackPhone: String
+  createdAt: DateTime!
+  finalizedFare: String
+  handlingIssueKey: String!
+  history: [SupportHandlingEvent!]!
+  id: ID!
+  issueLabel: String!
+  journeyEvents: [SupportJourneyEvent!]!
+  messages: [SupportEvidenceMessage!]!
+  priority: Int!
+  prompt: String!
+  receiptConfirmedAt: DateTime
+  relatedBookings: [SupportRelatedBooking!]!
+  relatedCaseIds: [ID!]!
+  reporterId: ID!
+  reporterName: String
+  responses: [SupportResponse!]!
+  savedEvidence: [SupportEvidenceMessage!]!
+  status: String!
+  subject: SupportSubjectSummary!
+  tripId: ID
+}
+
+type AdminSupportCatalog {
+  issues: [AdminSupportIssue!]!
+  topics: [AdminSupportTopic!]!
+}
+
+type AdminSupportIssue {
+  answerRequired: Boolean!
+  audience: String!
+  bookingRequirement: String!
+  enabled: Boolean!
+  key: String!
+  label: String!
+  priority: Int!
+  prompt: String!
+  sortOrder: Int!
+  topicKey: String!
+  tripWide: Boolean!
+}
+
+type AdminSupportTopic {
+  enabled: Boolean!
+  key: String!
+  label: String!
+  sortOrder: Int!
+}
+
 type AppSettings {
   activeGpsAccuracyMeters: Int!
   activeGpsFutureSkewSeconds: Int!
@@ -170,6 +240,7 @@ type BookingDto {
   cancellationExplanation: String
   cancellationReasonCode: String
   collectionState: BookingCollectionState!
+  confirmedAt: DateTime
   discountAmount: String
   discountPercent: String
   discountSource: String
@@ -565,6 +636,7 @@ type InboxNotification {
   recurringEnrollmentId: ID
   recurringManagementId: ID
   recurringTemplateId: ID
+  supportCaseId: ID
   title: String!
   tripId: ID
 }
@@ -617,6 +689,7 @@ type Mutation {
   cancelDriverTrip(input: CancelDriverTripInput!): TripChangeResult!
   cancelRecurringBookings(input: CancelRecurringBookingsInput!): RecurringCancellationResultView!
   changeDriverTrip(input: ChangeTripInput!): TripChangeResult!
+  claimSupportCase(id: ID!): AdminSupportCase!
   completeEarlyDropoff(quoteId: ID!, revision: String!): BookingSettlementDto!
 
   """Hoàn tất liên kết số điện thoại cho tài khoản Google"""
@@ -646,6 +719,10 @@ type Mutation {
   prepareRecurringCancellation(enrollmentId: ID!): RecurringCancellationPreviewView!
   proposeEarlyDropoff(bookingId: ID!, latitude: Float!, longitude: Float!, reason: String): EarlyDropoffQuoteDto!
   publishRecurringBatch(input: PublishRecurringBatchInput!): RecurringBatchResult!
+  publishSupportCaseResult(id: ID!, internalNote: String, response: String!): AdminSupportCase!
+  reassignSupportCase(adminId: ID!, id: ID!): AdminSupportCase!
+  requeueSupportCase(id: ID!, reason: String!): AdminSupportCase!
+  reclassifySupportCase(id: ID!, issue: String!, reason: String!): AdminSupportCase!
 
   """Đăng ký hoặc cập nhật hồ sơ tài xế ban đầu"""
   registerDriverProfile(input: RegisterDriverProfileInput!): DriverProfile!
@@ -655,6 +732,7 @@ type Mutation {
   rejectBooking(explanation: String, id: ID!): BookingDto!
   rejectRecurringEnrollment(input: RejectRecurringEnrollmentInput!): RecurringEnrollmentView!
   renewRecurringEnrollmentConsent(input: RenewRecurringConsentInput!): RecurringEnrollmentView!
+  reopenSupportCase(id: ID!, reason: String!): SupportCase!
   reportBookingIncident(bookingId: ID!, clientRequestId: ID!, description: String!): BookingIncidentReport!
   reportBookingUnpaid(bookingId: ID!, note: String): BookingSettlementDto!
   reportEnrollmentIncident(clientRequestId: ID!, description: String!, enrollmentId: ID!): BookingIncidentReport!
@@ -678,6 +756,9 @@ type Mutation {
   saveBookingIncidentEvidence(messageIds: [ID!]!, reportId: ID!): Int!
   saveRecurringTripTemplate(expectedVersion: Int, id: ID, input: SaveRecurringTemplateInput!): RecurringTemplateView!
   saveRepeatPassengerPreference(bookingId: ID!, discountPercent: Int!): SaveRepeatPassengerPreferenceResult!
+  saveSupportCaseEvidence(id: ID!, messageId: ID!): Boolean!
+  saveSupportIssue(input: SaveSupportIssueInput!): AdminSupportIssue!
+  saveSupportTopic(input: SaveSupportTopicInput!): AdminSupportTopic!
   sendBookingChatMessage(clientRequestId: ID!, conversationId: ID!, text: String!): BookingChatMessage!
   setRecurringPublicationMode(input: RecurringPublicationModeInput!): RecurringTemplateView!
 
@@ -694,6 +775,7 @@ type Mutation {
   """Nộp giấy tờ xác thực tài xế (CCCD hoặc Bằng lái xe)"""
   submitDriverVerification(input: SubmitDriverVerificationInput!): DriverVerification!
   submitPassengerReview(input: ReviewEntryInput!): Boolean!
+  submitSupportCase(input: SubmitSupportCaseInput!): SupportCase!
 
   """Nộp giấy đăng ký xe (Cà-vẹt) để xác thực phương tiện"""
   submitVehicleVerification(input: SubmitVehicleVerificationInput!): VehicleVerification!
@@ -811,6 +893,9 @@ type Query {
   adminRecurringTemplateChanges(filter: TripAuditFilter): RecurringTemplateChangeAuditPage!
   adminRecurringTemplates(filter: TripAuditFilter): RecurringTemplateAuditPage!
   adminRecurringWork(filter: TripAuditFilter): RecurringWorkAuditPage!
+  adminSupportCase(id: ID!): AdminSupportCaseDetail!
+  adminSupportCases(after: ID, assignee: ID, first: Int! = 25, issue: String, priority: Int, status: String): [AdminSupportCase!]!
+  adminSupportCatalog: AdminSupportCatalog!
   adminSystemSettings: AppSettings!
   adminTripChangePolicy: TripChangePolicy!
   adminTripChanges(filter: TripAuditFilter): TripChangeAuditPage!
@@ -853,6 +938,8 @@ type Query {
   myRecurringTripTemplates: [RecurringTemplateView!]!
   myReviewInvitations(bookingId: ID): [ReviewOpportunity!]!
   myReviews(after: String, bookingId: ID, first: Int! = 20): ReviewHistoryPage!
+  mySupportCase(id: ID!): SupportCase!
+  mySupportCases(before: ID, first: Int! = 20): [SupportCase!]!
   myTripPendingBookingCounts: [TripPendingBookingCount!]!
   myUnreadChatCount: Int!
   myUpcomingBookings: [BookingDto!]!
@@ -862,6 +949,7 @@ type Query {
 
   """Lấy chi tiết tọa độ và địa chỉ từ placeId (Lazy Place Detail)"""
   placeDetail(placeId: String!): PlaceResult
+  postTripSupportCatalog(bookingId: ID, tripId: ID): SupportCatalog!
 
   """Chuẩn bị tuyến gốc để chọn điểm nghỉ"""
   prepareTripBaseline(input: PrepareTripBaselineInput!): TripBaselineView!
@@ -887,6 +975,7 @@ type Query {
   """Tìm chuyến và số ghế còn trống theo quãng đường đón–trả trên tuyến"""
   searchTrips(input: SearchTripsInput!): [TripSearchMatch!]!
   searchTripsForPassenger(input: SearchTripsInput!): [TripSearchMatch!]!
+  supportAssignableAdmins: [SupportAdmin!]!
 
   """Lấy tuyến đã xác nhận và giới hạn điểm nghỉ hiện tại"""
   tripBaseline(baselineRouteId: ID!): TripBaselineView!
@@ -1404,6 +1493,27 @@ type SaveRepeatPassengerPreferenceResult {
   preference: RepeatPassengerPreference
 }
 
+input SaveSupportIssueInput {
+  answerRequired: Boolean!
+  audience: String!
+  bookingRequirement: String!
+  enabled: Boolean!
+  key: String!
+  label: String!
+  priority: Int
+  prompt: String!
+  sortOrder: Int!
+  topicKey: String!
+  tripWide: Boolean!
+}
+
+input SaveSupportTopicInput {
+  enabled: Boolean!
+  key: String!
+  label: String!
+  sortOrder: Int!
+}
+
 type SavedRepeatPassenger {
   active: Boolean!
   avatarUrl: String
@@ -1491,6 +1601,14 @@ input SubmitDriverVerificationInput {
   type: DriverVerificationType!
 }
 
+input SubmitSupportCaseInput {
+  answer: String!
+  bookingId: ID
+  clientRequestId: ID!
+  issueKey: String!
+  tripId: ID
+}
+
 input SubmitVehicleVerificationInput {
   backPhotoUrl: String
   documentNumber: String!
@@ -1502,6 +1620,82 @@ input SubmitVehicleVerificationInput {
 type Subscription {
   bookingChatChanged(bookingId: ID!): Boolean!
   enrollmentChatChanged(enrollmentId: ID!): Boolean!
+}
+
+type SupportAdmin {
+  id: ID!
+  name: String!
+}
+
+type SupportCase {
+  answer: String!
+  bookingId: ID
+  createdAt: DateTime!
+  id: ID!
+  issueLabel: String!
+  prompt: String!
+  responses: [SupportResponse!]!
+  status: String!
+  subject: SupportSubjectSummary!
+  tripId: ID
+}
+
+type SupportCatalog {
+  issues: [SupportIssue!]!
+  phoneSuffix: String
+  subject: SupportSubjectSummary!
+}
+
+type SupportEvidenceMessage {
+  body: String
+  createdAt: DateTime!
+  id: ID!
+  senderId: ID
+}
+
+type SupportHandlingEvent {
+  actorId: ID!
+  createdAt: DateTime!
+  internalNote: String
+  kind: String!
+  relatedCaseId: ID
+  response: String
+}
+
+type SupportIssue {
+  answerRequired: Boolean!
+  key: String!
+  label: String!
+  openCaseId: ID
+  priority: Int!
+  prompt: String!
+  topicKey: String!
+  topicLabel: String!
+}
+
+type SupportJourneyEvent {
+  kind: String!
+  occurredAt: DateTime!
+}
+
+type SupportRelatedBooking {
+  dropoff: String!
+  id: ID!
+  passengerName: String!
+  pickup: String!
+  plannedPickupAt: DateTime!
+}
+
+type SupportResponse {
+  createdAt: DateTime!
+  response: String!
+}
+
+type SupportSubjectSummary {
+  departure: String!
+  dropoff: String
+  pickup: String
+  role: String!
 }
 
 type Trip {

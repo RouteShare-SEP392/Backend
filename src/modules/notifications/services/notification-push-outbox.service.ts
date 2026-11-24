@@ -26,6 +26,7 @@ interface Notice {
   trip_id?: string;
   recurring_template_id?: string;
   recurring_management_id?: string;
+  support_case_id?: string;
   recurring_enrollment_id?: string;
   bookingStatus?: string;
   tripStatus: string;
@@ -164,7 +165,8 @@ export class NotificationPushOutboxService {
                 ? { notificationType: notice.notification_type }
                 : {}),
               ...notificationSubject({bookingId: notice.booking_id, tripId: notice.trip_id,
-                recurringManagementId: notice.recurring_management_id, recurringTemplateId: notice.recurring_template_id, recurringEnrollmentId: notice.recurring_enrollment_id}),
+                recurringManagementId: notice.recurring_management_id, recurringTemplateId: notice.recurring_template_id,
+                recurringEnrollmentId: notice.recurring_enrollment_id, supportCaseId: notice.support_case_id}),
             },
           });
           status = result?.status ?? "transient";

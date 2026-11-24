@@ -13,6 +13,7 @@ export class InboxNotification {
     @Field()
     title: string;
     @Field(() => ID, { nullable: true }) recurringManagementId?: string | null;
+    @Field(() => ID, { nullable: true }) supportCaseId?: string | null;
     @Field()
     body: string;
     @Field(() => Date)
