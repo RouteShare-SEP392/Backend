@@ -1,6 +1,8 @@
 # Database schema and upgrade reference
 
-The DBML in section 4 of `ROUTESHARE_MASTER_CONTEXT.md` is a design diagram, including future modules. Do not execute exported DBML SQL against an existing database or treat it as the deployed schema. The implementation source is `src/core/database/migrations/` plus the current entities; migrations also install integrity triggers and constraints that diagrams cannot reproduce.
+Use [database-schema.dbml](./database-schema.dbml) to diagram the verified application model. The file records its Backend commit and migration baseline. Use `src/core/database/migrations/` and the current entities to verify the application schema. Use the migration chain to upgrade existing databases and preserve integrity triggers and constraints.
+
+The support-case portion of the ERD and the support verification queries below require the migrations from Backend PR #47.
 
 ## Upgrade an existing database or restored backup
 
@@ -28,7 +30,7 @@ Restoring an old backup restores its old business data too, including booking st
 - `trip_legs` and `booking_segments`: fixed published legs and partial passenger intervals; preserve same-trip composite keys, ordered fractions and integrity triggers from `1792454400000-CreateBookingFoundation`.
 - `bookings`: `client_request_id`, `request_fingerprint`, `transition_version` and unique `(passenger_id,client_request_id)` from `1792540800000-BookingCommandsAndNotificationOutbox`. The historical migration name does not mean the outbox remains active.
 - `bookings`: nullable `rejection_reason_code varchar(32)` and `driver_rejection_explanation varchar(200)` from `1792886400000-AddBookingRejectionDetails`; reasons are DRIVER_DECLINED/SEATS_UNAVAILABLE or NULL.
-- `notifications`: event/recipient/type idempotency, title/body and optional booking or trip subject. `1792800000000-AddTripNotifications` makes booking_id nullable, adds trip_id and enforces exactly one subject with `notifications_subject_check`.
+- `notifications`: event/recipient/type idempotency and exactly one booking, trip, recurring template, recurring enrollment, recurring management or support case subject. The support case FK binds the notification recipient to the case reporter.
 - `driver_profiles`: `no_show_strike_count`, `suspended_until`; `trips`: cancellation metadata and EXPIRED status; `driver_violations`: unique trip/type. These come from the lifecycle migration and are already used by the no-show service.
 - Active delivery persists inbox and push intents with business state, then immediately enqueues BullMQ jobs. `1793155200000-AddNotificationPushOutbox` adds `notification_push_outbox`, per-device `notification_push_devices`, and operator-audited `notification_push_replays`. This is a new schema, distinct from the retired notification_outbox. A 30-second scanner recovers missed enqueue and abandoned 120-second leases; heartbeat renewal protects active sends. Five send attempts per device/generation, a 24-hour deadline and bounded failed Redis retention apply. `1792713600000-RetireNotificationOutbox` removes notification_outbox after its pending work is handled. `1792627200000-RetireBookingRabbitTransport` may retain processed old transport tables for audit; it refuses retirement while unresolved messages remain.
 
@@ -59,7 +61,8 @@ WHERE table_schema = 'public'
       'rejection_reason_code', 'driver_rejection_explanation'))
     OR (table_name = 'notifications' AND column_name IN (
       'event_id', 'recipient_id', 'notification_type', 'booking_id', 'trip_id',
-      'aggregate_version', 'title', 'body', 'created_at', 'read_at'))
+      'aggregate_version', 'title', 'body', 'created_at', 'read_at',
+      'recurring_template_id', 'recurring_enrollment_id', 'recurring_management_id', 'support_case_id'))
     OR (table_name = 'driver_profiles' AND column_name IN (
       'no_show_strike_count', 'suspended_until'))
   )
@@ -70,8 +73,15 @@ FROM pg_constraint
 WHERE conrelid IN (
   to_regclass('public.bookings'), to_regclass('public.booking_segments'),
   to_regclass('public.trip_legs'), to_regclass('public.notifications'),
-  to_regclass('public.driver_violations'))
+  to_regclass('public.driver_violations'), to_regclass('public.support_cases'))
 ORDER BY conrelid::regclass::text, conname;
+
+SELECT indexname, indexdef
+FROM pg_indexes
+WHERE schemaname = 'public'
+  AND tablename = 'support_cases'
+  AND indexname IN ('support_cases_open_booking', 'support_cases_open_trip')
+ORDER BY indexname;
 ```
 
 The notifications subject constraint, booking request uniqueness, interval constraints and trip/type violation uniqueness must remain present. `notification_outbox` must not be recreated for the current BullMQ path. A fresh production schema snapshot should come from the verified database (schema-only pg_dump), not a manual export of the future design diagram.
