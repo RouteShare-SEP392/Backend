@@ -335,6 +335,7 @@ type BookingPreviewDto {
   requestedPickupLatitude: Float!
   requestedPickupLongitude: Float!
   seatsBooked: Int!
+  segmentDistanceMeters: Float
   segmentPolyline: String
   tripId: ID!
 }
