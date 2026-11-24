@@ -68,6 +68,65 @@ type ActiveUncollectedBooking {
   totalAmount: String!
 }
 
+type AdminConductPage {
+  items: [AdminConductRecord!]!
+  total: Int!
+}
+
+type AdminConductRecord {
+  id: ID!
+  driverId: ID!
+  driverName: String!
+  tripId: ID!
+  violationType: String!
+  penaltyAction: String!
+  affectedPassengersCount: Int!
+  penaltyUntil: DateTime
+  isForgiven: Boolean!
+  forgivenReason: String
+  createdAt: DateTime!
+}
+
+type AdminDailyCount {
+  date: String!
+  count: Int!
+}
+
+type AdminDashboardStats {
+  totalUsers: Int!
+  newUsersLast7Days: Int!
+  approvedDrivers: Int!
+  pendingDriverVerifications: Int!
+  pendingVehicleVerifications: Int!
+  activeTrips: Int!
+  openViolations: Int!
+  tripsByStatus: [AdminTripStatusCount!]!
+  signupsByDay: [AdminDailyCount!]!
+}
+
+type AdminOperationalPage {
+  items: [AdminOperationalRecord!]!
+  total: Int!
+  page: Int!
+  pageSize: Int!
+}
+
+type AdminOperationalRecord {
+  id: ID!
+  reference: String!
+  subject: String!
+  status: String!
+  amount: String
+  detail: String
+  createdAt: DateTime!
+}
+
+input AdminPageInput {
+  page: Int! = 1
+  pageSize: Int! = 10
+  search: String
+}
+
 input AdminReviewDriverVerificationInput {
   rejectionReason: String
   status: VerificationStatus!
@@ -148,6 +207,40 @@ type AdminSupportTopic {
   key: String!
   label: String!
   sortOrder: Int!
+}
+
+type AdminTripPage {
+  items: [Trip!]!
+  total: Int!
+  page: Int!
+  pageSize: Int!
+}
+
+type AdminTripStatusCount {
+  status: TripStatus!
+  count: Int!
+}
+
+input AdminTripsInput {
+  page: Int! = 1
+  pageSize: Int! = 10
+  search: String
+  status: TripStatus
+}
+
+type AdminUserPage {
+  items: [User!]!
+  total: Int!
+  page: Int!
+  pageSize: Int!
+}
+
+input AdminUsersInput {
+  page: Int! = 1
+  pageSize: Int! = 10
+  search: String
+  role: UserRole
+  status: UserStatus
 }
 
 type AppSettings {
@@ -885,6 +978,9 @@ type Query {
   adminBookingIncidentReports(before: ID, first: Int! = 20): [BookingIncidentReport!]!
 
   """Dành cho Admin: Lấy danh sách giấy tờ tài xế đang chờ duyệt"""
+  adminConductHistory(page: Int! = 1): AdminConductPage!
+  adminDashboardStats: AdminDashboardStats!
+  adminOperationalRecords(section: String!, input: AdminPageInput): AdminOperationalPage!
   adminPendingDriverVerifications: [DriverVerification!]!
 
   """Dành cho Admin: Lấy danh sách giấy tờ xe đang chờ duyệt"""
@@ -898,8 +994,12 @@ type Query {
   adminSupportCases(after: ID, assignee: ID, first: Int! = 25, issue: String, priority: Int, status: String): [AdminSupportCase!]!
   adminSupportCatalog: AdminSupportCatalog!
   adminSystemSettings: AppSettings!
+  adminTrip(id: ID!): Trip!
   adminTripChangePolicy: TripChangePolicy!
   adminTripChanges(filter: TripAuditFilter): TripChangeAuditPage!
+  adminTrips(input: AdminTripsInput): AdminTripPage!
+  adminUser(id: ID!): User!
+  adminUsers(input: AdminUsersInput): AdminUserPage!
   appSettings: AppSettings!
   boardingCode(bookingId: ID!): String!
   booking(id: ID!): BookingDto!
