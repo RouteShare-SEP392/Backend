@@ -27,7 +27,7 @@ const FIELDS = `CASE WHEN b.fare_status<>'FINALIZED' THEN 'UNFINALIZED' WHEN b.n
   b.seats_booked AS "seatsBooked",b.estimated_total_amount AS "estimatedTotalAmount",
   b.planned_pickup_time AS "plannedPickupTime",b.original_accepted_pickup_time AS "originalAcceptedPickupTime",t.replacement_trip_id AS "replacementTripId",b.planned_dropoff_time AS "plannedDropoffTime",
   b.pickup_label AS "pickupLabel",b.dropoff_label AS "dropoffLabel",
-  b.expires_at AS "expiresAt",b.requested_at AS "requestedAt",
+  b.expires_at AS "expiresAt",b.requested_at AS "requestedAt",b.confirmed_at AS "confirmedAt",
   b.rejection_reason_code AS "rejectionReasonCode",
   b.driver_rejection_explanation AS "driverRejectionExplanation",
   u.full_name AS "passengerDisplayName",
