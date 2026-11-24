@@ -72,6 +72,15 @@ export class AdminSupportCaseResolver {
   }
 
   @Mutation(() => AdminSupportCase)
+  requeueSupportCase(
+    @CurrentUser("id") actor: string,
+    @Args("id", { type: () => ID }) id: string,
+    @Args("reason") reason: string,
+  ) {
+    return this.cases.requeue(actor, id, reason);
+  }
+
+  @Mutation(() => AdminSupportCase)
   reassignSupportCase(
     @CurrentUser("id") actor: string,
     @Args("id", { type: () => ID }) id: string,

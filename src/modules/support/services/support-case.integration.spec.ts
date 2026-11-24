@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { DataSource } from "typeorm";
+import { AllowSupportCaseRequeueEvent1795161608000 } from "../../../core/database/migrations/1795161608000-AllowSupportCaseRequeueEvent";
 import { AddSupportCaseRequestAliases1795161606000 } from "../../../core/database/migrations/1795161606000-AddSupportCaseRequestAliases";
 import { AddSupportNotificationSubject1795161605000 } from "../../../core/database/migrations/1795161605000-AddSupportNotificationSubject";
 import { CreatePostTripSupportCases1795161604000 } from "../../../core/database/migrations/1795161604000-CreatePostTripSupportCases";
@@ -33,6 +34,7 @@ local("post-trip support PostgreSQL flow", () => {
       AddSupportNotificationSubject1795161605000,
       AddSupportCaseRequestAliases1795161606000,
       CreateSupportCaseEvidence1795161607000,
+      AllowSupportCaseRequeueEvent1795161608000,
     ],
   });
   const passenger = randomUUID();
@@ -150,6 +152,30 @@ local("post-trip support PostgreSQL flow", () => {
     });
     expect(result.bookingId).toBe(activeBookingId);
     await expect(catalog.list(driver, undefined, activeTripId)).rejects.toThrow("Không tìm thấy");
+  });
+
+  it("requeues a case only once when its assigned admin loses access", async () => {
+    const caseOwner = randomUUID();
+    await db.query(
+      "INSERT INTO users (id,role,status,is_phone_verified) VALUES ($1,'ADMIN','ACTIVE',false)",
+      [caseOwner],
+    );
+    const created = await cases.submit(driver, {
+      tripId, clientRequestId: randomUUID(), issueKey: "unsafe_vehicle", answer: "",
+    });
+    await adminCases.claim(caseOwner, created.id);
+    await expect(adminCases.requeue(admin, created.id, "Bàn giao hồ sơ")).rejects.toThrow("vẫn có người");
+    await db.query("UPDATE users SET role = 'USER' WHERE id = $1", [caseOwner]);
+    const attempts = await Promise.allSettled([
+      adminCases.requeue(admin, created.id, "Người phụ trách đã mất quyền"),
+      adminCases.requeue(secondAdmin, created.id, "Bàn giao hồ sơ"),
+    ]);
+    expect(attempts.filter(({ status }) => status === "fulfilled")).toHaveLength(1);
+    const detail = await adminCases.detail(admin, created.id);
+    expect(detail).toMatchObject({ status: "QUEUED", assignedAdminId: null });
+    expect(detail.history.filter((event: { kind: string }) => event.kind === "REQUEUED")).toHaveLength(1);
+    await adminCases.claim(admin, created.id);
+    await adminCases.publish(admin, created.id, "Đã xử lý.");
   });
 
   it("deduplicates, claims atomically, protects internal details and publishes a reporter notification", async () => {

@@ -1448,7 +1448,8 @@ Table support_case_events {
   // support_case_events_check1: CHECK (((related_case_id IS NULL) OR (related_case_id <> case_id)))
   // support_case_events_created_at_not_null: NOT NULL created_at
   // support_case_events_id_not_null: NOT NULL id
-  // support_case_events_kind_check: CHECK ((kind = ANY (ARRAY['CLAIMED'::text, 'REASSIGNED'::text, 'RECLASSIFIED'::text, 'LINKED'::text, 'RESOLVED'::text, 'REOPENED'::text])))
+  // support_case_events_kind_check also accepts REQUEUED after migration AllowSupportCaseRequeueEvent1795161608000.
+  // Verified baseline: CHECK ((kind = ANY (ARRAY['CLAIMED'::text, 'REASSIGNED'::text, 'RECLASSIFIED'::text, 'LINKED'::text, 'RESOLVED'::text, 'REOPENED'::text])))
   // support_case_events_kind_not_null: NOT NULL kind
 
   indexes {

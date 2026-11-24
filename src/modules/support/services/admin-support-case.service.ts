@@ -256,6 +256,33 @@ export class AdminSupportCaseService {
     return found;
   }
 
+  async requeue(actor: string, id: string, reason: string) {
+    this.assertId(id);
+    const note = reason.trim();
+    if (!note || note.length > 2000 || note.includes("\0")) {
+      throw new BadRequestException("Vui lòng nhập lý do đưa hồ sơ về hàng đợi.");
+    }
+    return this.db.transaction(async (manager) => {
+      const [found]: AdminSupportCase[] = await manager.query(
+        `WITH changed AS (
+          UPDATE support_cases c SET status = 'QUEUED', assigned_admin_id = NULL, queued_at = statement_timestamp()
+          WHERE c.id = $1 AND c.status = 'ASSIGNED'
+            AND NOT EXISTS (
+              SELECT 1 FROM users u WHERE u.id = c.assigned_admin_id AND u.role = 'ADMIN' AND u.status = 'ACTIVE'
+            )
+          RETURNING c.*
+        ) SELECT ${CASE_FIELDS} FROM changed`,
+        [id],
+      );
+      if (!found) throw new ConflictException("Hồ sơ vẫn có người phụ trách hoặc đã đổi trạng thái.");
+      await manager.query(
+        "INSERT INTO support_case_events (case_id, actor_id, kind, internal_note) VALUES ($1,$2,'REQUEUED',$3)",
+        [id, actor, note],
+      );
+      return found;
+    });
+  }
+
   async reassign(actor: string, id: string, adminId: string) {
     this.assertId(id);
     if (!isUUID(adminId) || actor === adminId)

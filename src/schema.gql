@@ -721,6 +721,7 @@ type Mutation {
   publishRecurringBatch(input: PublishRecurringBatchInput!): RecurringBatchResult!
   publishSupportCaseResult(id: ID!, internalNote: String, response: String!): AdminSupportCase!
   reassignSupportCase(adminId: ID!, id: ID!): AdminSupportCase!
+  requeueSupportCase(id: ID!, reason: String!): AdminSupportCase!
   reclassifySupportCase(id: ID!, issue: String!, reason: String!): AdminSupportCase!
 
   """Đăng ký hoặc cập nhật hồ sơ tài xế ban đầu"""
