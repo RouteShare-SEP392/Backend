@@ -335,6 +335,7 @@ Each diagram shows selected relationships. Labeled arrows describe domain links 
 
 ## Profile and KYC media security — 08/10/2026
 - Store image blob keys for the correct storage, owner, and purpose; restrict KYC reads to the owner/ADMIN. Read SAS lifetime is 15 minutes; revoke older tokens separately on Azure.
+- Admin web directory, trip oversight, dashboard counts, existing driver violation records, and booking/review/notification lookups use ADMIN-only read queries. These queries do not grant new write permissions, expose live GPS, or depend on online payment tables.
 - Profile updates allow only name/avatar/bio/date of birth/gender. Names cannot be null/blank; birth dates must be valid and not in the future. Omitted values stay unchanged; null clears only nullable fields. Phone verification and Google synchronization use dedicated functions.
 - Vehicle-specific luggage defaults: MOTORBIKE uses SMALL, cars use MEDIUM; MOTORBIKE accepts only SMALL/NO_LUGGAGE.
 - Driver reset is dev/test-only, requires an explicit target, defaults to preview, and applies transactionally; reject accounts with trip/violation history.
