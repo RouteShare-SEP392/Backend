@@ -129,6 +129,7 @@ export class BookingQueryService {
     first = 20,
     after?: string,
     scope: BookingListScope = BookingListScope.ALL,
+    terminalOnly = false,
   ): Promise<BookingPage> {
     if (!Number.isInteger(first) || first < 1 || first > 100)
       throw new BadRequestException("Số lượng đặt chỗ không hợp lệ.");
@@ -141,6 +142,7 @@ export class BookingQueryService {
       FROM bookings b JOIN trips t ON t.id=b.trip_id JOIN users u ON u.id=b.passenger_id
       JOIN users d ON d.id=t.driver_id LEFT JOIN vehicles v ON v.id=t.vehicle_id
       WHERE ${scope === BookingListScope.PASSENGER ? "b.passenger_id=$1" : "(b.passenger_id=$1 OR t.driver_id=$1)"}
+      ${terminalOnly ? "AND b.status IN ('COMPLETED','CANCELLED','REJECTED','EXPIRED')" : ""}
       ${cursor ? "AND (b.requested_at,b.id)<($3::timestamptz,$4::uuid)" : ""}
       ORDER BY b.requested_at DESC,b.id DESC LIMIT $2`,
       cursor ? [actorId, first + 1, ...cursor] : [actorId, first + 1],
@@ -152,17 +154,27 @@ export class BookingQueryService {
   }
 
   async upcomingForPassenger(passengerId: string): Promise<BookingDto[]> {
+    return (await this.upcomingPageForPassenger(passengerId, 3)).items;
+  }
+
+  async upcomingPageForPassenger(passengerId: string, first = 20, after?: string): Promise<BookingPage> {
+    if (!Number.isInteger(first) || first < 1 || first > 100)
+      throw new BadRequestException("Số lượng đặt chỗ không hợp lệ.");
+    const cursor = parseCursor(after);
     const rows = await this.db.query(
-      `SELECT ${actorFields("$1")}
+      `SELECT ${actorFields("$1")},
+      to_char(b.planned_pickup_time AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS cursor_time
       FROM bookings b JOIN trips t ON t.id=b.trip_id JOIN users u ON u.id=b.passenger_id
       JOIN users d ON d.id=t.driver_id LEFT JOIN vehicles v ON v.id=t.vehicle_id
       WHERE b.passenger_id=$1 AND b.status IN ('PENDING','CONFIRMED')
         AND b.planned_pickup_time>clock_timestamp() AND t.status='PUBLISHED'
         AND (b.status<>'PENDING' OR b.expires_at>clock_timestamp())
-      ORDER BY b.planned_pickup_time,b.id LIMIT 3`,
-      [passengerId],
+      ${cursor ? "AND (b.planned_pickup_time,b.id)>($3::timestamptz,$4::uuid)" : ""}
+      ORDER BY b.planned_pickup_time,b.id LIMIT $2`,
+      cursor ? [passengerId, first + 1, ...cursor] : [passengerId, first + 1],
     );
-    return Promise.all(rows.map((row: any) => this.toDto(row)));
+    const items = await Promise.all(rows.slice(0, first).map((row: any) => this.toDto(row)));
+    return page(items, rows, first);
   }
 
   async listForDriverTrip(

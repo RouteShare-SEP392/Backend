@@ -2,6 +2,8 @@
 
 Commit convention (confirmed 29/10/2026): use natural English Conventional Commit messages and separate verifiable features with their focused tests. Fare finalization, receipt collection, voluntary early dropoff and breakdown should not be bundled into a single feature commit.
 # ROUTESHARE — MASTER ARCHITECTURE & DOMAIN SPECIFICATION (LIVING DOCUMENT)
+
+AI assistant: NestJS owns dialogue, Redis sessions, authenticated reads and durable booking confirmation. Internal FastAPI interprets Vietnamese. Reuse authorized passenger queries for consented upcoming and historical bookings. See the [workspace assistant design](../docs/superpowers/specs/2026-11-25-ai-assistant-local-design.md).
 # ================================================================================
 # Primary Source of Truth for RouteShare Architecture, Business Logic, and Schema.
 # Academic Capstone Project (2026 - 2027) | Vietnam Market | 4-5 SE Students.

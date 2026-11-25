@@ -4,6 +4,8 @@ import { PlaceResult } from '../../maps/dto/place-result.dto';
 import { GeocodingService } from '../../maps/services/geocoding.service';
 import { TripSearchService } from '../../trips/services/search/trip-search.service';
 import { tripHorizon } from '../../trips/utils/trip-horizon';
+import { StopType } from '../../trips/enums/stop-type.enum';
+import { UserReviewCountsService } from '../../users/services/user-review-counts.service';
 import type { AssistantDraftPatch, AssistantField } from './assistant-interpretation.client';
 
 type PlaceField = 'PICKUP' | 'DESTINATION';
@@ -13,6 +15,15 @@ export interface AssistantSearchResult {
   plannedPickupTime: string;
   availableSeatsOnSegment: number;
   estimatedTotalAmount?: string;
+  plannedDropoffTime?: string;
+  nearestPickupLabel?: string;
+  driverName?: string;
+  driverRating?: number;
+  driverCompletedTrips?: number;
+  vehicleModel?: string;
+  vehicleType?: string;
+  nearestPickupDistanceKm?: number;
+  routeStops?: string[];
 }
 export interface AssistantSearchState {
   confirmed: Partial<Record<PlaceField, ConfirmedPlace>>;
@@ -60,7 +71,11 @@ function resolved(place: PlaceResult | null): place is ConfirmedPlace {
 
 @Injectable()
 export class AssistantSearchService {
-  constructor(private readonly geocoding: GeocodingService, private readonly trips: TripSearchService) {}
+  constructor(
+    private readonly geocoding: GeocodingService,
+    private readonly trips: TripSearchService,
+    private readonly reviewCounts: UserReviewCountsService,
+  ) {}
 
   async select(state: AssistantSearchState, choiceId: string, placeId: string): Promise<boolean> {
     const choice = state.choice;
@@ -102,10 +117,27 @@ export class AssistantSearchService {
       origin: point(origin), destination: point(destination),
       departureTime: new Date(departure), seatsNeeded: draft.seatsNeeded,
     }, owner);
-    const results = matches.slice(0, 10).map(match => ({
+    const loadCounts = this.reviewCounts.createLoader();
+    const results = await Promise.all(matches.slice(0, 10).map(async match => {
+      const driver = match.trip.driver;
+      const counts = driver ? await loadCounts(driver.id) : undefined;
+      return {
       tripId: match.trip.id, plannedPickupTime: new Date(match.plannedPickupTime).toISOString(),
       availableSeatsOnSegment: match.availableSeatsOnSegment,
       estimatedTotalAmount: match.estimatedTotalAmount,
+      plannedDropoffTime: match.plannedDropoffTime?.toISOString(),
+      nearestPickupLabel: match.nearestPickupLabel,
+      driverName: match.trip.driver?.fullName,
+      driverRating: counts?.driver ? Number(driver?.ratingAsDriver) : undefined,
+      driverCompletedTrips: counts?.completedTrips,
+      vehicleModel: match.trip.vehicle?.model,
+      vehicleType: match.trip.vehicle?.vehicleType,
+      nearestPickupDistanceKm: match.nearestPickupDistanceKm,
+      routeStops: match.trip.stops?.filter(stop => stop.stopType === StopType.INTERMEDIATE_STOP)
+        .sort((a, b) => a.sequenceOrder - b.sequenceOrder)
+        .map(stop => stop.stopName?.trim() || stop.stopAddress?.trim())
+        .filter(Boolean),
+      };
     }));
     state.resultSet = { id: randomUUID(), results };
     return { reply: results.length ? 'Đây là các chuyến phù hợp.' : 'Chưa có chuyến phù hợp. Bạn có thể sửa tiêu chí.', results };

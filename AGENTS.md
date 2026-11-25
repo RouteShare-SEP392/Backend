@@ -1,5 +1,7 @@
 # RouteShare Backend - Agent Rules
 
+- NestJS owns assistant dialogue, Redis sessions, JWT-scoped reads and durable confirmation. FastAPI provides stateless internal Vietnamese interpretation. See the workspace AI assistant design.
+
 - For approved recurring enrollments, passengers may request weekday changes within the driver template through the enrollment card menu. Keep one pending revision per enrollment and preserve the approved weekdays until the owner driver approves the latest revision. Rejection preserves the approved schedule. Approval applies the selected weekdays to future booking work, evaluates eligible already-published trips for newly added weekdays under the existing booking mode, and preserves bookings already created. An empty weekday selection uses the separate stop action.
 
 ## Scope and source of truth

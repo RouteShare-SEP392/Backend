@@ -13,6 +13,6 @@ import { UserReviewCountsService } from './services/user-review-counts.service';
     forwardRef(() => DriversModule),
   ],
   providers: [UsersService, UsersResolver, UserReviewCountsService],
-  exports: [UsersService, TypeOrmModule],
+  exports: [UsersService, UserReviewCountsService, TypeOrmModule],
 })
 export class UsersModule {}

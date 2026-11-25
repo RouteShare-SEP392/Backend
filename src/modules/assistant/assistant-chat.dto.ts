@@ -1,6 +1,10 @@
-import { Field, ID, InputType, Int, ObjectType } from '@nestjs/graphql';
-import { IsOptional, IsString, IsUUID, MaxLength } from 'class-validator';
+import { Field, Float, ID, InputType, Int, ObjectType } from '@nestjs/graphql';
+import { IsIn, IsOptional, IsString, IsUUID, MaxLength } from 'class-validator';
 import { PlaceResult } from '../maps/dto/place-result.dto';
+import { BookingStatus } from '../bookings/enums/booking-status.enum';
+
+const bookingActions = ['VIEW_UPCOMING', 'VIEW_HISTORY', 'ACCEPT_BOOKING_READ', 'DISMISS_BOOKING_READ', 'NEXT_BOOKINGS'] as const;
+export type AssistantBookingAction = typeof bookingActions[number];
 
 @InputType()
 export class AssistantTurnInput {
@@ -9,6 +13,8 @@ export class AssistantTurnInput {
   @Field({ nullable: true }) @IsOptional() @IsString() @MaxLength(2000) text?: string;
   @Field(() => ID, { nullable: true }) @IsOptional() @IsUUID() choiceId?: string;
   @Field({ nullable: true }) @IsOptional() @IsString() @MaxLength(500) placeId?: string;
+  @Field(() => String, { nullable: true }) @IsOptional() @IsIn(bookingActions) action?: AssistantBookingAction;
+  @Field(() => ID, { nullable: true }) @IsOptional() @IsUUID() actionId?: string;
 }
 
 @ObjectType()
@@ -24,14 +30,57 @@ export class AssistantTripMatch {
   @Field() plannedPickupTime!: string;
   @Field(() => Int) availableSeatsOnSegment!: number;
   @Field({ nullable: true }) estimatedTotalAmount?: string;
+  @Field(() => String, { nullable: true }) plannedDropoffTime?: string;
+  @Field(() => String, { nullable: true }) nearestPickupLabel?: string;
+  @Field(() => String, { nullable: true }) driverName?: string;
+  @Field(() => Float, { nullable: true }) driverRating?: number;
+  @Field(() => Int, { nullable: true }) driverCompletedTrips?: number;
+  @Field(() => String, { nullable: true }) vehicleModel?: string;
+  @Field(() => String, { nullable: true }) vehicleType?: string;
+  @Field(() => Float, { nullable: true }) nearestPickupDistanceKm?: number;
+  @Field(() => [String], { nullable: true }) routeStops?: string[];
+}
+
+@ObjectType()
+class AssistantRoutePoint {
+  @Field() label!: string;
+  @Field({ nullable: true }) detail?: string;
+  @Field(() => Float) latitude!: number;
+  @Field(() => Float) longitude!: number;
 }
 
 @ObjectType()
 export class AssistantSearchCriteria {
   @Field({ nullable: true }) pickupText?: string;
   @Field({ nullable: true }) destinationText?: string;
+  @Field(() => AssistantRoutePoint, { nullable: true }) pickup?: AssistantRoutePoint;
+  @Field(() => AssistantRoutePoint, { nullable: true }) destination?: AssistantRoutePoint;
   @Field({ nullable: true }) departureText?: string;
   @Field(() => Int, { nullable: true }) seatsNeeded?: number;
+}
+
+@ObjectType()
+class AssistantBookingReadPrompt {
+  @Field(() => ID) id!: string;
+  @Field() scope!: string;
+}
+
+@ObjectType()
+class AssistantBookingCardView {
+  @Field(() => ID) bookingId!: string;
+  @Field() pickupLabel!: string;
+  @Field() dropoffLabel!: string;
+  @Field() plannedPickupTime!: string;
+  @Field(() => BookingStatus) status!: BookingStatus;
+  @Field(() => Int) seatsBooked!: number;
+  @Field() isRecurringTrip!: boolean;
+}
+
+@ObjectType()
+class AssistantBookingReadPage {
+  @Field() scope!: string;
+  @Field(() => [AssistantBookingCardView]) items!: AssistantBookingCardView[];
+  @Field(() => ID, { nullable: true }) nextId?: string;
 }
 
 @ObjectType()
@@ -43,6 +92,8 @@ export class AssistantConversation {
   @Field(() => ID, { nullable: true }) resultSetId?: string;
   @Field(() => [AssistantTripMatch], { nullable: true }) results?: AssistantTripMatch[];
   @Field(() => AssistantSearchCriteria, { nullable: true }) criteria?: AssistantSearchCriteria;
+  @Field(() => AssistantBookingReadPrompt, { nullable: true }) bookingReadPrompt?: AssistantBookingReadPrompt;
+  @Field(() => AssistantBookingReadPage, { nullable: true }) bookingReadPage?: AssistantBookingReadPage;
 }
 
 @ObjectType()

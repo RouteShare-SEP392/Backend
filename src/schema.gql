@@ -115,6 +115,27 @@ input ArchiveRecurringTemplateInput {
   templateId: ID!
 }
 
+type AssistantBookingCardView {
+  bookingId: ID!
+  dropoffLabel: String!
+  isRecurringTrip: Boolean!
+  pickupLabel: String!
+  plannedPickupTime: String!
+  seatsBooked: Int!
+  status: BookingStatus!
+}
+
+type AssistantBookingReadPage {
+  items: [AssistantBookingCardView!]!
+  nextId: ID
+  scope: String!
+}
+
+type AssistantBookingReadPrompt {
+  id: ID!
+  scope: String!
+}
+
 type AssistantChatMessage {
   id: ID!
   role: String!
@@ -122,6 +143,8 @@ type AssistantChatMessage {
 }
 
 type AssistantConversation {
+  bookingReadPage: AssistantBookingReadPage
+  bookingReadPrompt: AssistantBookingReadPrompt
   choiceId: ID
   criteria: AssistantSearchCriteria
   id: ID!
@@ -131,9 +154,18 @@ type AssistantConversation {
   results: [AssistantTripMatch!]
 }
 
+type AssistantRoutePoint {
+  detail: String
+  label: String!
+  latitude: Float!
+  longitude: Float!
+}
+
 type AssistantSearchCriteria {
   departureText: String
+  destination: AssistantRoutePoint
   destinationText: String
+  pickup: AssistantRoutePoint
   pickupText: String
   seatsNeeded: Int
 }
@@ -145,12 +177,23 @@ type AssistantSessionToken {
 
 type AssistantTripMatch {
   availableSeatsOnSegment: Int!
+  driverCompletedTrips: Int
+  driverName: String
+  driverRating: Float
   estimatedTotalAmount: String
+  nearestPickupDistanceKm: Float
+  nearestPickupLabel: String
+  plannedDropoffTime: String
   plannedPickupTime: String!
+  routeStops: [String!]
   tripId: ID!
+  vehicleModel: String
+  vehicleType: String
 }
 
 input AssistantTurnInput {
+  action: String
+  actionId: ID
   choiceId: ID
   conversationId: ID!
   messageId: ID!
@@ -684,8 +727,8 @@ type Mutation {
   disableRepeatPassengerPreference(passengerId: ID!): RepeatPassengerPreference!
   hideChatForMe(conversationId: ID!): Boolean!
   interruptTripForBreakdown(explanation: String, tripId: ID!): Boolean!
-
   issueAssistantSessionToken: AssistantSessionToken!
+
   """Đăng nhập với Google ID Token"""
   loginWithGoogle(idToken: String!): AuthResponse!
   markBookingChatRead(conversationId: ID!, throughMessageId: ID!): Boolean!

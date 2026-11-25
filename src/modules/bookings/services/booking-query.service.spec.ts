@@ -2,6 +2,23 @@ import { BadRequestException, NotFoundException } from '@nestjs/common';
 import { BookingQueryService } from './booking-query.service';
 
 describe('BookingQueryService', () => {
+  it('filters future active passenger bookings before paging in pickup order', async () => {
+    const id = 'b7ddc675-14a0-49c7-8366-1fedae486d10';
+    const time = '2026-11-26T01:00:00.000000Z';
+    const query = jest.fn(async (_sql: string, _params?: unknown[]) => [
+      { id, cursor_time: time, isRecurringTrip: true },
+      { id: 'second', cursor_time: time, isRecurringTrip: false },
+    ]);
+    const service = new BookingQueryService({ query } as never);
+    const first = await service.upcomingPageForPassenger('owner', 1);
+    expect(first.items[0]).toMatchObject({ id, isRecurringTrip: true });
+    expect(first.hasNextPage).toBe(true);
+    expect(query.mock.calls[0][0]).toContain("b.status IN ('PENDING','CONFIRMED')");
+    expect(query.mock.calls[0][0]).toContain('b.expires_at>clock_timestamp()');
+    expect(query.mock.calls[0][0]).toContain('ORDER BY b.planned_pickup_time,b.id LIMIT $2');
+    await service.upcomingPageForPassenger('owner', 1, first.endCursor);
+    expect(query.mock.calls[1][1]).toEqual(['owner', 2, time, id]);
+  });
   it('does not reveal another passenger booking to a third party', async () => {
     const query = jest.fn().mockResolvedValue([]);
     const service = new BookingQueryService({query} as never);

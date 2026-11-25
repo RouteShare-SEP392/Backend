@@ -1,9 +1,12 @@
 import { BadRequestException, Injectable, ServiceUnavailableException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
+import { randomUUID } from 'node:crypto';
 import type { AssistantConversation, AssistantTurnInput, AssistantTurnResult } from '../assistant-chat.dto';
 import { AssistantInterpretationClient, AssistantField, InterpretationResult } from './assistant-interpretation.client';
 import { AssistantSession, AssistantSessionService } from './assistant-session.service';
 import { AssistantSearchService } from './assistant-search.service';
+import { AssistantBookingReadService, BookingReadScope } from './assistant-booking-read.service';
+import type { AssistantSearchState } from './assistant-search.service';
 
 const questions: Record<AssistantField, string> = {
   PICKUP: 'Bạn muốn đón ở đâu?',
@@ -12,11 +15,33 @@ const questions: Record<AssistantField, string> = {
   SEATS: 'Bạn cần bao nhiêu ghế?',
 };
 
-function publicConversation({ id, messages, draft, search }: AssistantSession): AssistantConversation {
+function routePoint(search: AssistantSearchState | undefined, field: 'PICKUP' | 'DESTINATION') {
+  const place = search?.confirmed[field];
+  if (!place) return undefined;
+  const label = place.shortLabel?.trim() || place.label;
+  const detail = [place.district, place.city].filter(Boolean).join(', ') ||
+    (place.label !== label ? place.label : undefined);
+  return { label, detail, latitude: place.latitude, longitude: place.longitude };
+}
+
+function publicConversation({ id, messages, draft, search, bookingRead }: AssistantSession): AssistantConversation {
+  const page = bookingRead?.page;
+  // Redis Lua cjson can re-encode an empty array as an object.
+  const matches = search?.resultSet?.results;
   return {
-    id, messages, criteria: draft,
+    id, messages, criteria: { ...draft, pickup: routePoint(search, 'PICKUP'), destination: routePoint(search, 'DESTINATION') },
     choiceId: search?.choice?.id, placeChoices: search?.choice?.options,
-    resultSetId: search?.resultSet?.id, results: search?.resultSet?.results,
+    resultSetId: search?.resultSet?.id,
+    results: search?.resultSet
+      ? (Array.isArray(matches) ? matches : []).map(match => ({
+          ...match,
+          routeStops: Array.isArray(match.routeStops)
+            ? match.routeStops.filter(stop => typeof stop === 'string')
+            : [],
+        }))
+      : undefined,
+    bookingReadPrompt: bookingRead?.prompt,
+    bookingReadPage: page && { scope: page.scope, items: Array.isArray(page.items) ? page.items : [], nextId: page.next?.id },
   };
 }
 
@@ -27,6 +52,7 @@ export class AssistantConversationService {
     private readonly sessions: AssistantSessionService,
     private readonly interpreter: AssistantInterpretationClient,
     private readonly search: AssistantSearchService,
+    private readonly bookingReads: AssistantBookingReadService,
   ) {}
 
   private assertEnabled() {
@@ -49,11 +75,14 @@ export class AssistantConversationService {
     this.assertEnabled();
     const text = input.text?.trim();
     const hasSelection = Boolean(input.choiceId && input.placeId);
-    if ((Boolean(text) === hasSelection) || (!hasSelection && (input.choiceId || input.placeId))) {
+    const opensRead = input.action === 'VIEW_UPCOMING' || input.action === 'VIEW_HISTORY';
+    if (Number(Boolean(text)) + Number(hasSelection) + Number(Boolean(input.action)) !== 1 ||
+        (!hasSelection && (input.choiceId || input.placeId)) ||
+        (input.action ? (opensRead === Boolean(input.actionId)) : Boolean(input.actionId))) {
       throw new BadRequestException('Vui lòng nhập tin nhắn hoặc chọn một địa điểm.');
     }
     const claim = await this.sessions.claim(owner, input.conversationId, input.messageId,
-      JSON.stringify(hasSelection ? [input.choiceId, input.placeId] : [text]));
+      JSON.stringify(input.action ? [input.action, input.actionId] : hasSelection ? [input.choiceId, input.placeId] : [text]));
     if (claim.kind === 'REPLAY') {
       return { status: 'OK', conversation: publicConversation(claim.session), reply: claim.reply };
     }
@@ -65,7 +94,11 @@ export class AssistantConversationService {
     let userText = text ?? 'Chọn địa điểm';
     let reply: string;
     try {
-      if (hasSelection) {
+      if (input.action) {
+        const outcome = await this.readBookingTurn(owner, session, input);
+        userText = outcome.label;
+        reply = outcome.reply;
+      } else if (hasSelection) {
         const selected = session.search.choice?.options.find(option => option.placeId === input.placeId);
         if (await this.search.select(session.search, input.choiceId, input.placeId)) {
           userText = selected?.label ?? userText;
@@ -110,8 +143,9 @@ export class AssistantConversationService {
       return 'Bạn muốn tìm chuyến, xem chuyến sắp tới hay xem lịch sử?';
     }
     if (result.intent !== 'SEARCH_TRIPS') {
-      return 'Danh sách chuyến trong chat chưa khả dụng. Bạn có thể xem trong Chuyến của tôi.';
+      return this.askBookingConsent(session, result.intent === 'VIEW_UPCOMING' ? 'UPCOMING' : 'HISTORY');
     }
+    delete session.bookingRead;
     session.intent = result.intent;
     const { departureShiftMinutes, ...patch } = result.patch;
     const state = session.search;
@@ -138,5 +172,45 @@ export class AssistantConversationService {
     const outcome = await this.search.progress(owner, session.draft, session.search);
     session.pendingField = outcome.pendingField;
     return outcome.reply;
+  }
+
+  private askBookingConsent(session: AssistantSession, scope: BookingReadScope): string {
+    session.bookingRead = { prompt: { id: randomUUID(), scope } };
+    return scope === 'UPCOMING'
+      ? 'Bạn có đồng ý hiển thị các đặt chỗ sắp tới của mình trong chat không?'
+      : 'Bạn có đồng ý hiển thị lịch sử đặt chỗ của mình trong chat không?';
+  }
+
+  private async readBookingTurn(owner: string, session: AssistantSession, input: AssistantTurnInput) {
+    if (input.action === 'VIEW_UPCOMING' || input.action === 'VIEW_HISTORY') {
+      const upcoming = input.action === 'VIEW_UPCOMING';
+      return {
+        label: upcoming ? 'Chuyến sắp tới' : 'Xem lịch sử',
+        reply: this.askBookingConsent(session, upcoming ? 'UPCOMING' : 'HISTORY'),
+      };
+    }
+    const state = session.bookingRead;
+    const prompt = state?.prompt;
+    const current = state?.page;
+    if (input.action === 'DISMISS_BOOKING_READ' && prompt?.id === input.actionId) {
+      delete session.bookingRead;
+      return { label: 'Không đồng ý', reply: 'Bạn có thể tiếp tục tìm chuyến trong chat.' };
+    }
+    const consent = input.action === 'ACCEPT_BOOKING_READ' && prompt?.id === input.actionId;
+    const next = input.action === 'NEXT_BOOKINGS' && current?.next?.id === input.actionId;
+    if (!consent && !next) {
+      return { label: 'Chọn danh sách', reply: 'Lựa chọn đã thay đổi. Vui lòng mở lại danh sách.' };
+    }
+    const scope = consent ? prompt.scope : current.scope;
+    const page = await this.bookingReads.page(owner, scope, next ? current.next.cursor : undefined);
+    session.bookingRead = {
+      page: { scope, items: page.items, next: page.cursor ? { id: randomUUID(), cursor: page.cursor } : undefined },
+    };
+    return {
+      label: consent ? 'Đồng ý' : 'Xem thêm',
+      reply: scope === 'UPCOMING'
+        ? (page.items.length ? 'Đây là các đặt chỗ sắp tới của bạn.' : 'Bạn chưa có đặt chỗ sắp tới.')
+        : (page.items.length ? 'Đây là lịch sử đặt chỗ của bạn.' : 'Bạn chưa có lịch sử đặt chỗ.'),
+    };
   }
 }

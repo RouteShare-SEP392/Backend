@@ -3,6 +3,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { RedisService } from '../../../core/redis/redis.service';
 import type { AssistantDraftPatch, AssistantField, AssistantIntent } from './assistant-interpretation.client';
 import type { AssistantSearchState } from './assistant-search.service';
+import type { AssistantBookingReadState } from './assistant-booking-read.service';
 
 const ttl = 1800;
 const claimTurn = `
@@ -61,6 +62,7 @@ export interface AssistantSession {
   messages: AssistantMessage[];
   draft: AssistantDraftPatch;
   search?: AssistantSearchState;
+  bookingRead?: AssistantBookingReadState;
   intent?: AssistantIntent;
   pendingField?: AssistantField;
   processed: Record<string, { fingerprint: string; reply: string }>;
@@ -130,6 +132,7 @@ export class AssistantSessionService {
       pendingField: session.pendingField,
       processed: session.processed,
       search: session.search,
+      bookingRead: session.bookingRead,
     };
   }
 }

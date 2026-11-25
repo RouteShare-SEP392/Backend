@@ -15,7 +15,7 @@ describe('AssistantSearchService', () => {
       trip: { id }, plannedPickupTime: new Date(now), availableSeatsOnSegment: 2,
     }));
     const trips = { search: jest.fn().mockResolvedValue(hits) };
-    const service = new AssistantSearchService(geocoding as never, trips as never);
+    const service = new AssistantSearchService(geocoding as never, trips as never, { createLoader: jest.fn() } as never);
     const state = { confirmed: { DESTINATION: dropoff } };
     const first = await service.progress('owner', draft, state, now);
     expect(first.placeChoices?.map(place => place.placeId)).toEqual(['a', 'other']);
@@ -32,7 +32,7 @@ describe('AssistantSearchService', () => {
 
   it.each(['8 giờ', 'sáng mai', '08:00 31/11/2026'])('asks for a concrete departure for %s', async departureText => {
     const trips = { search: jest.fn() };
-    const service = new AssistantSearchService({} as never, trips as never);
+    const service = new AssistantSearchService({} as never, trips as never, { createLoader: jest.fn() } as never);
     const outcome = await service.progress('owner', { ...draft, departureText }, {
       confirmed: { PICKUP: pickup, DESTINATION: dropoff },
     }, now);
