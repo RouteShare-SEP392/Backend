@@ -263,7 +263,7 @@ export class RecurringAutomationService {
               outcome={...batch,state:batch.state==='PUBLISHED'?'PUBLISHED':'BLOCKED'};
               notices=await this.notice(manager,work,template,outcome.state==='PUBLISHED'?RECURRING_PUBLICATION_NOTICES.PUBLISHED:RECURRING_PUBLICATION_NOTICES.BLOCKED,
                 outcome.state==='PUBLISHED'?'Đã đăng lịch định kỳ':'Chưa đăng được lịch định kỳ',
-                outcome.state==='PUBLISHED'?`Đã đăng ${batch.tripIds.length} chuyến. Xem lịch và khách định kỳ trong ứng dụng.`:'Cả đợt chưa được đăng. Hãy xem các ngày xung đột và xác nhận lại.');
+                 outcome.state==='PUBLISHED'?`Đã đăng ${batch.tripIds.length} chuyến. Xem lịch và khách định kỳ trong ứng dụng.`:'Cả đợt chưa được đăng. Mở lịch định kỳ để xem lý do.');
             }
           }
         }

@@ -1,4 +1,5 @@
 import { IsNull } from "typeorm";
+import { assertConductAllowed, CONDUCT_POINTS_EXHAUSTED } from '../../../conduct/conduct-gate';
 import { RecurringPriorityService } from './recurring-priority.service';
 import { RecurringWorkDispatcherService } from './recurring-work-dispatcher.service';
 import { nextRecurringCheck } from '../../engines/recurring-check.engine';
@@ -598,6 +599,19 @@ export class RecurringTripsService {
     new Date((await manager.query('SELECT clock_timestamp() AS now'))[0].now).getTime(),
   );
   const chosen = outcomes.filter((row) => selected.has(row.localDate));
+  if (chosen.some((row) => row.state === 'ELIGIBLE')) {
+    try {
+      await assertConductAllowed(manager, ownerId, 'DRIVER');
+    } catch (error) {
+      if (!(error instanceof Error) || !('code' in error) || error.code !== CONDUCT_POINTS_EXHAUSTED) throw error;
+      for (const row of chosen) {
+        if (row.state === 'ELIGIBLE') {
+          row.state = 'BLOCKED';
+          row.reason = error.message;
+        }
+      }
+    }
+  }
   const invalid = chosen.some((row) => row.state !== "ELIGIBLE");
   const batch = manager.create(RecurringTripBatch, {
     ...(previous ?? {}),

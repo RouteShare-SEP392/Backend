@@ -5,9 +5,9 @@ import { Booking } from "../entities/booking.entity";
 import { VehicleType } from "../../vehicles/enums/vehicle-type.enum";
 @ObjectType()
 export class DriverRecurringPassengerTag {
-  @Field(()=>ID) enrollmentId:string;
-  @Field() status:string;
-  @Field() mode:string;
+  @Field(() => ID) enrollmentId: string;
+  @Field() status: string;
+  @Field() mode: string;
 }
 import {
   BookingCollectionState,
@@ -16,9 +16,11 @@ import {
 
 @ObjectType()
 export class BookingDto {
-  @Field(()=>DriverRecurringPassengerTag,{nullable:true}) recurringEnrollment?:DriverRecurringPassengerTag;
+  @Field(() => DriverRecurringPassengerTag, { nullable: true })
+  recurringEnrollment?: DriverRecurringPassengerTag;
   @Field(() => BookingCollectionState) collectionState: BookingCollectionState;
   @Field(() => Date, { nullable: true }) receiptConfirmedAt?: Date;
+  @Field(() => String, { nullable: true }) receiptMethod?: string;
   @Field({ nullable: true }) exemptionReason?: string;
   @Field({ nullable: true }) supportsDropoffSettlement?: boolean;
   @Field({ nullable: true }) fareStatus?: string;
@@ -60,7 +62,8 @@ export class BookingDto {
   @Field(() => String, { nullable: true }) driverAvatarUrl?: string | null;
   @Field(() => String, { nullable: true }) driverDisplayName: string | null;
   @Field(() => String, { nullable: true }) vehicleLabel: string | null;
-  @Field(() => VehicleType, { nullable: true }) vehicleType?: VehicleType | null;
+  @Field(() => VehicleType, { nullable: true })
+  vehicleType?: VehicleType | null;
   @Field(() => String, { nullable: true }) vehiclePlate: string | null;
   @Field(() => Float, { nullable: true }) pickupLatitude: number | null;
   @Field(() => Float, { nullable: true }) pickupLongitude: number | null;

@@ -10,7 +10,10 @@ import { segmentSummary } from "../../notifications/services/notification-conten
 import { lifecycleNotificationId } from "../../notifications/utils/lifecycle-notification-id";
 import { BookingSettlementDto } from "../dto/booking-settlement.dto";
 import { collectionState } from "../enums/booking-collection-state.enum";
-import { formatRecordedVnd, moneyCents } from "../engines/finalized-fare.engine";
+import {
+  formatRecordedVnd,
+  moneyCents,
+} from "../engines/finalized-fare.engine";
 import { BOOKING_EVENTS } from "../events/booking-event.constants";
 
 @Injectable()
@@ -21,6 +24,12 @@ export class BookingReceiptService {
   ) {}
   confirm(actorId: string, bookingId: string): Promise<BookingSettlementDto> {
     return this.change(actorId, bookingId);
+  }
+  confirmTransfer(
+    actorId: string,
+    bookingId: string,
+  ): Promise<BookingSettlementDto> {
+    return this.change(actorId, bookingId, undefined, true);
   }
   reportUnpaid(
     actorId: string,
@@ -33,6 +42,7 @@ export class BookingReceiptService {
     actorId: string,
     bookingId: string,
     report?: string,
+    transfer = false,
   ): Promise<BookingSettlementDto> {
     if (report !== undefined && report.length > 200)
       throw new BadRequestException("Ghi chú tối đa 200 ký tự.");
@@ -68,13 +78,32 @@ export class BookingReceiptService {
       if (
         b.receipt_confirmed_at ||
         (report !== undefined && b.unpaid_reported_at)
-      )
+      ) {
+        if (transfer && b.receipt_method !== "BANK_TRANSFER")
+          throw new ConflictException(
+            "Đặt chỗ đã được xác nhận bằng phương thức khác.",
+          );
         return { value: output(b), notices: [] };
+      }
+      if (transfer) {
+        const [destination] = await m.query(
+          `SELECT booking_id FROM booking_transfer_destinations WHERE booking_id=$1`,
+          [bookingId],
+        );
+        if (
+          !destination ||
+          moneyCents(b.total_amount) <= 0n ||
+          moneyCents(b.total_amount) % 100n !== 0n
+        )
+          throw new ConflictException(
+            "Đặt chỗ không có mã chuyển khoản hợp lệ.",
+          );
+      }
       const [changed] =
         report === undefined
           ? await m.query(
-              `WITH changed AS (UPDATE bookings SET receipt_confirmed_at=clock_timestamp(),receipt_confirmed_by=$2,receipt_confirmed_amount=total_amount,transition_version=transition_version+1 WHERE id=$1 RETURNING *) SELECT * FROM changed`,
-              [bookingId, actorId],
+              `WITH changed AS (UPDATE bookings SET receipt_confirmed_at=clock_timestamp(),receipt_confirmed_by=$2,receipt_confirmed_amount=total_amount,receipt_method=$3,transition_version=transition_version+1 WHERE id=$1 RETURNING *) SELECT * FROM changed`,
+              [bookingId, actorId, transfer ? "BANK_TRANSFER" : "CASH"],
             )
           : await m.query(
               `WITH changed AS (UPDATE bookings SET unpaid_reported_at=clock_timestamp(),unpaid_reported_by=$2,unpaid_report_note=$3,transition_version=transition_version+1 WHERE id=$1 RETURNING *) SELECT * FROM changed`,

@@ -19,6 +19,7 @@ function fixture(instant = false, rate = 0) {
       save: async (v) => { if (type === Booking) {Object.assign(v,{id:'booking'});saved = v;return v;} return v; },
     }),
     query: async (sql: string) => sql.includes('driver_passenger_preferences') ? [{discount_percent:rate}] :
+      sql.includes('FROM conduct_decisions') ? [{delta:0}] :
       sql.includes('clock_timestamp') ? [{now:new Date('2029-12-31')}] :
       sql.includes('cost_per_km') ? [{id:'leg',distance_meters:1000,cost_per_km:'1200'}] :
       sql.includes('ST_LineSubstring') ? [{distance_meters:1000}] : [],

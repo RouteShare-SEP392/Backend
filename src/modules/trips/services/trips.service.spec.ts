@@ -117,7 +117,7 @@ describe('TripsService', () => {
             return {
               transaction: jest.fn(async (cb) => {
                 const mockEntityManager = {
-                  query: jest.fn().mockResolvedValue([]),
+            query: jest.fn(async (sql: string) => sql.includes('FROM conduct_decisions') ? [{ delta: 0 }] : []),
                   findOne: jest.fn(async (entity) =>
                     entity.name === 'DriverProfile'
                       ? {

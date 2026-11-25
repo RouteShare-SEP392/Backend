@@ -360,6 +360,7 @@ type BookingDto {
   plannedPickupTime: DateTime!
   platformFee: String
   receiptConfirmedAt: DateTime
+  receiptMethod: String
   recurringEnrollment: DriverRecurringPassengerTag
   rejectionReasonCode: BookingRejectionReason
   replacementTripId: String
@@ -761,7 +762,81 @@ enum LuggageCapacity {
   SMALL
 }
 
+enum ConductAccountRole {
+  DRIVER
+  PASSENGER
+}
+
+type ConductDecision {
+  bookingId: ID
+  code: String!
+  createdAt: DateTime!
+  delta: Int!
+  id: ID!
+  occurredAt: DateTime
+  reason: String!
+  reversedBy: ID
+  reverses: ID
+  role: ConductAccountRole!
+  title: String!
+  tripId: ID!
+}
+
+type ConductHistory {
+  balance: Int!
+  hasMore: Boolean!
+  items: [ConductDecision!]!
+}
+
+input DeductConductInput {
+  bookingId: ID
+  code: String!
+  occurredAt: DateTime
+  reason: String!
+  role: ConductAccountRole!
+  tripId: ID!
+  userId: ID!
+}
+
+type BookingTransferDto {
+  accountHolder: String!
+  accountNumber: String!
+  amount: String!
+  bankName: String!
+  qrPayload: String!
+  reference: String!
+}
+
+type BookingTransferStatusDto {
+  available: Boolean!
+  reference: String
+}
+
+type ReceivingBankDto {
+  bin: String!
+  name: String!
+}
+
+type ReceivingAccountDto {
+  accountHolder: String!
+  accountNumber: String!
+  bankBin: String!
+  enabled: Boolean!
+}
+
+input ReceivingAccountInput {
+  accountHolder: String!
+  accountNumber: String!
+  bankBin: String!
+  enabled: Boolean!
+}
+
 type Mutation {
+  adminDeductConduct(input: DeductConductInput!): ID!
+  adminReverseConduct(decisionId: ID!, reason: String!): ID!
+  confirmBookingTransfer(bookingId: ID!): BookingSettlementDto!
+  openBookingTransfer(bookingId: ID!): BookingTransferDto!
+  saveReceivingAccount(input: ReceivingAccountInput!): ReceivingAccountDto!
   acceptEarlyDropoff(quoteId: ID!, revision: String!): EarlyDropoffQuoteDto!
   acceptRecurringInvitation(input: RecurringInvitationActionInput!): RecurringEnrollmentOutcomeView!
   acknowledgeReviewInvitation(invitationId: ID!): Boolean!
@@ -973,6 +1048,11 @@ input PublishRecurringBatchInput {
 }
 
 type Query {
+  adminAccountConduct(page: Int! = 1, role: ConductAccountRole!, userId: ID!): ConductHistory!
+  myConductHistory(page: Int! = 1, role: ConductAccountRole!): ConductHistory!
+  bookingTransferStatus(bookingId: ID!): BookingTransferStatusDto!
+  myReceivingAccount: ReceivingAccountDto
+  receivingBanks: [ReceivingBankDto!]!
   activeTrip(bookingId: ID, tripId: ID!): ActiveTripView!
   adminBookingIncidentReport(messageBefore: ID, reportId: ID!): BookingIncidentReportDetail!
   adminBookingIncidentReports(before: ID, first: Int! = 20): [BookingIncidentReport!]!
