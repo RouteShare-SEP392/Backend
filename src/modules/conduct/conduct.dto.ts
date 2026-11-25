@@ -1,0 +1,39 @@
+import { Field, ID, InputType, Int, ObjectType, registerEnumType } from '@nestjs/graphql';
+import { IsEnum, IsOptional, IsUUID, Length } from 'class-validator';
+
+export enum ConductAccountRole { PASSENGER = 'PASSENGER', DRIVER = 'DRIVER' }
+registerEnumType(ConductAccountRole, { name: 'ConductAccountRole' });
+
+@ObjectType()
+export class ConductDecision {
+  @Field(() => ID) id: string;
+  @Field(() => ConductAccountRole) role: ConductAccountRole;
+  @Field() title: string;
+  @Field() code: string;
+  @Field(() => Int) delta: number;
+  @Field() reason: string;
+  @Field(() => Date) createdAt: Date;
+  @Field(() => Date, { nullable: true }) occurredAt: Date | null;
+  @Field(() => ID, { nullable: true }) reverses: string | null;
+  @Field(() => ID, { nullable: true }) reversedBy: string | null;
+  @Field(() => ID) tripId: string;
+  @Field(() => ID, { nullable: true }) bookingId: string | null;
+}
+
+@ObjectType()
+export class ConductHistory {
+  @Field(() => Int) balance: number;
+  @Field(() => [ConductDecision]) items: ConductDecision[];
+  @Field() hasMore: boolean;
+}
+
+@InputType()
+export class DeductConductInput {
+  @Field(() => ID) @IsUUID() userId: string;
+  @Field(() => ConductAccountRole) @IsEnum(ConductAccountRole) role: ConductAccountRole;
+  @Field(() => ID) @IsUUID() tripId: string;
+  @Field(() => ID, { nullable: true }) @IsOptional() @IsUUID() bookingId?: string;
+  @Field() @Length(3, 3) code: string;
+  @Field() @Length(1, 1000) reason: string;
+  @Field(() => Date, { nullable: true }) @IsOptional() occurredAt?: Date;
+}

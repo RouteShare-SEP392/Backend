@@ -41,3 +41,7 @@ flowchart TD
 - **Host configuration.** EC2 loads Compose and the Nginx template from `/etc/routeshare`. Operators install these files during host setup and update them when infrastructure configuration changes.
 
 See the [configuration checklist](SETUP.md), [CI workflow](../.github/workflows/ci.yml), [deployment workflow](../.github/workflows/deploy.yml) and [SSM document](ssm/RouteShareDeploy.yml).
+
+## AI assistant
+
+The AI-assistant repository publishes a private GHCR image from main. The Backend deployment workflow accepts its commit and digest through a manual dispatch on Backend main. EC2 runs FastAPI in a separate Compose project on the existing Backend Docker network. An assistant deployment shares the host deployment lock and updates only the assistant service. A failed readiness check restores the previous healthy assistant image, and a boot unit restores the saved digest after Backend startup. See the [assistant setup and rollout](SETUP.md#ai-assistant-rollout).

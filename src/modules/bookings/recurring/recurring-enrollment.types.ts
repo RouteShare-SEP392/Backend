@@ -14,7 +14,7 @@ export interface RecurringScope {
 }
 export interface MutationIdentity { clientRequestId: string; expectedVersion: number }
 export interface EnrollmentMutation extends MutationIdentity { enrollmentId: string }
-export type RecurringReasonCode = 'CONSENT_REQUIRED' | 'PASSENGER_SCHEDULE_CONFLICT' | 'SEATS_UNAVAILABLE'
+export type RecurringReasonCode = 'CONSENT_REQUIRED' | 'PASSENGER_SCHEDULE_CONFLICT' | 'SEATS_UNAVAILABLE' | 'CONDUCT_POINTS_EXHAUSTED'
   | 'STOPPED' | 'SKIPPED' | 'EXPIRED' | 'TRIP_TERMINATED' | 'STALE_VERSION' | 'EXISTING_BOOKING';
 export interface DatedScope {
   departureWeekday: number; plannedPickupTime: Date; costPerKm: string; seatsOffered: number; materialScopeChanged: boolean;

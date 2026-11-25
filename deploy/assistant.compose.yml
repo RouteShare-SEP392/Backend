@@ -1,0 +1,23 @@
+services:
+  ai-assistant:
+    image: ${ASSISTANT_IMAGE:?Set the approved GHCR digest}
+    env_file:
+      - path: ${ASSISTANT_ENV_FILE:?Set the assistant runtime environment file}
+        format: raw
+    restart: on-failure
+    cpus: 0.5
+    mem_limit: 256m
+    networks:
+      backend:
+        aliases:
+          - ai-assistant
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+networks:
+  backend:
+    external: true
+    name: routeshare_default

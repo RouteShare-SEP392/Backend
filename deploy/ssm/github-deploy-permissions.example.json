@@ -7,6 +7,7 @@
       "Action": "ssm:SendCommand",
       "Resource": [
         "arn:aws:ssm:ap-southeast-1:<AWS_ACCOUNT_ID>:document/RouteShareDeploy",
+        "arn:aws:ssm:ap-southeast-1:<AWS_ACCOUNT_ID>:document/RouteShareDeployAssistant",
         "arn:aws:ec2:ap-southeast-1:<AWS_ACCOUNT_ID>:instance/<EC2_INSTANCE_ID>"
       ]
     },

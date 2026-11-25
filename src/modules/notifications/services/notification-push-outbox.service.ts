@@ -161,7 +161,7 @@ export class NotificationPushOutboxService {
             body: notice.body,
             data: {
               notificationId: outboxId,
-              ...(isChatNotice(notice.notification_type)
+               ...(['conduct.passenger', 'conduct.driver'].includes(notice.notification_type) || isChatNotice(notice.notification_type)
                 ? { notificationType: notice.notification_type }
                 : {}),
               ...notificationSubject({bookingId: notice.booking_id, tripId: notice.trip_id,

@@ -28,7 +28,7 @@ function setup() {
   };
   const saved: { entity: Function; data: unknown }[] = [];
   const manager = {
-    query: jest.fn().mockResolvedValue([]),
+    query: jest.fn(async (sql: string) => sql.includes('FROM conduct_decisions') ? [{ delta: 0 }] : []),
     findOne: jest.fn(async (entity) =>
       entity.name === 'DriverProfile'
         ? { id: 'profile', userId: 'driver', verificationStatus: 'APPROVED' }

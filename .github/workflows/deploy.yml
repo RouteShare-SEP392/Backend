@@ -1,8 +1,18 @@
-name: Deploy Backend to EC2
+name: Deploy RouteShare to EC2
 on:
   workflow_call:
     inputs:
       digest:
+        required: true
+        type: string
+  workflow_dispatch:
+    inputs:
+      assistant_commit:
+        description: AI-assistant main commit SHA reported by CI
+        required: true
+        type: string
+      digest:
+        description: AI-assistant GHCR digest including sha256 prefix
         required: true
         type: string
 
@@ -27,6 +37,8 @@ jobs:
       INSTANCE_ID: ${{ vars.EC2_INSTANCE_ID }}
       DEPLOY_ROLE_ARN: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
       DIGEST: ${{ inputs.digest }}
+      ASSISTANT_COMMIT: ${{ inputs.assistant_commit }}
+      DEPLOY_ASSISTANT: ${{ inputs.assistant_commit != '' }}
     steps:
       - name: Validate release
         run: |
@@ -40,7 +52,11 @@ jobs:
             exit 1
           fi
           if [[ ! "$DIGEST" =~ ^sha256:[0-9a-f]{64}$ ]]; then
-            echo "::error::The publish job did not supply a valid image digest."
+            echo "::error::Supply a valid image digest from the publish job."
+            exit 1
+          fi
+          if [[ "$DEPLOY_ASSISTANT" == true && ! "$ASSISTANT_COMMIT" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "::error::Supply the full AI-assistant commit SHA."
             exit 1
           fi
       - uses: aws-actions/configure-aws-credentials@v4
@@ -50,12 +66,18 @@ jobs:
       - name: Run deployment and wait
         run: |
           set -euo pipefail
-          params=$(jq -cn --arg rev "$GITHUB_SHA" --arg digest "${DIGEST#sha256:}" \
+          document=RouteShareDeploy
+          release_commit=$GITHUB_SHA
+          if [[ "$DEPLOY_ASSISTANT" == true ]]; then
+            document=RouteShareDeployAssistant
+            release_commit=$ASSISTANT_COMMIT
+          fi
+          params=$(jq -cn --arg rev "$release_commit" --arg digest "${DIGEST#sha256:}" \
             '{ReleaseCommit:[$rev],ImageDigest:[$digest]}')
-          command_id=$(aws ssm send-command --document-name RouteShareDeploy \
+          command_id=$(aws ssm send-command --document-name "$document" \
             --document-version 1 --instance-ids "$INSTANCE_ID" --timeout-seconds 120 \
             --parameters "$params" --query 'Command.CommandId' --output text)
-          echo "SSM command: $command_id · Commit: $GITHUB_SHA · Digest: $DIGEST" >> "$GITHUB_STEP_SUMMARY"
+          echo "SSM command: $command_id · Commit: $release_commit · Digest: $DIGEST" >> "$GITHUB_STEP_SUMMARY"
           deadline=$((SECONDS + 1380))
           while (( SECONDS < deadline )); do
             if status=$(aws ssm get-command-invocation --command-id "$command_id" \

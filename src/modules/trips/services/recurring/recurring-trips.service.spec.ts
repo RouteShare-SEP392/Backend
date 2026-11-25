@@ -42,7 +42,7 @@ describe("atomic recurring confirmation", () => {
       },
     };
     const manager: any = {
-      query: jest.fn(async sql=>sql==='SELECT clock_timestamp() AS now'?[{now:new Date(Date.now())}]:[]),
+      query: jest.fn(async sql=>sql.includes('SUM(delta)')?[{delta:0}]:sql==='SELECT clock_timestamp() AS now'?[{now:new Date(Date.now())}]:[]),
       findOne: jest.fn(async (entity) =>
         entity === RecurringTripTemplate
           ? template
@@ -143,6 +143,18 @@ describe("atomic recurring confirmation", () => {
       manager.save.mock.calls.filter((c) => c[0] === RecurringTripOccurrence),
     ).toHaveLength(2);
     expect(lifecycle.scheduleTripLifecycleJobs).toHaveBeenCalledTimes(2);
+  });
+  it("blocks all selected dates at zero driver points before creating trips", async () => {
+    const { service, manager, publication, lifecycle, input } = setup();
+    const original = manager.query.getMockImplementation();
+    manager.query.mockImplementation((sql: string) => sql.includes('SUM(delta)') ? [{ delta: -12 }] : original(sql));
+    const result = await service.publishRecurringBatch('d', input);
+    expect(result.state).toBe('BLOCKED');
+    for (const localDate of input.dates) {
+      expect(result.outcomes.find((row) => row.localDate === localDate)).toMatchObject({ state: 'BLOCKED', reason: expect.stringContaining('hết điểm tuân thủ tài xế') });
+    }
+    expect(publication.write).not.toHaveBeenCalled();
+    expect(lifecycle.scheduleTripLifecycleJobs).not.toHaveBeenCalled();
   });
   it("checks ownership before returning a cached result", async () => {
     const { service, template, input, publication } = setup({

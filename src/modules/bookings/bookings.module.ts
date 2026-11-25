@@ -1,10 +1,10 @@
 import { BookingWriterService } from "./services/booking-writer.service";
-import { RecurringEnrollmentService } from './services/recurring/recurring-enrollment.service';
-import { RecurringEnrollmentQueryService } from './services/recurring/recurring-enrollment-query.service';
-import { RecurringEnrollmentCancellationService } from './services/recurring/recurring-enrollment-cancellation.service';
-import { RecurringBookingService } from './services/recurring/recurring-booking.service';
-import { RecurringEnrollmentsResolver } from './recurring-enrollments.resolver';
-import { RecurringEnrollmentProcessor } from './queues/recurring-enrollment.processor';
+import { RecurringEnrollmentService } from "./services/recurring/recurring-enrollment.service";
+import { RecurringEnrollmentQueryService } from "./services/recurring/recurring-enrollment-query.service";
+import { RecurringEnrollmentCancellationService } from "./services/recurring/recurring-enrollment-cancellation.service";
+import { RecurringBookingService } from "./services/recurring/recurring-booking.service";
+import { RecurringEnrollmentsResolver } from "./recurring-enrollments.resolver";
+import { RecurringEnrollmentProcessor } from "./queues/recurring-enrollment.processor";
 import { RecurringTripEnrollment } from "./entities/recurring-trip-enrollment.entity";
 import { RecurringTripEnrollmentException } from "./entities/recurring-trip-enrollment-exception.entity";
 import { RecurringTripEnrollmentOccurrence } from "./entities/recurring-trip-enrollment-occurrence.entity";
@@ -15,6 +15,7 @@ import { BookingOperationService } from "./services/booking-operation.service";
 import { FinalizedFareService } from "./services/finalized-fare.service";
 import { JourneyFareService } from "./services/journey-fare.service";
 import { BookingReceiptService } from "./services/booking-receipt.service";
+import { DirectBankTransferService } from "./services/direct-bank-transfer.service";
 import { EarlyDropoffService } from "./services/early-dropoff.service";
 import { TripInterruptionService } from "./services/journey/trip-interruption.service";
 import { TripJourneyOperationService } from "./services/journey/trip-journey-operation.service";
@@ -71,6 +72,7 @@ import { RepeatPassengerPreferencesService } from "./services/repeat-passenger-p
     FinalizedFareService,
     JourneyFareService,
     BookingReceiptService,
+    DirectBankTransferService,
     EarlyDropoffService,
     TripInterruptionService,
     TripJourneyOperationService,

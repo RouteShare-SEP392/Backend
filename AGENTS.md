@@ -30,6 +30,7 @@
 ## Backend architecture and security
 
 - Deploy the GHCR digest published by protected-main CI through GitHub Actions and SSM. EC2 uses host-installed Compose and Nginx configuration under /etc/routeshare and reads runtime secrets from Parameter Store using its instance role. See deploy/README.md.
+- Deploy the AI assistant by digest with a separate Compose project on the Backend network, using the shared EC2 deployment lock. Keep provider secrets in the assistant runtime parameter and restore the last healthy release after a failed update or reboot. See deploy/SETUP.md.
 
 - Keep module services and their unit tests in `src/modules/<module>/services/`; keep queue processors in `queues/`.
 - Use a NestJS/GraphQL code-first modular monolith with TypeORM/PostgreSQL/PostGIS. Keep resolvers thin; business logic belongs in services/domain engines.
@@ -119,6 +120,7 @@
 - Voluntary early exit requires passenger consent to the point/amount/retained booked-route obligation plus driver exit confirmation. Remaining-interval base obligations cover later passengers even if unpaid; charge only uncovered costs, possibly zero. Distinguish financial obligations from physical occupancy and receipts; see master context.
 - Zero covered bookings require no receipt and add no duplicate platform fee. Breakdown waives onboard bookings only; preserve previously alighted finalized debts, including uncollected amounts, without automatic fault/refund.
 - Keep app labels short. Driver fee-remittance and provider integrations are deferred; no wallet/escrow or overdue publishing restriction is included.
+- Direct VietQR is not a payment provider: snapshot the destination on first QR creation, preserve finalized fares, and accept transfer receipts only from the owner driver.
 - Snapshot payable rounding on new bookings. Round to the nearest 100 VND after fees and discounts; keep prior settlement policy and per-kilometer rates. Apply the additive rounding migration before deploying booking writers.
 - Apply the additive settlement migration before upgraded writers; retain legacy behavior for existing versionless active trips. Native two-device acceptance remains required; do not imply the application/cloud DB was migrated.
 

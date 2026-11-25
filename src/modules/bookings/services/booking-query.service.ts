@@ -14,7 +14,7 @@ import {
 import { BookingListScope } from "../enums/booking-list-scope.enum";
 
 const FIELDS = `CASE WHEN b.fare_status<>'FINALIZED' THEN 'UNFINALIZED' WHEN b.no_payment_reason IS NOT NULL OR b.total_amount=0 THEN 'NOT_REQUIRED' WHEN b.receipt_confirmed_at IS NOT NULL THEN 'RECEIVED' ELSE 'UNCONFIRMED' END AS "collectionState",
- b.receipt_confirmed_at AS "receiptConfirmedAt",b.no_payment_reason AS "exemptionReason",coalesce(t.journey_fare_policy_version,0)=2 AS "supportsDropoffSettlement",
+ b.receipt_confirmed_at AS "receiptConfirmedAt",b.receipt_method AS "receiptMethod",b.no_payment_reason AS "exemptionReason",coalesce(t.journey_fare_policy_version,0)=2 AS "supportsDropoffSettlement",
  b.fare_status AS "fareStatus",b.total_amount AS "totalAmount",b.cancellation_reason_code AS "cancellationReasonCode",
  b.cancellation_explanation AS "cancellationExplanation",
  b.base_amount AS "baseAmount", b.discount_percent AS "discountPercent", b.discount_amount AS "discountAmount",
@@ -58,7 +58,7 @@ function parseCursor(after?: string): [string, string] | null {
   }
 }
 
-function actorFields(actorParameter:string):string {
+function actorFields(actorParameter: string): string {
   return `${FIELDS},
     CASE WHEN t.driver_id=${actorParameter} THEN b.platform_fee END AS "platformFee",
     CASE WHEN t.driver_id=${actorParameter} THEN b.discount_source END AS "discountSource",

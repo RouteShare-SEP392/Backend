@@ -447,6 +447,7 @@ export class TripChangeService {
           ownerId,
           prepared,
           policy,
+          'REPLACEMENT',
         );
         created.push(
           ...(await this.effects.cancelState(

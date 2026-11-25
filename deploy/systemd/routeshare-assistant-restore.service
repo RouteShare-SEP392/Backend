@@ -1,0 +1,13 @@
+[Unit]
+Description=Restore the last healthy RouteShare AI assistant release after boot
+Requires=routeshare-restore.service
+After=routeshare-restore.service
+ConditionPathExists=/var/lib/routeshare/assistant-applied
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/routeshare-deploy-assistant --restore
+TimeoutStartSec=5min
+
+[Install]
+WantedBy=multi-user.target

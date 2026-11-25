@@ -1,5 +1,16 @@
 import { Args, Float, ID, Mutation, Query, Resolver } from "@nestjs/graphql";
-import { UseGuards } from "@nestjs/common";
+import { ParseUUIDPipe, UseGuards } from "@nestjs/common";
+import {
+  BookingTransferDto,
+  BookingTransferStatusDto,
+  ReceivingAccountDto,
+  ReceivingAccountInput,
+  ReceivingBankDto,
+} from "./dto/direct-bank-transfer.dto";
+import {
+  DirectBankTransferService,
+  RECEIVING_BANKS,
+} from "./services/direct-bank-transfer.service";
 import { CurrentUser } from "../../common/decorators/current-user.decorator";
 import { GqlJwtGuard } from "../../common/guards/gql-jwt.guard";
 import { BookingOperationService } from "./services/booking-operation.service";
@@ -20,7 +31,49 @@ export class BookingOperationsResolver {
     private readonly receipts: BookingReceiptService,
     private readonly early: EarlyDropoffService,
     private readonly interruptions: TripInterruptionService,
+    private readonly transfers: DirectBankTransferService,
   ) {}
+  @Query(() => [ReceivingBankDto])
+  receivingBanks() {
+    return RECEIVING_BANKS;
+  }
+
+  @Query(() => ReceivingAccountDto, { nullable: true })
+  myReceivingAccount(@CurrentUser("id") actor: string) {
+    return this.transfers.account(actor);
+  }
+
+  @Mutation(() => ReceivingAccountDto)
+  saveReceivingAccount(
+    @CurrentUser("id") actor: string,
+    @Args("input") input: ReceivingAccountInput,
+  ) {
+    return this.transfers.save(actor, input);
+  }
+
+  @Query(() => BookingTransferStatusDto)
+  bookingTransferStatus(
+    @CurrentUser("id") actor: string,
+    @Args("bookingId", { type: () => ID }, ParseUUIDPipe) id: string,
+  ) {
+    return this.transfers.status(actor, id);
+  }
+
+  @Mutation(() => BookingTransferDto)
+  openBookingTransfer(
+    @CurrentUser("id") actor: string,
+    @Args("bookingId", { type: () => ID }, ParseUUIDPipe) id: string,
+  ) {
+    return this.transfers.open(actor, id);
+  }
+
+  @Mutation(() => BookingSettlementDto)
+  confirmBookingTransfer(
+    @CurrentUser("id") actor: string,
+    @Args("bookingId", { type: () => ID }, ParseUUIDPipe) id: string,
+  ) {
+    return this.receipts.confirmTransfer(actor, id);
+  }
   @Mutation(() => Boolean)
   interruptTripForBreakdown(
     @CurrentUser("id") actor: string,

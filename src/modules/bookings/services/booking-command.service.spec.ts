@@ -19,9 +19,14 @@ describe("BookingCommandService.create", () => {
     seatsBooked: 1,
     acceptedPickupTime: new Date("2030-01-01T01:20:00Z"),
   };
-  function creationFixture(plannedAt = new Date("2030-01-01T01:20:00Z"), seatsOffered = 3) {
+  function creationFixture(
+    plannedAt = new Date("2030-01-01T01:20:00Z"),
+    seatsOffered = 3,
+    conductDelta = 0,
+  ) {
     const save = jest.fn(async (value) => value);
     const query = jest.fn(async (sql: string) => {
+      if (sql.includes('SUM(delta)')) return [{ delta: conductDelta }];
       if (sql.includes("clock_timestamp"))
         return [{ now: new Date("2030-01-01T00:00:00Z") }];
       if (sql.includes("cost_per_km"))
@@ -98,6 +103,13 @@ describe("BookingCommandService.create", () => {
     await expect(service.create("passenger", { ...input, seatsBooked: 2 } as never)).rejects.toThrow(/ghế|chỗ/i);
     expect(save).not.toHaveBeenCalled();
     expect(queue.enqueueCreated).not.toHaveBeenCalled();
+  });
+
+  it('does not create a new booking or notification at zero passenger points', async () => {
+    const { service, save, queue } = creationFixture(undefined, 3, -12);
+    await expect(service.create('passenger', input as never)).rejects.toMatchObject({ code: 'CONDUCT_POINTS_EXHAUSTED' });
+    expect(save).not.toHaveBeenCalled();
+    expect(queue.persistForBoth).not.toHaveBeenCalled();
   });
   it("persists notification intent inside the creation transaction and rolls back on failure", async () => {
     const { service, queue } = creationFixture();
