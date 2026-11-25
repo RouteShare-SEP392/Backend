@@ -1,0 +1,113 @@
+import {
+  Field,
+  GraphQLISODateTime,
+  ID,
+  InputType,
+  Int,
+  ObjectType,
+} from "@nestjs/graphql";
+import { IsOptional, IsString, IsUUID, MaxLength } from "class-validator";
+
+@InputType()
+export class SubmitSupportCaseInput {
+  @Field(() => ID, { nullable: true })
+  @IsOptional()
+  @IsUUID()
+  bookingId?: string;
+  @Field(() => ID, { nullable: true }) @IsOptional() @IsUUID() tripId?: string;
+  @Field(() => ID) @IsUUID() clientRequestId: string;
+  @Field() @IsString() @MaxLength(80) issueKey: string;
+  @Field() @IsString() @MaxLength(2000) answer: string;
+}
+
+@ObjectType()
+export class SupportSubjectSummary {
+  @Field() departure: string;
+  @Field(() => String, { nullable: true }) pickup: string | null;
+  @Field(() => String, { nullable: true }) dropoff: string | null;
+  @Field() role: string;
+}
+
+@ObjectType()
+export class SupportCase {
+  @Field(() => ID) id: string;
+  @Field(() => ID, { nullable: true }) bookingId: string | null;
+  @Field(() => ID, { nullable: true }) tripId: string | null;
+  @Field() issueLabel: string;
+  @Field() prompt: string;
+  @Field() answer: string;
+  @Field() status: string;
+  @Field(() => GraphQLISODateTime) createdAt: Date;
+  @Field(() => [SupportResponse]) responses: SupportResponse[];
+  @Field(() => SupportSubjectSummary) subject: SupportSubjectSummary;
+}
+
+@ObjectType()
+export class SupportResponse {
+  @Field() response: string;
+  @Field(() => GraphQLISODateTime) createdAt: Date;
+}
+
+@ObjectType()
+export class AdminSupportCase extends SupportCase {
+  @Field(() => ID) reporterId: string;
+  @Field(() => ID, { nullable: true }) assignedAdminId: string | null;
+  @Field() handlingIssueKey: string;
+  @Field(() => Int) priority: number;
+}
+
+@ObjectType()
+export class SupportHandlingEvent {
+  @Field() kind: string;
+  @Field(() => ID) actorId: string;
+  @Field(() => String, { nullable: true }) response: string | null;
+  @Field(() => String, { nullable: true }) internalNote: string | null;
+  @Field(() => ID, { nullable: true }) relatedCaseId: string | null;
+  @Field(() => GraphQLISODateTime) createdAt: Date;
+}
+
+@ObjectType()
+export class AdminSupportCaseDetail extends AdminSupportCase {
+  @Field(() => String, { nullable: true }) reporterName: string | null;
+  @Field(() => String, { nullable: true }) callbackPhone: string | null;
+  @Field(() => [SupportHandlingEvent]) history: SupportHandlingEvent[];
+  @Field(() => [SupportJourneyEvent]) journeyEvents: SupportJourneyEvent[];
+  @Field(() => [SupportEvidenceMessage]) messages: SupportEvidenceMessage[];
+  @Field(() => [SupportEvidenceMessage])
+  savedEvidence: SupportEvidenceMessage[];
+  @Field(() => String, { nullable: true }) finalizedFare: string | null;
+  @Field(() => GraphQLISODateTime, { nullable: true })
+  receiptConfirmedAt: Date | null;
+  @Field(() => [ID]) relatedCaseIds: string[];
+  @Field(() => [SupportRelatedBooking])
+  relatedBookings: SupportRelatedBooking[];
+}
+
+@ObjectType()
+export class SupportRelatedBooking {
+  @Field(() => ID) id: string;
+  @Field() passengerName: string;
+  @Field() pickup: string;
+  @Field() dropoff: string;
+  @Field(() => GraphQLISODateTime) plannedPickupAt: Date;
+}
+
+@ObjectType()
+export class SupportAdmin {
+  @Field(() => ID) id: string;
+  @Field() name: string;
+}
+
+@ObjectType()
+export class SupportJourneyEvent {
+  @Field() kind: string;
+  @Field(() => GraphQLISODateTime) occurredAt: Date;
+}
+
+@ObjectType()
+export class SupportEvidenceMessage {
+  @Field(() => ID) id: string;
+  @Field(() => ID, { nullable: true }) senderId: string | null;
+  @Field(() => String, { nullable: true }) body: string | null;
+  @Field(() => GraphQLISODateTime) createdAt: Date;
+}

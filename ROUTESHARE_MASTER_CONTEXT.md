@@ -98,1005 +98,79 @@ AI assistant: NestJS owns dialogue, Redis sessions, authenticated reads and dura
 
 ---
 
-## 4. DATABASE DESIGN (DBML; not an initialization script)
+## 4. DATABASE DESIGN
 
-This diagram includes implemented structures and future product design (for example payments, settlements and recurring templates). It is not an executable PostgreSQL bootstrap or a replacement for migration history. Runtime columns, SQL types, composite constraints, partial indexes and triggers are defined by Backend migrations and entities.
+Use the [RouteShare PostgreSQL ERD](docs/database-schema.dbml) as the canonical DBML for documentation. It groups identity and vehicles, journey operations, bookings and fares, reviews, recurring trips, chat, support and notifications.
 
-For an existing/restored database, back up first, inspect the recorded TypeORM migrations, and apply only pending migrations from the Backend repository. Do not copy this diagram over existing tables, enable synchronization, or mark migrations as applied to bypass a mismatch. A database created manually from DBML must be reconciled before running upgrades; the current migration chain assumes its original base schema (including users), not a completely empty database.
+The support group contains booking and enrollment conversation reports and post-trip support cases. Trip interruption records belong to journey operations. Cash receipt confirmations are stored on bookings.
 
-See `Backend/docs/database-schema-and-upgrade.md` in the workspace (`docs/database-schema-and-upgrade.md` inside Backend) for commands and read-only verification. The latest migration covered here is `1793155200000-AddNotificationPushOutbox`; it follows active-trip/journey migrations.
+The configured database also contains payment and old push tables whose provenance and runtime use require verification: `payments`, `payment_transactions`, `payos_payment_attempts`, `push_requests` and `push_deliveries`. The ERD covers the verified application model.
 
-Active notifications use transactional `notifications`, `notification_push_outbox`, `notification_push_devices` and audit-only `notification_push_replays`, with BullMQ/Redis dispatch. `notification_outbox` is retired; older RabbitMQ audit tables may remain only when preserved by the retirement migration. They are not active queues and must not be recreated from an old diagram.
+Use the [database upgrade and verification guide](docs/database-schema-and-upgrade.md) for migration procedures. The Backend migration chain and entities define the runtime schema. Use DBML for diagramming and documentation.
 
-```dbml
-// =====================================================
-// 1. ENUMS
-// =====================================================
+### Journey and booking
 
-enum user_role {
-  ADMIN
-  USER
-}
-
-enum user_status {
-  ACTIVE
-  SUSPENDED
-  DEACTIVATED
-}
-
-enum gender {
-  MALE
-  FEMALE
-  OTHER
-}
-
-enum chattiness_level {
-  QUIET
-  TALKATIVE
-  VERY_CHATTY
-}
-
-enum luggage_capacity {
-  NO_LUGGAGE
-  SMALL
-  MEDIUM
-  LARGE
-}
-
-enum vehicle_type {
-  CAR_4_SEATS
-  CAR_7_SEATS
-  MOTORBIKE
-}
-
-enum verification_status {
-  NOT_SUBMITTED
-  PENDING
-  APPROVED
-  REJECTED
-}
-
-enum driver_verification_type {
-  IDENTITY_CARD
-  DRIVER_LICENSE
-}
-
-enum license_class {
-  A1
-  A2
-  A
-  B1
-  B2
-  B
-  C
-  D
-  E
-}
-
-enum vehicle_verification_type {
-  VEHICLE_REGISTRATION
-}
-
-enum trip_status {
-  DRAFT
-  PUBLISHED
-  IN_PROGRESS
-  COMPLETED
-  CANCELLED
-  EXPIRED
-}
-
-enum stop_type {
-  ORIGIN
-  INTERMEDIATE_STOP
-  DESTINATION
-}
-
-enum recurring_trip_status {
-  ACTIVE
-  PAUSED
-  CANCELLED
-  COMPLETED
-}
-
-enum booking_status {
-  PENDING
-  CONFIRMED
-  REJECTED
-  CANCELLED
-  COMPLETED
-  EXPIRED
-}
-
-enum booking_fare_status {
-  ESTIMATED
-  FINALIZED
-}
-
-enum discount_source {
-  NONE
-  WISHLIST
-}
-
-enum booking_stop_event_type {
-  BOARD
-  ALIGHT
-}
-
-enum payment_status {
-  PENDING
-  PAID
-  PARTIALLY_REFUNDED
-  REFUNDED
-  FAILED
-  CANCELLED
-}
-
-enum payment_method {
-  MOMO
-  VNPAY
-  VIETQR
-  CASH
-}
-
-enum payment_provider {
-  MOMO
-  VNPAY
-  VIETQR
-  NONE
-}
-
-enum payment_transaction_type {
-  PAYMENT_REQUEST
-  PAYMENT_CALLBACK
-  REFUND_REQUEST
-  REFUND_CALLBACK
-  CANCEL_REQUEST
-  CANCEL_CALLBACK
-  OTHER
-}
-
-enum payment_transaction_status {
-  PENDING
-  SUCCESS
-  FAILED
-  CANCELLED
-}
-
-enum settlement_status {
-  PENDING
-  PROCESSING
-  SETTLED
-  FAILED
-  CANCELLED
-}
-
-enum review_role {
-  AS_DRIVER
-  AS_PASSENGER
-}
-
-enum report_status {
-  OPEN
-  UNDER_REVIEW
-  RESOLVED
-  REJECTED
-}
-
-enum violation_type {
-  NO_SHOW_WITH_PASSENGERS
-  EXPIRED_WITHOUT_PASSENGERS
-  LATE_CANCELLATION
-  PASSENGER_REPORT
-}
-
-enum penalty_action {
-  NONE
-  WARNING_SENT
-  SUSPENDED_24H
-  SUSPENDED_72H
-  REVOKED_DRIVER_LICENSE
-}
-
-// =====================================================
-// 2. USER & PREFERENCES
-// =====================================================
-
-Table users {
-  id uuid [pk]
-  phone varchar [unique, not null]
-  email varchar [unique]
-  password_hash varchar [not null]
-  full_name varchar [not null]
-  avatar_url varchar
-  bio text
-  date_of_birth date
-  gender gender
-  role user_role [not null, default: 'USER']
-  status user_status [not null, default: 'ACTIVE']
-  rating_as_driver decimal(3,2) [default: 5.00]
-  rating_as_passenger decimal(3,2) [default: 5.00]
-  total_rides_as_driver int [default: 0]
-  total_rides_as_passenger int [default: 0]
-  is_phone_verified boolean [default: false]
-  is_identity_verified boolean [default: false]
-  created_at timestamp [default: `now()`]
-  updated_at timestamp [default: `now()`]
-}
-
-Table user_preferences {
-  id uuid [pk]
-  user_id uuid [unique, not null]
-  chattiness chattiness_level [default: 'TALKATIVE']
-  music_preference text
-  smoking_allowed boolean [default: false]
-  pets_allowed boolean [default: false]
-  updated_at timestamp [default: `now()`]
-}
-
-// =====================================================
-// 3. DRIVER PROFILE & VERIFICATION
-// =====================================================
-
-Table driver_profiles {
-  id uuid [pk]
-  user_id uuid [unique, not null]
-  no_show_strike_count int [not null, default: 0]
-  suspended_until timestamp
-  created_at timestamp [default: `now()`]
-  updated_at timestamp [default: `now()`]
-}
-
-Table driver_verifications {
-  id uuid [pk]
-  driver_profile_id uuid [not null]
-  type driver_verification_type [not null]
-  license_class license_class // required if type == DRIVER_LICENSE (A1, A2, A, B1, B2, B, C, D, E)
-  document_number varchar [not null]
-  front_photo_url varchar [not null]
-  back_photo_url varchar
-  expiry_date date
-  status verification_status [not null, default: 'PENDING']
-  reject_reason text
-  reviewed_by uuid
-  reviewed_at timestamp
-  created_at timestamp [default: `now()`]
-  updated_at timestamp [default: `now()`]
-
-  indexes {
-    driver_profile_id
-    type
-    status
-  }
-}
-
-// =====================================================
-// 4. VEHICLES & VEHICLE VERIFICATION
-// =====================================================
-
-Table vehicles {
-  id uuid [pk]
-  owner_id uuid [not null]
-  make varchar [not null]
-  model varchar [not null]
-  color varchar [not null]
-  plate_number varchar [unique, not null]
-  vehicle_type vehicle_type [not null, default: 'CAR_4_SEATS']
-  seat_capacity int [not null]
-  photo_url varchar
-  created_at timestamp [default: `now()`]
-  updated_at timestamp [default: `now()`]
-
-  indexes {
-    owner_id
-  }
-}
-
-Table vehicle_verifications {
-  id uuid [pk]
-  vehicle_id uuid [not null]
-  type vehicle_verification_type [not null, default: 'VEHICLE_REGISTRATION']
-  document_number varchar [not null]
-  front_photo_url varchar [not null]
-  back_photo_url varchar
-  expiry_date date
-  status verification_status [not null, default: 'PENDING']
-  reject_reason text
-  reviewed_by uuid
-  reviewed_at timestamp
-  created_at timestamp [default: `now()`]
-  updated_at timestamp [default: `now()`]
-
-  indexes {
-    vehicle_id
-    type
-    status
-  }
-}
-
-// =====================================================
-// 5. DRIVER -> PASSENGER WISHLIST DISCOUNT
-// =====================================================
-
-Table driver_passenger_preferences {
-  id uuid [pk]
-  driver_id uuid [not null]
-  passenger_id uuid [not null]
-  discount_percent decimal(5,2) [not null, default: 0.00]
-  is_active boolean [not null, default: true]
-  created_at timestamp [default: `now()`]
-  updated_at timestamp [default: `now()`]
-
-  indexes {
-    (driver_id, passenger_id) [unique]
-    driver_id
-    passenger_id
-  }
-}
-
-// =====================================================
-// 6. WEEKLY RECURRING TRIPS TEMPLATES
-// =====================================================
-
-Table recurring_trip_series {
-  id uuid [pk]
-  driver_id uuid [not null]
-  default_vehicle_id uuid
-  default_cost_per_km decimal(10,2) [not null]
-  total_seats_offered int [not null]
-  available_seats int [not null] // Legacy compatibility; interval reservations are authoritative
-  luggage_allowed luggage_capacity [not null, default: 'MEDIUM']
-  is_instant_booking boolean [not null, default: false]
-  departure_time time [not null]
-  timezone varchar(50) [not null, default: 'Asia/Ho_Chi_Minh']
-  start_date date [not null]
-  end_date date
-  status recurring_trip_status [not null, default: 'ACTIVE']
-  driver_notes text
-  created_at timestamp [default: `now()`]
-  updated_at timestamp [default: `now()`]
-
-  indexes {
-    driver_id
-    status
-  }
-}
-
-Table recurring_trip_weekdays {
-  recurring_series_id uuid [not null]
-  weekday int [not null] // 1 = Monday ... 7 = Sunday
-
-  indexes {
-    (recurring_series_id, weekday) [pk]
-  }
-}
-
-Table recurring_trip_stops {
-  id uuid [pk]
-  recurring_series_id uuid [not null]
-  sequence_order int [not null]
-  stop_name varchar [not null]
-  stop_address text [not null]
-  stop_type stop_type [not null]
-  location "geometry(Point, 4326)" [not null]
-  arrival_offset_minutes int [not null]
-  departure_offset_minutes int [not null]
-
-  indexes {
-    (recurring_series_id, sequence_order) [unique]
-  }
-}
-
-// =====================================================
-// 7. CONCRETE TRIPS, STOPS & ROUTE
-// =====================================================
-
-Table trips {
-  id uuid [pk]
-  driver_id uuid [not null]
-  vehicle_id uuid [not null]
-  recurring_series_id uuid // NULL = one-off, NOT NULL = from recurring template
-  departure_time timestamp [not null]
-  estimated_arrival_time timestamp [not null]
-  total_seats_offered int [not null]
-  luggage_allowed luggage_capacity [not null, default: 'MEDIUM']
-  is_instant_booking boolean [not null, default: false]
-  route_polyline text
-  route_geometry "geometry(LineString, 4326)"
-  total_distance_km decimal(6,2) [not null]
-  total_duration_minutes int [not null] // Includes rest time
-  max_stop_wait_minutes_snapshot int // NULL for older trips; limit in effect at publication
-  status trip_status [not null, default: 'PUBLISHED']
-  driver_notes text
-  cancellation_reason text
-  cancelled_by uuid
-  created_at timestamp [default: `now()`]
-  updated_at timestamp [default: `now()`]
-
-  indexes {
-    driver_id
-    vehicle_id
-    recurring_series_id
-    departure_time
-    status
-  }
-}
-
-Table trip_route_legs {
-  id uuid [pk]
-  trip_id uuid [not null]
-  sequence_order int [not null]
-  distance_meters int [not null]
-  duration_seconds int [not null]
-  geometry "geometry(LineString, 4326)" [not null]
-  indexes { (trip_id, sequence_order) [unique] }
-}
-
-Table trip_stops {
-  id uuid [pk]
-  trip_id uuid [not null]
-  sequence_order int [not null]
-  stop_name varchar [not null]
-  stop_address text [not null]
-  stop_type stop_type [not null]
-  latitude decimal(10,7) [not null]
-  longitude decimal(10,7) [not null]
-  location "geometry(Point, 4326)" [not null]
-  planned_arrival_time timestamp [not null]
-  planned_departure_time timestamp [not null]
-
-  indexes {
-    (trip_id, sequence_order) [unique]
-  }
-}
-
-Table trip_legs {
-  id uuid [pk]
-  trip_id uuid [not null]
-  route_leg_id uuid [unique, not null]
-  from_stop_id uuid [not null]
-  to_stop_id uuid [not null]
-  sequence_order int [not null]
-  distance_meters int [not null]
-  cost_per_km decimal(10,2) [not null]
-  segment_cost decimal(12,2) [not null]
-
-  indexes {
-    (trip_id, sequence_order) [unique]
-    (trip_id, id) [unique]
-  }
-}
-
-Table trip_pricing {
-  id uuid [pk]
-  trip_id uuid [unique, not null]
-  base_cost_per_km decimal(10,2) [not null]
-  total_estimated_fare decimal(12,2) [not null]
-}
-
-// =====================================================
-// 8. BOOKINGS & DYNAMIC COST SHARING
-// =====================================================
-
-Table bookings {
-  id uuid [pk]
-  client_request_id uuid [not null]
-  request_fingerprint varchar(64) [not null]
-  transition_version int [not null, default: 1]
-  booking_code varchar [unique, not null]
-  trip_id uuid [not null]
-  passenger_id uuid [not null]
-  pickup_trip_leg_id uuid [not null]
-  pickup_fraction decimal(12,9) [not null]
-  pickup_location "geometry(Point, 4326)" [not null]
-  pickup_label text [not null]
-  planned_pickup_time timestamp [not null]
-  dropoff_trip_leg_id uuid [not null]
-  dropoff_fraction decimal(12,9) [not null]
-  dropoff_location "geometry(Point, 4326)" [not null]
-  dropoff_label text [not null]
-  planned_dropoff_time timestamp [not null]
-  seats_booked int [not null, default: 1]
-  fare_status booking_fare_status [not null, default: 'ESTIMATED']
-  estimated_total_amount decimal(12,2)
-  base_amount decimal(12,2)
-  discount_source discount_source [not null, default: 'NONE']
-  discount_percent decimal(5,2) [not null, default: 0.00]
-  discount_amount decimal(12,2) [not null, default: 0.00]
-  platform_fee decimal(12,2)
-  total_amount decimal(12,2)
-  driver_earnings decimal(12,2)
-  status booking_status [not null, default: 'PENDING']
-  rejection_reason_code varchar(32) // NULL, DRIVER_DECLINED or SEATS_UNAVAILABLE
-  driver_rejection_explanation varchar(200)
-  cancellation_reason text
-  cancelled_by uuid
-  requested_at timestamp [default: `now()`]
-  confirmed_at timestamp
-  cancelled_at timestamp
-  completed_at timestamp
-  expires_at timestamp
-
-  indexes {
-    (passenger_id, client_request_id) [unique]
-    trip_id
-    passenger_id
-    status
-    fare_status
-  }
-}
-
-Table booking_segments {
-  id uuid [pk]
-  booking_id uuid [not null]
-  trip_id uuid [not null] // composite FK keeps booking and trip leg on the same trip
-  trip_leg_id uuid [not null]
-  start_fraction decimal(12,9) [not null]
-  end_fraction decimal(12,9) [not null]
-  seats_booked int [not null]
-  segment_amount decimal(12,2) [not null, default: 0.00]
-  finalized_at timestamp
-
-  indexes {
-    (booking_id, trip_leg_id) [unique]
-    trip_leg_id
-  }
-}
-
-Table booking_stop_events {
-  id uuid [pk]
-  booking_id uuid [not null]
-  trip_leg_id uuid [not null]
-  route_fraction decimal(12,9) [not null]
-  location "geometry(Point, 4326)" [not null]
-  event_type booking_stop_event_type [not null] // BOARD, ALIGHT
-  occurred_at timestamp [not null, default: `now()`]
-  created_at timestamp [not null, default: `now()`]
-  created_by uuid [not null]
-  notes text
-
-  indexes {
-    booking_id
-    trip_leg_id
-    event_type
-    occurred_at
-  }
-}
-
-// =====================================================
-// 9. PAYMENT & SETTLEMENTS
-// =====================================================
-
-Table payments {
-  id uuid [pk]
-  booking_id uuid [unique, not null]
-  payer_id uuid [not null]
-  payee_id uuid [not null]
-  amount decimal(12,2) [not null]
-  platform_fee decimal(12,2) [not null, default: 0.00]
-  net_amount decimal(12,2) [not null]
-  method payment_method [not null, default: 'MOMO']
-  provider payment_provider [not null, default: 'MOMO']
-  status payment_status [not null, default: 'PENDING']
-  transaction_reference varchar
-  paid_at timestamp
-  failed_at timestamp
-  refunded_at timestamp
-  created_at timestamp [default: `now()`]
-  updated_at timestamp [default: `now()`]
-
-  indexes {
-    payer_id
-    payee_id
-    status
-    transaction_reference
-  }
-}
-
-Table payment_transactions {
-  id uuid [pk]
-  payment_id uuid [not null]
-  provider payment_provider [not null, default: 'MOMO']
-  type payment_transaction_type [not null]
-  status payment_transaction_status [not null]
-  amount decimal(12,2) [not null]
-  partner_code varchar
-  order_id varchar
-  request_id varchar
-  transaction_id varchar
-  result_code int
-  response_message text
-  signature_verified boolean [not null, default: false]
-  idempotency_key varchar
-  created_at timestamp [default: `now()`]
-  completed_at timestamp
-
-  indexes {
-    payment_id
-    provider
-    type
-    status
-    order_id
-    request_id
-    transaction_id
-    (provider, idempotency_key) [unique]
-  }
-}
-
-Table settlements {
-  id uuid [pk]
-  payment_id uuid [not null]
-  driver_id uuid [not null]
-  gross_amount decimal(12,2) [not null]
-  platform_fee decimal(12,2) [not null]
-  net_amount decimal(12,2) [not null]
-  status settlement_status [not null, default: 'PENDING']
-  provider_transaction_id varchar
-  settled_at timestamp
-  created_at timestamp [default: `now()`]
-  updated_at timestamp [default: `now()`]
-
-  indexes {
-    payment_id
-    driver_id
-    status
-    provider_transaction_id
-  }
-}
-
-// =====================================================
-// 10. REVIEWS, CHAT, SAFETY & REPORTS
-// =====================================================
-
-Table reviews {
-  id uuid [pk]
-  trip_id uuid [not null]
-  booking_id uuid [not null]
-  reviewer_id uuid [not null]
-  reviewee_id uuid [not null]
-  role review_role [not null]
-  rating int [not null]
-  comment text
-  feedback_codes jsonb [not null, default: '[]']
-  driving_safety_score int
-  created_at timestamp [default: `now()`]
-
-  indexes {
-    (booking_id, reviewer_id) [unique]
-    (reviewer_id, created_at, id)
-    reviewee_id
-  }
-}
-
-Table booking_chat_conversations {
-  id uuid [pk]
-  booking_id uuid [unique]
-  enrollment_id uuid [unique]
-  send_cutoff_at timestamptz
-  created_at timestamptz [not null]
-  Note: 'Exactly one booking or enrollment subject. Ownership derives from the subject.'
-}
-
-Table booking_chat_messages {
-  position bigint [pk, increment]
-  id uuid [not null, unique]
-  conversation_id uuid [not null]
-  sender_id uuid
-  client_request_id uuid
-  body text
-  milestone varchar(32)
-  created_at timestamptz [not null]
-  expires_at timestamptz [not null]
-  indexes {
-    (conversation_id, sender_id, client_request_id) [unique]
-    (conversation_id, milestone) [unique]
-    (conversation_id, position)
-    (expires_at, position)
-    (sender_id, created_at)
-  }
-  Note: 'Participant messages require sender/request/body. System milestones require milestone only. Sender-time index is partial for participant messages.'
-}
-
-Table booking_chat_read_positions {
-  conversation_id uuid [not null]
-  account_id uuid [not null]
-  through_position bigint [not null]
-  indexes {
-    (conversation_id, account_id) [pk]
-  }
-}
-
-Table chat_push_deliveries {
-  id uuid [pk]
-  message_id uuid [not null]
-  recipient_id uuid [not null]
-  token_id uuid [not null]
-  token_fingerprint text [not null]
-  state text [not null, default: 'PENDING']
-  attempts integer [not null, default: 0]
-  available_at timestamptz [not null]
-  expires_at timestamptz [not null]
-  lease_until timestamptz
-  fence uuid
-  indexes {
-    (message_id, token_id) [unique]
-    (available_at, id)
-  }
-  Note: 'Transient per-device chat push delivery. Due index is partial for pending/leased rows. Token ID and fingerprint remain immutable delivery evidence.'
-}
-
-Table booking_incident_reports {
-  id uuid [pk]
-  booking_id uuid
-  enrollment_id uuid
-  reporter_id uuid [not null]
-  client_request_id uuid [not null]
-  description text [not null]
-  created_at timestamptz [not null]
-  indexes {
-    (reporter_id, client_request_id) [unique]
-    (created_at, id)
-  }
-  Note: 'Exactly one booking or enrollment subject.'
-}
-
-Table booking_incident_evidence {
-  report_id uuid [not null]
-  message_id uuid [not null]
-  position bigint [not null]
-  sender_id uuid [not null]
-  body text [not null]
-  sent_at timestamptz [not null]
-  expires_at timestamptz [not null]
-  indexes {
-    (report_id, message_id) [pk]
-    (expires_at, report_id, message_id)
-  }
-  Note: 'Evidence copies expire 30 days after capture independently of original message deletion.'
-}
-
-Table emergency_contacts {
-  id uuid [pk]
-  user_id uuid [not null]
-  name varchar [not null]
-  phone varchar [not null]
-  relationship varchar
-  is_active boolean [not null, default: true]
-  created_at timestamp [default: `now()`]
-  updated_at timestamp [default: `now()`]
-}
-
-Table sos_events {
-  id uuid [pk]
-  trip_id uuid [not null]
-  user_id uuid [not null]
-  current_location "geometry(Point, 4326)" [not null]
-  triggered_at timestamp [not null, default: `now()`]
-  resolved_at timestamp
-  notes text
-
-  indexes {
-    trip_id
-    user_id
-    triggered_at
-  }
-}
-
-Table reports {
-  id uuid [pk]
-  reporter_id uuid [not null]
-  reported_user_id uuid
-  trip_id uuid
-  booking_id uuid
-  type varchar [not null]
-  description text [not null]
-  status report_status [not null, default: 'OPEN']
-  resolved_by uuid
-  resolved_at timestamp
-  created_at timestamp [not null, default: `now()`]
-  updated_at timestamp [not null, default: `now()`]
-
-  indexes {
-    reporter_id
-    reported_user_id
-    trip_id
-    booking_id
-    status
-  }
-}
-
-Table driver_violations {
-  id uuid [pk]
-  driver_id uuid [not null]
-  trip_id uuid [not null]
-  violation_type violation_type [not null]
-  penalty_action penalty_action [not null, default: 'NONE']
-  affected_passengers_count int [not null, default: 0]
-  penalty_until timestamp
-  is_forgiven boolean [not null, default: false]
-  forgiven_by uuid
-  forgiven_reason text
-  created_at timestamp [not null, default: `now()`]
-
-  indexes {
-    driver_id
-    trip_id
-    violation_type
-    created_at
-  }
-}
-
-Table system_settings {
-  id uuid [pk]
-  setting_key varchar [unique, not null]
-  setting_value text [not null]
-  description text
-  updated_by uuid
-  created_at timestamp [not null, default: `now()`]
-  updated_at timestamp [not null, default: `now()`]
-}
-
-// =====================================================
-// 11. RELATIONSHIPS & FOREIGN KEYS
-// =====================================================
-
-// Users & Verifications
-Ref: user_preferences.user_id - users.id
-Ref: driver_profiles.user_id - users.id
-Ref: vehicles.owner_id > users.id
-Ref: vehicle_verifications.vehicle_id > vehicles.id
-Ref: driver_verifications.driver_profile_id > driver_profiles.id
-Ref: driver_verifications.reviewed_by > users.id
-Ref: vehicle_verifications.reviewed_by > users.id
-Ref: driver_passenger_preferences.driver_id > users.id
-Ref: driver_passenger_preferences.passenger_id > users.id
-
-// Weekly recurring trip templates
-Ref: recurring_trip_series.driver_id > users.id
-Ref: recurring_trip_series.default_vehicle_id > vehicles.id
-Ref: recurring_trip_weekdays.recurring_series_id > recurring_trip_series.id
-Ref: recurring_trip_stops.recurring_series_id > recurring_trip_series.id
-
-// Concrete trips
-Ref: trips.driver_id > users.id
-Ref: trips.vehicle_id > vehicles.id
-Ref: trips.cancelled_by > users.id
-Ref: trips.recurring_series_id > recurring_trip_series.id
-Ref: trip_stops.trip_id > trips.id
-Ref: trip_route_legs.trip_id > trips.id
-Ref: trip_legs.trip_id > trips.id
-Ref: trip_legs.route_leg_id - trip_route_legs.id
-Ref: trip_legs.from_stop_id > trip_stops.id
-Ref: trip_legs.to_stop_id > trip_stops.id
-Ref: trip_pricing.trip_id - trips.id
-
-// Bookings & Segments
-Ref: bookings.trip_id > trips.id
-Ref: bookings.passenger_id > users.id
-Ref: bookings.pickup_trip_leg_id > trip_legs.id
-Ref: bookings.dropoff_trip_leg_id > trip_legs.id
-Ref: bookings.cancelled_by > users.id
-Ref: booking_segments.booking_id > bookings.id
-Ref: booking_segments.trip_id > trips.id
-Ref: booking_segments.trip_leg_id > trip_legs.id
-Ref: booking_stop_events.booking_id > bookings.id
-Ref: booking_stop_events.trip_leg_id > trip_legs.id
-Ref: booking_stop_events.created_by > users.id
-
-// Payment & Settlement
-Ref: payments.booking_id - bookings.id
-Ref: payments.payer_id > users.id
-Ref: payments.payee_id > users.id
-Ref: payment_transactions.payment_id > payments.id
-Ref: settlements.payment_id > payments.id
-Ref: settlements.driver_id > users.id
-
-// Reviews & Chat
-Ref: reviews.trip_id > trips.id
-Ref: reviews.booking_id > bookings.id
-Ref: reviews.reviewer_id > users.id
-Ref: reviews.reviewee_id > users.id
-
-// Emergency & Reports
-Ref: booking_chat_conversations.booking_id > bookings.id
-Ref: booking_chat_conversations.enrollment_id > recurring_trip_enrollments.id
-Ref: booking_chat_messages.conversation_id > booking_chat_conversations.id
-Ref: booking_chat_messages.sender_id > users.id
-Ref: chat_push_deliveries.message_id > booking_chat_messages.id
-Ref: chat_push_deliveries.recipient_id > users.id
-Ref: booking_chat_read_positions.conversation_id > booking_chat_conversations.id
-Ref: booking_chat_read_positions.account_id > users.id
-Ref: booking_incident_reports.booking_id > bookings.id
-Ref: booking_incident_reports.enrollment_id > recurring_trip_enrollments.id
-Ref: booking_incident_reports.reporter_id > users.id
-Ref: booking_incident_evidence.report_id > booking_incident_reports.id
-Ref: emergency_contacts.user_id > users.id
-Ref: sos_events.trip_id > trips.id
-Ref: sos_events.user_id > users.id
-Ref: reports.reporter_id > users.id
-Ref: reports.reported_user_id > users.id
-// Active durable inbox; exactly one of booking_id and trip_id is set (SQL CHECK).
-// Other inbox ownership/subject relationships are logical; migrations define physical FKs.
-Table notifications {
-  id uuid [pk]
-  event_id uuid [not null]
-  recipient_id uuid [not null]
-  notification_type text [not null]
-  booking_id uuid
-  trip_id uuid
-  aggregate_version int [not null]
-  title text [not null]
-  body text [not null]
-  created_at timestamptz [not null, default: `clock_timestamp()`]
-  read_at timestamptz
-
-  indexes {
-    (event_id, recipient_id, notification_type) [unique]
-    (recipient_id, created_at, id)
-  }
-}
-
-// Push intents and provider outcomes are separate from notification read state.
-Table notification_push_outbox {
-  notification_id uuid [pk, ref: > notifications.id]
-  state text [not null, default: 'PENDING']
-  available_at timestamptz [not null]
-  expires_at timestamptz [not null]
-  dispatch_until timestamptz
-  lease_until timestamptz
-  fence uuid
-  generation int [not null, default: 0]
-  devices_snapshotted boolean [not null, default: false]
-  last_error_code text
-  created_at timestamptz [not null]
-  updated_at timestamptz [not null]
-}
-Table notification_push_devices {
-  notification_id uuid [not null, ref: > notification_push_outbox.notification_id]
-  token_id uuid [not null, note: 'Historical identity; deliberately no token FK']
-  token_fingerprint text [not null]
-  state text [not null, default: 'PENDING']
-  attempts int [not null, default: 0]
-  last_error_code text
-  updated_at timestamptz [not null]
-  indexes { (notification_id, token_id) [pk] }
-}
-Table notification_push_replays {
-  id uuid [pk]
-  notification_id uuid [not null, ref: > notification_push_outbox.notification_id]
-  actor_id uuid [not null, ref: > users.id]
-  reason text [not null]
-  generation int [not null]
-  device_outcomes jsonb [not null]
-  created_at timestamptz [not null]
-}
-
-Table user_push_tokens {
-  id uuid [pk]
-  user_id uuid [not null]
-  token text [unique, not null]
-  device_type varchar(50)
-  created_at timestamp [not null, default: `now()`]
-  updated_at timestamp [not null, default: `now()`]
-
-  indexes {
-    user_id
-    token [unique]
-  }
-}
-
-Ref: reports.trip_id > trips.id
-Ref: reports.booking_id > bookings.id
-Ref: reports.resolved_by > users.id
-Ref: driver_violations.driver_id > users.id
-Ref: driver_violations.trip_id > trips.id
-Ref: driver_violations.forgiven_by > users.id
-Ref: user_push_tokens.user_id > users.id
-Ref: notifications.trip_id > trips.id
-Ref: system_settings.updated_by > users.id
+```mermaid
+flowchart LR
+    trips --> trip_legs
+    trips --> bookings
+    bookings --> booking_segments
+    trip_legs --> booking_segments
+    bookings --> booking_stop_events
+    bookings --> booking_fare_allocations
+    bookings --> booking_early_dropoff_quotes
+    trips --> trip_operation_events
+    trips --> trip_interruptions
+    trips --> trip_changes
 ```
 
----
+- **Core records.** Trips and fixed route legs define the offered journey. Bookings and booking segments identify the reserved passenger intervals. Booking rows store the finalized fare and cash receipt confirmation.
+- **History and supporting records.** Stop events record boarding and alighting, operation events record rest-stop milestones, and fare allocations preserve the assigned cost by interval. Early-dropoff quotes, trip interruptions and trip changes preserve their respective requests or outcomes.
+- **Background work.** Lifecycle jobs run in BullMQ. Durable user notices follow the inbox and push workflow below.
+
+### Recurring trips
+
+```mermaid
+flowchart LR
+    recurring_trip_templates --> recurring_trip_batches
+    recurring_trip_batches --> recurring_trip_attempts
+    recurring_trip_batches --> recurring_trip_occurrences
+    recurring_trip_occurrences -->|current trip| trips
+    recurring_trip_templates --> recurring_trip_enrollments
+    recurring_trip_enrollments --> recurring_trip_enrollment_occurrences
+    recurring_trip_occurrences --> recurring_trip_enrollment_occurrences
+    recurring_trip_enrollment_occurrences -->|resulting booking| bookings
+    recurring_trip_templates -.->|durable work| recurring_work_outbox
+```
+
+- **Core records.** Templates hold the reusable schedule. Batches group dated publication, occurrences identify template dates and enrollments hold the passenger scope. Enrollment occurrences record the per-date passenger outcome.
+- **History and supporting records.** Template changes and enrollment changes retain revisions. Publication attempts retain outcomes. Enrollment exceptions retain skipped dates or ranges.
+- **Background work.** The recurring work outbox stores durable work. Weekly notice runs and reminder expiries record scheduled notice execution and expiry.
+
+### Support and notifications
+
+The post-trip support schema in this ERD was verified against the configured database and is delivered by Backend PR #47. Apply that PR and its migrations before using those support tables and notification subjects on a main-based environment.
+
+```mermaid
+flowchart LR
+    support_topics --> support_issues --> support_cases
+    bookings -->|booking subject| support_cases
+    trips -->|trip-wide safety subject| support_cases
+    support_cases --> support_case_events
+    support_cases --> support_case_evidence
+    bookings --> booking_incident_reports
+    recurring_trip_enrollments --> booking_incident_reports
+    booking_incident_reports --> booking_incident_evidence
+    support_cases -->|published result| notifications
+    notifications --> notification_push_outbox --> notification_push_devices
+    notification_push_outbox --> notification_push_replays
+```
+
+- **Core records.** Support cases track post-trip requests by booking or by trip for eligible driver safety reports. Topics and issues drive the intake form. Conversation reports record a booking or enrollment conversation concern. Notifications hold the recipient inbox.
+- **History and supporting records.** Case events retain handling and published results. Case and conversation evidence retain selected messages under their respective expiry rules. Request aliases map retries to their accepted case.
+- **Background work.** The push outbox and device rows track delivery attempts. Replay records audit operator actions.
+
+Each diagram shows selected relationships. Labeled arrows describe domain links and processing intent. The canonical DBML specifies physical keys and cardinality.
 
 ## 5. CORE BUSINESS LOGIC & ENGINES
 
@@ -1152,7 +226,7 @@ Ref: system_settings.updated_by > users.id
 
 ### 5.5 Recurring publication
 
-- Runtime publication uses `recurring_trip_templates`, `recurring_trip_batches`, `recurring_trip_occurrences` and immutable `recurring_trip_attempts`; the older recurring-series DBML is a design diagram, not an executable runtime schema.
+- Runtime publication uses `recurring_trip_templates`, `recurring_trip_batches`, `recurring_trip_occurrences` and immutable `recurring_trip_attempts`.
 - Drivers preview and explicitly confirm selected weekdays/dates using one nearest eligible occurrence per chosen weekday in Asia/Ho_Chi_Minh. A single synchronous transaction writes the whole batch, using saved route metadata and shared driver/vehicle schedule locks. No per-date generator, nightly publication or automatic extension is used.
 - Owner-scoped request fingerprints and unique template/date occurrences prevent duplicate publication. Template schedule edits affect unpublished dates only. An omitted date is not a cancellation; a canceled occurrence remains associated with its date and is not regenerated.
 - Lifecycle and notification recovery remain asynchronous. Apply additive migrations before upgraded writers; database concurrency and native acceptance are release gates.
@@ -1263,6 +337,7 @@ Ref: system_settings.updated_by > users.id
 
 ## Profile and KYC media security — 08/10/2026
 - Store image blob keys for the correct storage, owner, and purpose; restrict KYC reads to the owner/ADMIN. Read SAS lifetime is 15 minutes; revoke older tokens separately on Azure.
+- Admin web directory, trip oversight, dashboard counts, existing driver violation records, and booking/review/notification lookups use ADMIN-only read queries. These queries do not grant new write permissions, expose live GPS, or depend on online payment tables.
 - Profile updates allow only name/avatar/bio/date of birth/gender. Names cannot be null/blank; birth dates must be valid and not in the future. Omitted values stay unchanged; null clears only nullable fields. Phone verification and Google synchronization use dedicated functions.
 - Vehicle-specific luggage defaults: MOTORBIKE uses SMALL, cars use MEDIUM; MOTORBIKE accepts only SMALL/NO_LUGGAGE.
 - Driver reset is dev/test-only, requires an explicit target, defaults to preview, and applies transactionally; reject accounts with trip/violation history.
@@ -1286,6 +361,7 @@ Ref: system_settings.updated_by > users.id
 - BE currently manages minimum/maximum rates, default search radius, minimum departure lead time, maximum rest-stop wait, and maximum waypoint distance. App/admin use fixed GraphQL fields; internal keys and defaults are centralized in BE.
 - Missing configuration rows use defaults: 800 VND, 2,500 VND, 5km, 15 minutes, 30 minutes per rest, and 1km waypoint distance. Invalid values/database errors fail visibly without fallback. Minimum rate must not exceed maximum; the search ceiling remains 5km.
 - New policy applies only to new creation/search requests, never existing prices/schedules. Omitted radius uses configuration; explicit radius still respects the 5km ceiling. Admin updates require authorization and a transaction. Minimum departure lead time is configurable from 1 to 1,440 minutes.
+- Authenticated passenger search excludes the owner's trips and trips with a confirmed or unexpired pending booking for that viewer before candidate paging. An enrollment alone does not hide the template or its future departures; reminder-only passengers retain access to bookable occurrences and their own priority. General search requires forward displacement between the snapped endpoints and rejects pairs when both local edges point more than 120° away from the requested direction. Targeted booking/preview route lookup retains its existing contract. The typed ADMIN settings catalog defines defaults for search radius, pickup-time window and the best-match badge. These settings do not edit published trips or bookings.
 
 ## Along-route booking foundation - approved 20/10/2026
 - Scope: persist fixed trip legs and partial booking segments; search passenger-selected points along saved route and calculate seat availability. The backend foundation has schema, trip-leg persistence, route search, and interval capacity. Booking creation/approval uses the booking commands flow; payment remains separate.
@@ -1348,6 +424,7 @@ Ref: system_settings.updated_by > users.id
 - Emphasize the passenger's matched pickup-to-dropoff segment, with snapped endpoints and all scheduled rests within that interval. Show arrival, departure, wait duration, and estimated pickup/dropoff times from the saved schedule; never add waits twice. Exclude a rest ending exactly at pickup or beginning exactly at dropoff.
 - Show the full published planned route and the passenger segment together on one map: a thin grey context route behind the thicker green passenger segment. Omit driver origin/destination markers, letter labels, legends, and route-mode switching. Use plain colored location pins without glyphs or letters: green pickup, red dropoff, orange rests within the passenger segment and grey rests outside. Tapping a pin reveals its location and saved times. Initially fit the full saved driver route and all rests; an optional focus control may zoom to the passenger segment. Booking review is read-only: no point-editing block or picker; changes return to search. This supersedes a passenger-only route-access restriction. There is no live vehicle GPS in this release.
 - Reuse saved geometry. Booking preview returns optional segmentPolyline cut by fixed leg IDs and fractions, preserving route-loop order; do not request Goong Directions for map mode switches. Missing segment geometry must not be replaced with a newly computed route.
+- Booking preview exposes nullable `segmentDistanceMeters` as the sum of geodesic lengths of those same clipped route legs. It is for display only and does not change fare, matching, or booking writes.
 
 ## Driver capacity and upcoming-trip presentation
 
@@ -1544,3 +621,23 @@ Migration `1793068800000-AddJourneyOperationsAndReviews` is required before depe
 - Chat message alerts use transient push delivery and never create notifications inbox rows. Persist push delivery intents separately from inbox records. Booking and trip lifecycle notices retain their existing inbox behavior.
 
 - Chat push delivery is persisted per message/device in chat_push_deliveries and dispatched through the existing notification-push queue. Foreground devices suppress system chat banners/sound. A focused chat catches up via GraphQL on socket or push events; other screens show one generic in-app banner per message. Background/ordinary termination uses OS push presentation without waiting for presence TTL. Push receipt never marks messages read.
+
+## Driver reminders for recurring publication
+
+For active reminder-only templates, retain the driver reminder at 18:00 Friday Vietnam time. Add an independent driver reminder after a dated recurring trip reaches COMPLETED and the same template has no upcoming published trip. Evaluate after completion is persisted, deduplicate by completed trip, and link to recurring management. The Friday reminder does not suppress the completion reminder. The Sunday 18:00 Vietnam-time missing-date check remains in effect for affected drivers and approved passengers.
+
+- Post-trip support callbacks use only the verified account phone of the reporter. Mask it in the form and restrict full access to admins handling the case. To change the callback number, update and verify the account phone.
+- Post-trip support uses a DB-seeded, admin-managed topic and issue catalog. Keep payment and other primary topics visible at the top level. Other covers unmatched issues. Configure required answers per issue and allow immediate submission for safety issues. Each issue may offer one short prompt. Require an answer when essential to identify the problem, including lost items, payment discrepancies and Other. Clear issues such as a no-show may accept optional details. Seed the catalog before building admin CRUD.
+- Post-trip support is booking-scoped for passengers and for driver issues involving a specific booking. The owner driver may report a trip-wide safety issue from the detail of a trip that ran. Apply the one-open-case rule per reporter, subject and issue. Selecting the same issue while its case is open opens that case. A different issue on the same subject may have a separate case. For trip-wide safety cases, authorized admins may inspect related bookings within their access scope.
+- Let reporters reopen resolved post-trip support cases with a short reason, subject to the one-open-case rule. "Cần hỗ trợ thêm" reopens the same case and preserves prior results and handling history. If a matching case is already open, direct the reporter to it.
+- Use a shared post-trip support queue with safety priority and one assigned admin per case. Queue older cases first within the same priority. Claim atomically through "Nhận xử lý" and display "Đang xử lý". Authorized admins may view cases within their scope; only the assigned admin records handling and publishes results. Preserve case and handling history on reassignment.
+- Post-trip support shows three case states: "Đã tiếp nhận", "Đang xử lý" and "Đã có kết quả". Use them for queued new or reopened cases, assigned cases and cases with a published result, respectively. Keep internal verification details in the admin workflow.
+- The assigned admin may reclassify a post-trip support case with a recorded reason while preserving the original reported issue. Update handling priority from the new classification. If a matching open case exists, link the cases for review and preserve both submissions. Submission deduplication continues to use the original issue.
+- Post-trip support starts with text-only intake. Defer reporter attachments. Admins may use authorized trip data, retained relevant conversation messages and handling notes during review.
+- Post-trip support records admin handling and results. Contact takes place outside the case workflow. Case actions leave fare, receipt and account state intact. The assigned admin records the handling performed and publishes the result in-app. Use the authorized domain workflow for any separate financial or enforcement action and record its outcome in the case.
+- Publishing a post-trip support result requires a reporter-visible response and allows an optional admin-only note. The response states the handling performed, the outcome and any next step. Record the publishing admin and timestamp, and notify the reporter in-app with access to the result.
+- Allow post-trip reports for eligible trips and bookings in history without a separate submission deadline. Expired conversation messages do not block submission. Admin reviews authorized trip and booking data still available.
+- Allow booking-scoped post-trip support for previously confirmed bookings with a scheduled pickup, including later cancellations and recorded absence. A verified ALIGHT makes the booking eligible for post-trip support even while the trip remains active. Offer issues compatible with persisted booking state and events. A passenger lost-item issue requires verified boarding. Requests that were never confirmed use existing support.
+- Track both passenger and driver support cases under "Tài khoản" > "Yêu cầu hỗ trợ". Trip history and case notifications link to the relevant case there. Start reporting from the eligible trip or booking detail. Open the submitted or matching open case in account support. List the issue, related trip and status. Case detail shows the submission and published results and offers reopening when eligible. Return from case detail to the support list.
+- SupportModule owns incident reports, support cases and the issue catalog. ChatModule owns conversations, message retention and the internal evidence reader.
+- An admin may return an assigned support case to the shared queue when its assignee no longer has active ADMIN access. Require a reason and record the requeue event in the same transaction.

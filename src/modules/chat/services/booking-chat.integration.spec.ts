@@ -7,7 +7,8 @@ import { DataSource } from 'typeorm';
 import { CreateBookingChat1794902400000 } from '../../../core/database/migrations/1794902400000-CreateBookingChat';
 import { CreateBookingIncidentReports1794902401000 } from '../../../core/database/migrations/1794902401000-CreateBookingIncidentReports';
 import { CreateBookingIncidentEvidence1794902402000 } from '../../../core/database/migrations/1794902402000-CreateBookingIncidentEvidence';
-import { BookingIncidentReportService } from './booking-incident-report.service';
+import { BookingIncidentReportService } from '../../support/services/booking-incident-report.service';
+import { ChatReportEvidenceReader } from './chat-report-evidence.reader';
 import { closeBookingChat, openBookingChat } from './booking-chat-lifecycle';
 import { ChatHistoryService } from './chat-history.service';
 import { ChatMessageService } from './chat-message.service';
@@ -103,7 +104,7 @@ const port = Number(process.env.CHAT_LOCAL_PG_PORT);
       new ChatPushDeliveryService(db, { enqueueChat: jest.fn() } as never, {} as never),
       { notify: jest.fn() } as never,
     );
-    const reports = new BookingIncidentReportService(db);
+    const reports = new BookingIncidentReportService(db, new ChatReportEvidenceReader(db));
     const page = await history.list(driver, booking, 20);
     expect(page.canSend).toBe(true);
     await expect(history.list(stranger, booking, 20)).rejects.toThrow('Không tìm thấy cuộc trò chuyện.');
@@ -183,7 +184,7 @@ const port = Number(process.env.CHAT_LOCAL_PG_PORT);
     expect((await history.listEnrollment(driver, enrolled, 20)).canSend).toBe(false);
     await expect(messages.send(driver, page.conversationId, randomUUID(), 'Đã nhận'))
       .rejects.toThrow('Cuộc trò chuyện đã đóng.');
-    const reports = new BookingIncidentReportService(db);
+    const reports = new BookingIncidentReportService(db, new ChatReportEvidenceReader(db));
     const report = await reports.submitEnrollment(driver, enrolled, randomUUID(), 'Cần kiểm tra lịch');
     expect(report).toMatchObject({ bookingId: null, enrollmentId: enrolled });
     await expect(reports.saveEvidence(report.id, [sent.id])).resolves.toBe(1);

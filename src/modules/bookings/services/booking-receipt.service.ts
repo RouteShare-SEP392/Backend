@@ -10,7 +10,7 @@ import { segmentSummary } from "../../notifications/services/notification-conten
 import { lifecycleNotificationId } from "../../notifications/utils/lifecycle-notification-id";
 import { BookingSettlementDto } from "../dto/booking-settlement.dto";
 import { collectionState } from "../enums/booking-collection-state.enum";
-import { formatPayableVnd, moneyCents } from "../engines/finalized-fare.engine";
+import { formatRecordedVnd, moneyCents } from "../engines/finalized-fare.engine";
 import { BOOKING_EVENTS } from "../events/booking-event.constants";
 
 @Injectable()
@@ -84,7 +84,7 @@ export class BookingReceiptService {
         report === undefined
           ? BOOKING_EVENTS.RECEIPT_CONFIRMED
           : BOOKING_EVENTS.UNPAID_REPORTED;
-      const amount = formatPayableVnd(b.total_amount);
+      const amount = formatRecordedVnd(changed.total_amount);
       const notices = await this.delivery.persist(m, {
         eventId: lifecycleNotificationId(type, bookingId),
         type,

@@ -2,6 +2,7 @@ import { Field, Float, ID, Int, ObjectType } from '@nestjs/graphql';
 
 @ObjectType()
 export class BookingPreviewDto {
+  @Field(() => Float, { nullable: true }) segmentDistanceMeters: number | null;
   @Field(() => String, { nullable: true }) segmentPolyline?: string | null;
   @Field(() => ID) tripId: string;
   @Field(() => String) pickupLabel: string;

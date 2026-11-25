@@ -1,0 +1,329 @@
+import { randomUUID } from "node:crypto";
+import { DataSource } from "typeorm";
+import { AllowSupportCaseRequeueEvent1795161608000 } from "../../../core/database/migrations/1795161608000-AllowSupportCaseRequeueEvent";
+import { AddSupportCaseRequestAliases1795161606000 } from "../../../core/database/migrations/1795161606000-AddSupportCaseRequestAliases";
+import { AddSupportNotificationSubject1795161605000 } from "../../../core/database/migrations/1795161605000-AddSupportNotificationSubject";
+import { CreatePostTripSupportCases1795161604000 } from "../../../core/database/migrations/1795161604000-CreatePostTripSupportCases";
+import { CreatePostTripSupportCatalog1795161603000 } from "../../../core/database/migrations/1795161603000-CreatePostTripSupportCatalog";
+import { CreateSupportCaseEvidence1795161607000 } from "../../../core/database/migrations/1795161607000-CreateSupportCaseEvidence";
+import { ChatReportEvidenceReader } from "../../chat/services/chat-report-evidence.reader";
+import { NotificationDeliveryService } from "../../notifications/services/notification-delivery.service";
+import { NotificationInbox } from "../../notifications/services/notification-inbox.service";
+import { AdminSupportCaseService } from "./admin-support-case.service";
+import { AdminSupportCatalogService } from "./admin-support-catalog.service";
+import { SupportCaseService } from "./support-case.service";
+import { SupportCatalogService } from "./support-catalog.service";
+
+const port = Number(process.env.ROUTESHARE_SUPPORT_TEST_PORT);
+const local = port > 0 ? describe : describe.skip;
+
+local("post-trip support PostgreSQL flow", () => {
+  const schema = `support_${randomUUID().replaceAll("-", "")}`;
+  const db = new DataSource({
+    type: "postgres",
+    host: "127.0.0.1",
+    port,
+    username: "support_verify",
+    password: "support_local_test_only",
+    database: "support_verify",
+    schema,
+    extra: { options: `-c search_path=${schema},public` },
+    migrations: [
+      CreatePostTripSupportCatalog1795161603000,
+      CreatePostTripSupportCases1795161604000,
+      AddSupportNotificationSubject1795161605000,
+      AddSupportCaseRequestAliases1795161606000,
+      CreateSupportCaseEvidence1795161607000,
+      AllowSupportCaseRequeueEvent1795161608000,
+    ],
+  });
+  const passenger = randomUUID();
+  const driver = randomUUID();
+  const admin = randomUUID();
+  const secondAdmin = randomUUID();
+  const tripId = randomUUID();
+  const bookingId = randomUUID();
+  const catalog = new SupportCatalogService(db);
+  const cases = new SupportCaseService(db, catalog);
+  const dispatcher = { enqueueCreated: jest.fn(async () => undefined) };
+  const delivery = new NotificationDeliveryService(dispatcher as never);
+  const adminCases = new AdminSupportCaseService(
+    db,
+    delivery,
+    new ChatReportEvidenceReader(db),
+  );
+  const adminCatalog = new AdminSupportCatalogService(db);
+
+  beforeAll(async () => {
+    await db.initialize();
+    await db.query(`CREATE SCHEMA "${schema}"`);
+    await db.query(`
+      CREATE TABLE users (id uuid PRIMARY KEY, role text, status text, phone text, is_phone_verified boolean,
+        full_name text DEFAULT 'Người dùng thử');
+      CREATE TABLE trips (id uuid PRIMARY KEY, driver_id uuid, status text, departure_time timestamptz,
+        actual_started_at timestamptz, actual_completed_at timestamptz);
+      CREATE TABLE bookings (id uuid PRIMARY KEY, trip_id uuid, passenger_id uuid, status text,
+        confirmed_at timestamptz, planned_pickup_time timestamptz, pickup_label text, dropoff_label text,
+        cancellation_reason_code text, fare_status text, total_amount numeric, receipt_confirmed_at timestamptz);
+      CREATE TABLE trip_stops (trip_id uuid, stop_type text, stop_address text, sequence_order int);
+      CREATE TABLE booking_stop_events (booking_id uuid, event_type text, occurred_at timestamptz);
+      CREATE TABLE booking_chat_conversations (id uuid PRIMARY KEY, booking_id uuid, enrollment_id uuid);
+      CREATE TABLE booking_chat_messages (id uuid PRIMARY KEY, conversation_id uuid, position bigint, sender_id uuid,
+        body text, milestone text, created_at timestamptz, expires_at timestamptz);
+      CREATE TABLE notifications (
+        id uuid PRIMARY KEY,event_id uuid,recipient_id uuid,notification_type text,booking_id uuid,trip_id uuid,
+        aggregate_version int,title text,body text,recurring_template_id uuid,recurring_enrollment_id uuid,
+        recurring_management_id uuid,created_at timestamptz DEFAULT statement_timestamp(),read_at timestamptz,
+        UNIQUE(event_id,recipient_id,notification_type),
+        CONSTRAINT notifications_subject_check CHECK(num_nonnulls(booking_id,trip_id,recurring_template_id,recurring_enrollment_id,recurring_management_id)=1)
+      );
+      CREATE TABLE notification_push_outbox (notification_id uuid PRIMARY KEY, expires_at timestamptz);
+      CREATE TABLE recurring_publication_reminder_expiries (notification_id uuid PRIMARY KEY, expires_at timestamptz);
+    `);
+    await db.runMigrations({ transaction: "all" });
+    await db.query(
+      `INSERT INTO users (id,role,status,phone,is_phone_verified) VALUES ($1,'USER','ACTIVE','0900001234',true),
+      ($2,'USER','ACTIVE','0900001235',true),($3,'ADMIN','ACTIVE',null,false),($4,'ADMIN','ACTIVE',null,false)`,
+      [passenger, driver, admin, secondAdmin],
+    );
+    await db.query(
+      "INSERT INTO trips VALUES ($1,$2,'COMPLETED',now(),now(),now())",
+      [tripId, driver],
+    );
+    await db.query(
+      `INSERT INTO bookings VALUES ($1,$2,$3,'COMPLETED',now(),now(),'Điểm đón','Điểm trả',
+      NULL,'FINALIZED',53000,NULL)`,
+      [bookingId, tripId, passenger],
+    );
+  }, 20000);
+
+  afterAll(async () => {
+    if (db.isInitialized) {
+      try {
+        await db.query(`DROP SCHEMA IF EXISTS "${schema}" CASCADE`);
+      } finally {
+        await db.destroy();
+      }
+    }
+  });
+
+  it("limits catalog by owner, role, subject and boarding evidence", async () => {
+    await expect(catalog.list(admin, bookingId)).rejects.toThrow(
+      "Không tìm thấy",
+    );
+    const initial = await catalog.list(passenger, bookingId);
+    expect(initial.phoneSuffix).toBe("1234");
+    expect(initial.issues.some((issue) => issue.key === "left_item")).toBe(
+      false,
+    );
+    await db.query(
+      "INSERT INTO booking_stop_events VALUES ($1,'BOARD',now())",
+      [bookingId],
+    );
+    expect(
+      (await catalog.list(passenger, bookingId)).issues.some(
+        (issue) => issue.key === "left_item",
+      ),
+    ).toBe(true);
+    expect(
+      (await catalog.list(driver, undefined, tripId)).issues.map(
+        (issue) => issue.key,
+      ),
+    ).toEqual(["accident", "unsafe_vehicle"]);
+  });
+
+  it("accepts a booking report after verified alighting while the trip is active", async () => {
+    const activeTripId = randomUUID();
+    const activeBookingId = randomUUID();
+    await db.query(
+      "INSERT INTO trips VALUES ($1,$2,'IN_PROGRESS',now(),now(),NULL)",
+      [activeTripId, driver],
+    );
+    await db.query(
+      `INSERT INTO bookings VALUES ($1,$2,$3,'CONFIRMED',now(),now(),'Điểm đón','Điểm trả',
+      NULL,'FINALIZED',53000,NULL)`,
+      [activeBookingId, activeTripId, passenger],
+    );
+    await db.query("INSERT INTO booking_stop_events VALUES ($1,'BOARD',now())", [activeBookingId]);
+    await expect(catalog.list(passenger, activeBookingId)).rejects.toThrow("Không tìm thấy");
+    await db.query("INSERT INTO booking_stop_events VALUES ($1,'ALIGHT',now())", [activeBookingId]);
+    const result = await cases.submit(passenger, {
+      bookingId: activeBookingId, clientRequestId: randomUUID(), issueKey: "left_item", answer: "Túi",
+    });
+    expect(result.bookingId).toBe(activeBookingId);
+    await expect(catalog.list(driver, undefined, activeTripId)).rejects.toThrow("Không tìm thấy");
+  });
+
+  it("requeues a case only once when its assigned admin loses access", async () => {
+    const caseOwner = randomUUID();
+    await db.query(
+      "INSERT INTO users (id,role,status,is_phone_verified) VALUES ($1,'ADMIN','ACTIVE',false)",
+      [caseOwner],
+    );
+    const created = await cases.submit(driver, {
+      tripId, clientRequestId: randomUUID(), issueKey: "unsafe_vehicle", answer: "",
+    });
+    await adminCases.claim(caseOwner, created.id);
+    await expect(adminCases.requeue(admin, created.id, "Bàn giao hồ sơ")).rejects.toThrow("vẫn có người");
+    await db.query("UPDATE users SET role = 'USER' WHERE id = $1", [caseOwner]);
+    const attempts = await Promise.allSettled([
+      adminCases.requeue(admin, created.id, "Người phụ trách đã mất quyền"),
+      adminCases.requeue(secondAdmin, created.id, "Bàn giao hồ sơ"),
+    ]);
+    expect(attempts.filter(({ status }) => status === "fulfilled")).toHaveLength(1);
+    const detail = await adminCases.detail(admin, created.id);
+    expect(detail).toMatchObject({ status: "QUEUED", assignedAdminId: null });
+    expect(detail.history.filter((event: { kind: string }) => event.kind === "REQUEUED")).toHaveLength(1);
+    await adminCases.claim(admin, created.id);
+    await adminCases.publish(admin, created.id, "Đã xử lý.");
+  });
+
+  it("deduplicates, claims atomically, protects internal details and publishes a reporter notification", async () => {
+    const conversation = randomUUID();
+    const message = randomUUID();
+    await db.query(
+      "INSERT INTO booking_chat_conversations VALUES ($1,$2,NULL)",
+      [conversation, bookingId],
+    );
+    await db.query(
+      "INSERT INTO booking_chat_messages VALUES ($1,$2,1,$3,'Tin nhắn liên quan',NULL,now(),now()+interval '30 days')",
+      [message, conversation, passenger],
+    );
+    const input = {
+      bookingId,
+      issueKey: "cash_difference",
+      answer: "60000",
+      clientRequestId: randomUUID(),
+    };
+    await expect(
+      cases.submit(passenger, { ...input, answer: "" }),
+    ).rejects.toThrow("điền thông tin");
+    const duplicate = {
+      ...input,
+      clientRequestId: randomUUID(),
+      answer: "62000",
+    };
+    const [first, second] = await Promise.all([
+      cases.submit(passenger, input),
+      cases.submit(passenger, duplicate),
+    ]);
+    expect(second.id).toBe(first.id);
+    expect((await cases.list(passenger, 20)).filter((item: { bookingId: string }) => item.bookingId === bookingId)).toHaveLength(1);
+    await expect(cases.detail(driver, first.id)).rejects.toThrow(
+      "Không tìm thấy",
+    );
+    const attempts = await Promise.allSettled([
+      adminCases.claim(admin, first.id),
+      adminCases.claim(secondAdmin, first.id),
+    ]);
+    expect(
+      attempts.filter(({ status }) => status === "fulfilled"),
+    ).toHaveLength(1);
+    const owner = attempts[0].status === "fulfilled" ? admin : secondAdmin;
+    const other = owner === admin ? secondAdmin : admin;
+    expect((await adminCases.detail(owner, first.id)).callbackPhone).toBe(
+      "0900001234",
+    );
+    expect((await adminCases.detail(other, first.id)).callbackPhone).toBeNull();
+    await expect(
+      adminCases.saveEvidence(other, first.id, message),
+    ).rejects.toThrow("không còn thuộc");
+    await expect(
+      adminCases.saveEvidence(owner, first.id, message),
+    ).resolves.toBe(true);
+    await expect(
+      adminCases.saveEvidence(owner, first.id, message),
+    ).resolves.toBe(true);
+    expect(
+      (await adminCases.detail(owner, first.id)).savedEvidence,
+    ).toHaveLength(1);
+    await adminCases.reassign(owner, first.id, other);
+    await expect(
+      adminCases.publish(owner, first.id, "Không còn quyền"),
+    ).rejects.toThrow("không còn thuộc");
+    await adminCases.reclassify(
+      other,
+      first.id,
+      "threat",
+      "Nội dung có dấu hiệu đe dọa",
+    );
+    await adminCases.publish(
+      other,
+      first.id,
+      "Đã xác minh thông tin.",
+      "Ghi chú chỉ dành cho quản trị viên.",
+    );
+    expect((await cases.detail(passenger, first.id)).responses).toEqual([
+      { response: "Đã xác minh thông tin.", createdAt: expect.any(Date) },
+    ]);
+    expect(
+      (await new NotificationInbox(db).list(passenger, 10)).items[0]
+        ?.supportCaseId,
+    ).toBe(first.id);
+    expect((await cases.submit(passenger, duplicate)).id).toBe(first.id);
+    expect(
+      (await cases.reopen(passenger, first.id, "Cần xem lại khoản tiền"))
+        .status,
+    ).toBe("QUEUED");
+    expect((await cases.detail(passenger, first.id)).responses).toHaveLength(1);
+  });
+
+  it("uses admin catalog changes for new reports and preserves existing submissions", async () => {
+    const topic = {
+      key: "test_topic",
+      label: "Chủ đề thử",
+      sortOrder: 20,
+      enabled: true,
+    };
+    const issue = {
+      ...topic,
+      key: "test_issue",
+      topicKey: topic.key,
+      label: "Nội dung lúc gửi",
+      prompt: "Bạn cần hỗ trợ gì?",
+      audience: "PASSENGER",
+      bookingRequirement: "CONFIRMED_HISTORY",
+      answerRequired: true,
+      tripWide: false,
+    };
+    await adminCatalog.saveSupportTopic(topic);
+    await adminCatalog.saveSupportIssue(issue);
+    const created = await cases.submit(passenger, {
+      bookingId,
+      clientRequestId: randomUUID(),
+      issueKey: issue.key,
+      answer: "Nội dung đã gửi",
+    });
+    await adminCatalog.saveSupportIssue({
+      ...issue,
+      enabled: false,
+      label: "Tên sau khi sửa",
+    });
+    expect(
+      (await catalog.list(passenger, bookingId)).issues.some(
+        (item) => item.key === issue.key,
+      ),
+    ).toBe(false);
+    expect((await cases.detail(passenger, created.id)).issueLabel).toBe(
+      issue.label,
+    );
+    await expect(
+      cases.submit(driver, {
+        bookingId,
+        clientRequestId: randomUUID(),
+        issueKey: issue.key,
+        answer: "Yêu cầu sai vai trò",
+      }),
+    ).rejects.toThrow("điền thông tin");
+    const tripCase = await cases.submit(driver, {
+      tripId,
+      clientRequestId: randomUUID(),
+      issueKey: "accident",
+      answer: "",
+    });
+    expect(
+      (await adminCases.detail(admin, tripCase.id)).relatedBookings[0]?.id,
+    ).toBe(bookingId);
+    expect((await adminCases.list(25))[0]?.id).toBe(tripCase.id);
+  });
+});

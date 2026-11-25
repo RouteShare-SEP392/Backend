@@ -51,6 +51,7 @@ export class BookingDto {
   @Field(() => String) dropoffLabel: string;
   @Field(() => Date, { nullable: true }) expiresAt: Date | null;
   @Field(() => Date) requestedAt: Date;
+  @Field(() => Date, { nullable: true }) confirmedAt?: Date | null;
   @Field(() => BookingRejectionReason, { nullable: true })
   rejectionReasonCode: BookingRejectionReason | null;
   @Field(() => String, { nullable: true }) driverRejectionExplanation:

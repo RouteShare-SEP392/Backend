@@ -22,7 +22,7 @@ describeLocal('booking foundation on disposable local PostGIS', () => {
     await db.query(`CREATE SCHEMA ${schema}`);
     await db.query(`SET search_path TO ${schema}, public`);
     await db.query(`CREATE TABLE users(id uuid PRIMARY KEY); CREATE TABLE vehicles(id uuid PRIMARY KEY,vehicle_type text);
-      CREATE TABLE trips(id uuid PRIMARY KEY,vehicle_id uuid,status text,departure_time timestamptz,estimated_arrival_time timestamptz,total_seats_offered int);
+      CREATE TABLE trips(id uuid PRIMARY KEY,vehicle_id uuid,status text,departure_time timestamptz,estimated_arrival_time timestamptz,total_seats_offered int,driver_id uuid);
       CREATE TABLE trip_stops(id uuid PRIMARY KEY,trip_id uuid,sequence_order int,planned_departure_time timestamptz);
       CREATE TABLE trip_route_legs(id uuid PRIMARY KEY,trip_id uuid,sequence_order int,distance_meters int,duration_seconds int,geometry geometry(LineString,4326));
       CREATE TABLE trip_pricing(trip_id uuid,base_cost_per_km numeric(10,2));`);
@@ -76,6 +76,57 @@ describeLocal('booking foundation on disposable local PostGIS', () => {
       expect(new Set(pairs.filter(pair => pair.tripId === tripId).map(pair => pair.pickup.fraction)).size).toBe(2);
     } finally {
       await db.query(`UPDATE trip_route_legs SET geometry=ST_GeomFromText('LINESTRING(0 0,1 1,0 1,1 0)',4326) WHERE id=$1`, [routeId]);
+    }
+  });
+
+  it('rejects reverse matches across nearby eastbound passages but allows a real westbound passage', async () => {
+    const search = (from: number, to: number) => new TripRouteCandidatesService(db).findCandidates({
+      origin: { longitude: from, latitude: 10.01 }, destination: { longitude: to, latitude: 10.01 },
+    } as any, 5000, 5000, new Date(), new Date(Date.now() + 6 * 3600000));
+    try {
+      await db.query(`UPDATE trip_route_legs SET geometry=ST_GeomFromText('LINESTRING(106 10,106.2 10,106.2 10.1,106 10.1,106 10.02,106.2 10.02)',4326) WHERE id=$1`, [routeId]);
+      expect((await search(106.09, 106.11)).some(pair => pair.tripId === tripId)).toBe(true);
+      expect((await search(106.11, 106.09)).some(pair => pair.tripId === tripId)).toBe(false);
+      await db.query(`UPDATE trip_route_legs SET geometry=ST_GeomFromText('LINESTRING(106 10,106.2 10,106.2 10.02,106 10.02)',4326) WHERE id=$1`, [routeId]);
+      expect((await search(106.11, 106.09)).some(pair => pair.tripId === tripId)).toBe(true);
+    } finally {
+      await db.query(`UPDATE trip_route_legs SET geometry=ST_GeomFromText('LINESTRING(0 0,1 1,0 1,1 0)',4326) WHERE id=$1`, [routeId]);
+    }
+  });
+
+  it('hides the owner and the passenger with an active booking, but not other viewers', async () => {
+    const owner = 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee';
+    const stranger = 'ffffffff-ffff-4fff-8fff-ffffffffffff';
+    const passenger = 'cdcdcdcd-cdcd-4dcd-8dcd-cdcdcdcdcdcd';
+    const service = new TripRouteCandidatesService(db);
+    const search = async (passengerId?: string) => (await service.findCandidates({
+      origin: { longitude: .5, latitude: .5 }, destination: { longitude: .9, latitude: .1 },
+    } as any, 1000, 1000, new Date(), new Date(Date.now() + 6 * 3600000), 0, undefined, passengerId))
+      .some(pair => pair.tripId === tripId);
+    const [leg] = await db.query('SELECT id FROM trip_legs WHERE trip_id=$1', [tripId]);
+    const bookingId = 'abababab-abab-4bab-8bab-abababababab';
+    try {
+      await db.query('UPDATE trips SET driver_id=$1 WHERE id=$2', [owner, tripId]);
+      await db.query('INSERT INTO users VALUES ($1)', [passenger]);
+      expect(await search(owner)).toBe(false);
+      expect(await search(stranger)).toBe(true);
+      await db.query(`INSERT INTO bookings(id,booking_code,trip_id,passenger_id,pickup_trip_leg_id,pickup_fraction,pickup_location,pickup_label,planned_pickup_time,
+        dropoff_trip_leg_id,dropoff_fraction,dropoff_location,dropoff_label,planned_dropoff_time,seats_booked,status)
+        VALUES ($1,'CHECK-SEARCH',$2,$3,$4,0,ST_SetSRID(ST_Point(0,0),4326),'A',now()+interval '2 hours',
+        $4,1,ST_SetSRID(ST_Point(1,0),4326),'D',now()+interval '3 hours',1,'CONFIRMED')`, [bookingId,tripId,passenger,leg.id]);
+      expect(await search(passenger)).toBe(false);
+      expect(await search(stranger)).toBe(true);
+      expect(await search()).toBe(true);
+      await db.query(`UPDATE bookings SET status='PENDING' WHERE id=$1`, [bookingId]);
+      expect(await search(passenger)).toBe(false);
+      await db.query(`UPDATE bookings SET planned_pickup_time=now()-interval '1 minute' WHERE id=$1`, [bookingId]);
+      expect(await search(passenger)).toBe(true);
+      await db.query(`UPDATE bookings SET status='CANCELLED' WHERE id=$1`, [bookingId]);
+      expect(await search(passenger)).toBe(true);
+    } finally {
+      await db.query('DELETE FROM bookings WHERE id=$1', [bookingId]);
+      await db.query('DELETE FROM users WHERE id=$1', [passenger]);
+      await db.query('UPDATE trips SET driver_id=NULL WHERE id=$1', [tripId]);
     }
   });
 

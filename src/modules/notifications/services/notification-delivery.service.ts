@@ -1,4 +1,3 @@
-import { formatNotificationMoney } from "./notification-money";
 import { notificationSubject, NotificationSubject } from "../notification-subject";
 import { Injectable } from "@nestjs/common";
 import { randomUUID } from "crypto";
@@ -49,11 +48,11 @@ export class NotificationDeliveryService {
     const created: CreatedNotification[] = [];
     for (const message of batch.messages) {
       const id = randomUUID();
-      const body = formatNotificationMoney(message.body);
+      const body = message.body;
       const rows = await manager.query(
         `WITH inserted AS (INSERT INTO notifications
-        (id,event_id,recipient_id,notification_type,booking_id,trip_id,aggregate_version,title,body,recurring_template_id,recurring_enrollment_id,recurring_management_id)
-        VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$13)
+        (id,event_id,recipient_id,notification_type,booking_id,trip_id,aggregate_version,title,body,recurring_template_id,recurring_enrollment_id,recurring_management_id,support_case_id)
+        VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$13,$14)
         ON CONFLICT(event_id,recipient_id,notification_type) DO NOTHING RETURNING id), reminder_expiry AS (
           INSERT INTO recurring_publication_reminder_expiries(notification_id,expires_at)
           SELECT id,$12::timestamptz FROM inserted WHERE $12::timestamptz IS NOT NULL
@@ -76,6 +75,7 @@ export class NotificationDeliveryService {
           batch.recurringEnrollmentId ?? null,
           batch.expiresAt ?? null,
           batch.recurringManagementId ?? null,
+          batch.supportCaseId ?? null,
         ],
       );
       if (rows.length)

@@ -9,6 +9,19 @@ describe("NotificationDeliveryService", () => {
 
   beforeEach(() => jest.clearAllMocks());
 
+  it("persists the exact receipt amount without rounding the notice", async () => {
+    const manager = { query: jest.fn().mockResolvedValue([{ id: "new" }]) };
+    const body = "Đã thu: 15.749,99 đ.";
+    await service.persist(manager as never, {
+      eventId: "receipt",
+      type: "booking.receipt_confirmed",
+      bookingId: "booking",
+      aggregateVersion: 1,
+      messages: [{ recipientId: "owner", title: "Đã thu tiền", body }],
+    });
+    expect(manager.query.mock.calls[0][1]).toContain(body);
+  });
+
   it.each(['recurringTemplateId','recurringEnrollmentId'])('persists %s without inventing a booking or trip', async (subject) => {
     const manager = {query: jest.fn().mockResolvedValue([{id:'new'}])};
     const created = await service.persist(manager as never, {eventId:'event',type:'recurring.updated',aggregateVersion:1,[subject]:'subject',messages:[{recipientId:'owner',title:'Lịch định kỳ',body:'Đã cập nhật lịch.'}]} as never);

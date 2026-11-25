@@ -15,6 +15,12 @@ export function roundPayableCents(cents: bigint): bigint {
 export function formatPayableVnd(value: string): string {
   return `${(roundPayableCents(moneyCents(value)) / 100n).toLocaleString("vi-VN")} đ`;
 }
+export function formatRecordedVnd(value: string): string {
+  const cents = moneyCents(value);
+  const whole = (cents / 100n).toLocaleString("vi-VN");
+  const fraction = cents % 100n;
+  return `${whole}${fraction ? "," + String(fraction).padStart(2, "0").replace(/0$/, "") : ""} đ`;
+}
 export function allocateIntervalCents(
   amount: string,
   occupants: Array<{ id: string; seats: number }>,

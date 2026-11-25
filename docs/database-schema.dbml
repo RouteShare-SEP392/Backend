@@ -1,0 +1,1808 @@
+// RouteShare application ERD for PostgreSQL. This diagram is a documentation artifact.
+// Verified against Backend c95e0f6 and the configured database through CreateSupportCaseEvidence1795161607000.
+// See database-schema-and-upgrade.md for migration and integrity verification.
+// PostgreSQL CHECKs, special indexes and identity details are annotated as SQL comments.
+
+Project RouteShare {
+  database_type: 'PostgreSQL'
+}
+
+Enum driver_profiles_verification_status_enum {
+  NOT_SUBMITTED
+  PENDING
+  APPROVED
+  REJECTED
+}
+
+Enum driver_verifications_license_class_enum {
+  A1
+  A2
+  A
+  B1
+  B2
+  B
+  C
+  D
+  E
+}
+
+Enum driver_verifications_status_enum {
+  NOT_SUBMITTED
+  PENDING
+  APPROVED
+  REJECTED
+}
+
+Enum driver_verifications_type_enum {
+  IDENTITY_CARD
+  DRIVER_LICENSE
+}
+
+Enum driver_violations_penalty_action_enum {
+  NONE
+  WARNING_SENT
+  SUSPENDED_24H
+  SUSPENDED_72H
+  REVOKED_DRIVER_LICENSE
+}
+
+Enum driver_violations_violation_type_enum {
+  NO_SHOW_WITH_PASSENGERS
+  EXPIRED_WITHOUT_PASSENGERS
+  LATE_CANCELLATION
+  PASSENGER_REPORT
+}
+
+Enum trip_stops_stop_type_enum {
+  ORIGIN
+  INTERMEDIATE_STOP
+  DESTINATION
+}
+
+Enum trips_luggage_allowed_enum {
+  NO_LUGGAGE
+  SMALL
+  MEDIUM
+  LARGE
+}
+
+Enum trips_status_enum {
+  DRAFT
+  PUBLISHED
+  IN_PROGRESS
+  COMPLETED
+  CANCELLED
+  EXPIRED
+}
+
+Enum users_gender_enum {
+  MALE
+  FEMALE
+  OTHER
+}
+
+Enum users_role_enum {
+  ADMIN
+  USER
+}
+
+Enum users_status_enum {
+  ACTIVE
+  SUSPENDED
+  DEACTIVATED
+}
+
+Enum vehicle_verifications_document_type_enum {
+  VEHICLE_REGISTRATION
+}
+
+Enum vehicle_verifications_status_enum {
+  NOT_SUBMITTED
+  PENDING
+  APPROVED
+  REJECTED
+}
+
+Enum vehicles_vehicle_type_enum {
+  CAR_4_SEATS
+  CAR_7_SEATS
+  MOTORBIKE
+}
+
+Enum vehicles_verification_status_enum {
+  NOT_SUBMITTED
+  PENDING
+  APPROVED
+  REJECTED
+}
+
+Table users {
+  id uuid [pk, not null, default: `gen_random_uuid()`]
+  phone varchar
+  email varchar
+  password_hash varchar [not null]
+  full_name varchar [not null]
+  avatar_url varchar
+  bio text
+  date_of_birth date
+  gender users_gender_enum
+  role users_role_enum [not null, default: `'USER'::users_role_enum`]
+  status users_status_enum [not null, default: `'ACTIVE'::users_status_enum`]
+  rating_as_driver "numeric(3,2)" [not null, default: `'5'::numeric`]
+  rating_as_passenger "numeric(3,2)" [not null, default: `'5'::numeric`]
+  total_rides_as_driver integer [not null, default: `0`]
+  total_rides_as_passenger integer [not null, default: `0`]
+  is_phone_verified boolean [not null, default: `false`]
+  is_identity_verified boolean [not null, default: `false`]
+  created_at timestamp [not null, default: `now()`]
+  updated_at timestamp [not null, default: `now()`]
+  // users_created_at_not_null: NOT NULL created_at
+  // users_full_name_not_null: NOT NULL full_name
+  // users_id_not_null: NOT NULL id
+  // users_is_identity_verified_not_null: NOT NULL is_identity_verified
+  // users_is_phone_verified_not_null: NOT NULL is_phone_verified
+  // users_password_hash_not_null: NOT NULL password_hash
+  // users_rating_as_driver_not_null: NOT NULL rating_as_driver
+  // users_rating_as_passenger_not_null: NOT NULL rating_as_passenger
+  // users_role_not_null: NOT NULL role
+  // users_status_not_null: NOT NULL status
+  // users_total_rides_as_driver_not_null: NOT NULL total_rides_as_driver
+  // users_total_rides_as_passenger_not_null: NOT NULL total_rides_as_passenger
+  // users_updated_at_not_null: NOT NULL updated_at
+
+  indexes {
+    email [unique, name: 'UQ_97672ac88f789774dd47f7c8be3']
+    phone [unique, name: 'UQ_a000cca60bcf04454e727699490']
+    email [unique, name: 'IDX_97672ac88f789774dd47f7c8be']
+    phone [unique, name: 'IDX_a000cca60bcf04454e72769949']
+  }
+}
+
+Table driver_profiles {
+  id uuid [pk, not null, default: `gen_random_uuid()`]
+  user_id uuid [not null]
+  created_at timestamp [not null, default: `now()`]
+  updated_at timestamp [not null, default: `now()`]
+  bio text
+  experience_years integer [not null, default: `0`]
+  verification_status driver_profiles_verification_status_enum [not null, default: `'NOT_SUBMITTED'::driver_profiles_verification_status_enum`]
+  verified_at timestamptz
+  rejection_reason text
+  no_show_strike_count integer [not null, default: `0`]
+  suspended_until timestamptz
+  // driver_profiles_created_at_not_null: NOT NULL created_at
+  // driver_profiles_experience_years_not_null: NOT NULL experience_years
+  // driver_profiles_id_not_null: NOT NULL id
+  // driver_profiles_no_show_strike_count_not_null: NOT NULL no_show_strike_count
+  // driver_profiles_updated_at_not_null: NOT NULL updated_at
+  // driver_profiles_user_id_not_null: NOT NULL user_id
+  // driver_profiles_verification_status_not_null: NOT NULL verification_status
+
+  indexes {
+    user_id [unique, name: 'UQ_cec43742cd6dea0e8fcae3e29d8']
+  }
+}
+
+Table driver_verifications {
+  id uuid [pk, not null, default: `gen_random_uuid()`]
+  driver_profile_id uuid [not null]
+  type driver_verifications_type_enum [not null]
+  license_class driver_verifications_license_class_enum
+  document_number varchar [not null]
+  front_photo_url varchar [not null]
+  back_photo_url varchar
+  status driver_verifications_status_enum [not null, default: `'PENDING'::driver_verifications_status_enum`]
+  reject_reason text
+  reviewed_by uuid
+  reviewed_at timestamptz
+  created_at timestamp [not null, default: `now()`]
+  updated_at timestamp [not null, default: `now()`]
+  // driver_verifications_created_at_not_null: NOT NULL created_at
+  // driver_verifications_document_number_not_null: NOT NULL document_number
+  // driver_verifications_driver_profile_id_not_null: NOT NULL driver_profile_id
+  // driver_verifications_front_photo_url_not_null: NOT NULL front_photo_url
+  // driver_verifications_id_not_null: NOT NULL id
+  // driver_verifications_status_not_null: NOT NULL status
+  // driver_verifications_type_not_null: NOT NULL type
+  // driver_verifications_updated_at_not_null: NOT NULL updated_at
+
+  indexes {
+    (driver_profile_id, type) [name: 'IDX_22084f86c1d2a102ee15e8e59f']
+  }
+}
+
+Table vehicles {
+  id uuid [pk, not null, default: `gen_random_uuid()`]
+  driver_profile_id uuid [not null]
+  make varchar [not null]
+  model varchar [not null]
+  year integer
+  color varchar [not null]
+  plate_number varchar [not null]
+  vehicle_type vehicles_vehicle_type_enum [not null, default: `'CAR_4_SEATS'::vehicles_vehicle_type_enum`]
+  seat_capacity integer [not null, default: `3`]
+  photo_url varchar
+  comfort_features "text[]" [not null, default: `'{}'::text[]`]
+  verification_status vehicles_verification_status_enum [not null, default: `'NOT_SUBMITTED'::vehicles_verification_status_enum`]
+  verified_at timestamptz
+  reject_reason text
+  is_active boolean [not null, default: `true`]
+  created_at timestamp [not null, default: `now()`]
+  updated_at timestamp [not null, default: `now()`]
+  // vehicles_color_not_null: NOT NULL color
+  // vehicles_comfort_features_not_null: NOT NULL comfort_features
+  // vehicles_created_at_not_null: NOT NULL created_at
+  // vehicles_driver_profile_id_not_null: NOT NULL driver_profile_id
+  // vehicles_id_not_null: NOT NULL id
+  // vehicles_is_active_not_null: NOT NULL is_active
+  // vehicles_make_not_null: NOT NULL make
+  // vehicles_model_not_null: NOT NULL model
+  // vehicles_plate_number_not_null: NOT NULL plate_number
+  // vehicles_seat_capacity_not_null: NOT NULL seat_capacity
+  // vehicles_updated_at_not_null: NOT NULL updated_at
+  // vehicles_vehicle_type_not_null: NOT NULL vehicle_type
+  // vehicles_verification_status_not_null: NOT NULL verification_status
+
+  indexes {
+    plate_number [unique, name: 'UQ_a7eeeb4b551b2629dd9ee964134']
+    plate_number [unique, name: 'IDX_a7eeeb4b551b2629dd9ee96413']
+  }
+}
+
+Table vehicle_verifications {
+  id uuid [pk, not null, default: `gen_random_uuid()`]
+  vehicle_id uuid [not null]
+  document_type vehicle_verifications_document_type_enum [not null, default: `'VEHICLE_REGISTRATION'::vehicle_verifications_document_type_enum`]
+  document_number varchar [not null]
+  front_photo_url varchar [not null]
+  back_photo_url varchar
+  status vehicle_verifications_status_enum [not null, default: `'PENDING'::vehicle_verifications_status_enum`]
+  reject_reason text
+  reviewed_by uuid
+  reviewed_at timestamptz
+  created_at timestamp [not null, default: `now()`]
+  updated_at timestamp [not null, default: `now()`]
+  // vehicle_verifications_created_at_not_null: NOT NULL created_at
+  // vehicle_verifications_document_number_not_null: NOT NULL document_number
+  // vehicle_verifications_document_type_not_null: NOT NULL document_type
+  // vehicle_verifications_front_photo_url_not_null: NOT NULL front_photo_url
+  // vehicle_verifications_id_not_null: NOT NULL id
+  // vehicle_verifications_status_not_null: NOT NULL status
+  // vehicle_verifications_updated_at_not_null: NOT NULL updated_at
+  // vehicle_verifications_vehicle_id_not_null: NOT NULL vehicle_id
+
+  indexes {
+    (vehicle_id, document_type) [name: 'IDX_3960b8c4e6ea4b4715815a6d61']
+  }
+}
+
+Table driver_passenger_preferences {
+  driver_id uuid [not null]
+  passenger_id uuid [not null]
+  discount_percent smallint [not null]
+  is_active boolean [not null, default: `true`]
+  // driver_passenger_preferences_check: CHECK ((driver_id <> passenger_id))
+  // driver_passenger_preferences_discount_percent_check: CHECK ((((discount_percent >= 5) AND (discount_percent <= 100)) AND (((discount_percent)::integer % 5) = 0)))
+  // driver_passenger_preferences_discount_percent_not_null: NOT NULL discount_percent
+  // driver_passenger_preferences_driver_id_not_null: NOT NULL driver_id
+  // driver_passenger_preferences_is_active_not_null: NOT NULL is_active
+  // driver_passenger_preferences_passenger_id_not_null: NOT NULL passenger_id
+
+  indexes {
+    (driver_id, passenger_id) [pk, name: 'driver_passenger_preferences_pkey']
+    passenger_id [name: 'driver_passenger_preferences_passenger_idx']
+  }
+}
+
+Table driver_violations {
+  id uuid [pk, not null, default: `gen_random_uuid()`]
+  driver_id uuid [not null]
+  trip_id uuid [not null]
+  violation_type driver_violations_violation_type_enum [not null]
+  penalty_action driver_violations_penalty_action_enum [not null, default: `'NONE'::driver_violations_penalty_action_enum`]
+  affected_passengers_count integer [not null, default: `0`]
+  penalty_until timestamptz
+  is_forgiven boolean [not null, default: `false`]
+  forgiven_by uuid
+  forgiven_reason text
+  created_at timestamp [not null, default: `now()`]
+  // driver_violations_affected_passengers_count_not_null: NOT NULL affected_passengers_count
+  // driver_violations_created_at_not_null: NOT NULL created_at
+  // driver_violations_driver_id_not_null: NOT NULL driver_id
+  // driver_violations_id_not_null: NOT NULL id
+  // driver_violations_is_forgiven_not_null: NOT NULL is_forgiven
+  // driver_violations_penalty_action_not_null: NOT NULL penalty_action
+  // driver_violations_trip_id_not_null: NOT NULL trip_id
+  // driver_violations_violation_type_not_null: NOT NULL violation_type
+
+  indexes {
+    trip_id [name: 'IDX_4bae3cd4ff5940ef066d5572e9']
+    (driver_id, violation_type) [name: 'IDX_6be1847bee4c66958f5f26c68d']
+    (trip_id, violation_type) [unique, name: 'UQ_driver_violations_trip_type']
+  }
+}
+
+Table system_settings {
+  id uuid [pk, not null, default: `gen_random_uuid()`]
+  setting_key varchar(100) [not null]
+  setting_value text [not null]
+  description text
+  updated_by uuid
+  created_at timestamptz [not null, default: `now()`]
+  updated_at timestamptz [not null, default: `now()`]
+  // system_settings_created_at_not_null: NOT NULL created_at
+  // system_settings_id_not_null: NOT NULL id
+  // system_settings_setting_key_not_null: NOT NULL setting_key
+  // system_settings_setting_value_not_null: NOT NULL setting_value
+  // system_settings_updated_at_not_null: NOT NULL updated_at
+
+  indexes {
+    setting_key [unique, name: 'system_settings_setting_key_key']
+  }
+}
+
+Table trips {
+  id uuid [pk, not null, default: `gen_random_uuid()`]
+  driver_id uuid [not null]
+  vehicle_id uuid [not null]
+  departure_time timestamptz [not null]
+  estimated_arrival_time timestamptz [not null]
+  total_seats_offered integer [not null]
+  available_seats integer [not null]
+  luggage_allowed trips_luggage_allowed_enum [not null, default: `'MEDIUM'::trips_luggage_allowed_enum`]
+  is_instant_booking boolean [not null, default: `false`]
+  route_polyline text
+  route_geometry "geometry(LineString,4326)"
+  total_distance_km "numeric(6,2)" [not null]
+  total_duration_minutes integer [not null]
+  status trips_status_enum [not null, default: `'PUBLISHED'::trips_status_enum`]
+  driver_notes text
+  created_at timestamptz [not null, default: `now()`]
+  updated_at timestamptz [not null, default: `now()`]
+  cancellation_reason text
+  cancelled_by uuid
+  max_stop_wait_minutes_snapshot integer
+  actual_started_at timestamptz
+  actual_completed_at timestamptz
+  platform_fee_percent_snapshot "numeric(5,2)" [not null, default: `10`]
+  journey_fare_policy_version smallint [default: `2`]
+  revision integer [not null, default: `1`]
+  original_departure_time timestamptz
+  replacement_trip_id uuid
+  // CREATE INDEX trips_active_driver_idx ON public.trips USING btree (driver_id) WHERE (status = 'IN_PROGRESS'::trips_status_enum)
+  // trips_available_seats_not_null: NOT NULL available_seats
+  // trips_created_at_not_null: NOT NULL created_at
+  // trips_departure_time_not_null: NOT NULL departure_time
+  // trips_driver_id_not_null: NOT NULL driver_id
+  // trips_estimated_arrival_time_not_null: NOT NULL estimated_arrival_time
+  // trips_id_not_null: NOT NULL id
+  // trips_is_instant_booking_not_null: NOT NULL is_instant_booking
+  // trips_journey_fare_policy_version_check: CHECK (((journey_fare_policy_version IS NULL) OR (journey_fare_policy_version = 2)))
+  // trips_luggage_allowed_not_null: NOT NULL luggage_allowed
+  // trips_platform_fee_percent_snapshot_check: CHECK (((platform_fee_percent_snapshot >= (0)::numeric) AND (platform_fee_percent_snapshot <= (100)::numeric)))
+  // trips_platform_fee_percent_snapshot_not_null: NOT NULL platform_fee_percent_snapshot
+  // trips_revision_check: CHECK ((revision > 0))
+  // trips_revision_not_null: NOT NULL revision
+  // trips_status_not_null: NOT NULL status
+  // trips_total_distance_km_not_null: NOT NULL total_distance_km
+  // trips_total_duration_minutes_not_null: NOT NULL total_duration_minutes
+  // trips_total_seats_offered_not_null: NOT NULL total_seats_offered
+  // trips_updated_at_not_null: NOT NULL updated_at
+  // trips_vehicle_id_not_null: NOT NULL vehicle_id
+
+  indexes {
+    status [name: 'IDX_1e9de13bac402d95dad6f116e0']
+    driver_id [name: 'IDX_44d36110fb38f45c2f15c946dd']
+    vehicle_id [name: 'IDX_ab4b806373c2ee43946679d572']
+    departure_time [name: 'IDX_d6d04660d3fdca25c3dc6af71f']
+  }
+}
+
+Table trip_stops {
+  id uuid [pk, not null, default: `gen_random_uuid()`]
+  trip_id uuid [not null]
+  sequence_order integer [not null]
+  stop_name varchar(255) [not null]
+  stop_address text [not null]
+  stop_type trip_stops_stop_type_enum [not null]
+  latitude "numeric(10,7)" [not null]
+  longitude "numeric(10,7)" [not null]
+  location "geometry(Point,4326)"
+  planned_arrival_time timestamptz [not null]
+  planned_departure_time timestamptz [not null]
+  // trip_stops_id_not_null: NOT NULL id
+  // trip_stops_latitude_not_null: NOT NULL latitude
+  // trip_stops_longitude_not_null: NOT NULL longitude
+  // trip_stops_planned_arrival_time_not_null: NOT NULL planned_arrival_time
+  // trip_stops_planned_departure_time_not_null: NOT NULL planned_departure_time
+  // trip_stops_sequence_order_not_null: NOT NULL sequence_order
+  // trip_stops_stop_address_not_null: NOT NULL stop_address
+  // trip_stops_stop_name_not_null: NOT NULL stop_name
+  // trip_stops_stop_type_not_null: NOT NULL stop_type
+  // trip_stops_trip_id_not_null: NOT NULL trip_id
+
+  indexes {
+    (trip_id, id) [unique, name: 'trip_stops_trip_id_id_unique']
+    (trip_id, sequence_order) [unique, name: 'IDX_56780c1e2358cf4b6a626a1c21']
+  }
+}
+
+Table trip_route_legs {
+  id uuid [pk, not null, default: `gen_random_uuid()`]
+  trip_id uuid [not null]
+  sequence_order integer [not null]
+  distance_meters integer [not null]
+  duration_seconds integer [not null]
+  geometry "geometry(LineString,4326)" [not null]
+  // CREATE INDEX trip_route_legs_geography_idx ON public.trip_route_legs USING gist (((geometry)::geography))
+  // trip_route_legs_distance_meters_not_null: NOT NULL distance_meters
+  // trip_route_legs_duration_seconds_not_null: NOT NULL duration_seconds
+  // trip_route_legs_geometry_not_null: NOT NULL geometry
+  // trip_route_legs_id_not_null: NOT NULL id
+  // trip_route_legs_nonempty_geometry: CHECK (((st_npoints(geometry) >= 2) AND (st_length(geometry) > (0)::double precision))) NOT VALID
+  // trip_route_legs_sequence_order_not_null: NOT NULL sequence_order
+  // trip_route_legs_trip_id_not_null: NOT NULL trip_id
+
+  indexes {
+    (trip_id, id) [unique, name: 'trip_route_legs_trip_id_id_unique']
+    (trip_id, sequence_order) [unique, name: 'IDX_35b72e75a8234234bee3f8d645']
+  }
+}
+
+Table trip_legs {
+  id uuid [pk, not null, default: `gen_random_uuid()`]
+  trip_id uuid [not null]
+  route_leg_id uuid [not null]
+  from_stop_id uuid [not null]
+  to_stop_id uuid [not null]
+  sequence_order integer [not null]
+  distance_meters integer [not null]
+  cost_per_km "numeric(10,2)" [not null]
+  segment_cost "numeric(12,2)" [not null]
+  // trip_legs_cost_nonnegative: CHECK (((cost_per_km >= (0)::numeric) AND (segment_cost >= (0)::numeric)))
+  // trip_legs_cost_per_km_not_null: NOT NULL cost_per_km
+  // trip_legs_distance_meters_not_null: NOT NULL distance_meters
+  // trip_legs_distance_positive: CHECK ((distance_meters > 0))
+  // trip_legs_from_stop_id_not_null: NOT NULL from_stop_id
+  // trip_legs_id_not_null: NOT NULL id
+  // trip_legs_route_leg_id_not_null: NOT NULL route_leg_id
+  // trip_legs_segment_cost_not_null: NOT NULL segment_cost
+  // trip_legs_sequence_nonnegative: CHECK ((sequence_order >= 0))
+  // trip_legs_sequence_order_not_null: NOT NULL sequence_order
+  // trip_legs_to_stop_id_not_null: NOT NULL to_stop_id
+  // trip_legs_trip_id_not_null: NOT NULL trip_id
+
+  indexes {
+    route_leg_id [unique, name: 'UQ_fe799e184da9c857ff0dcc64582']
+    (trip_id, id) [unique, name: 'trip_legs_trip_id_id_unique']
+    (trip_id, sequence_order) [unique, name: 'IDX_507635a66dacc30bb0d5b5c85b']
+    (id, trip_id) [unique, name: 'settlement_leg_trip']
+  }
+}
+
+Table trip_pricing {
+  id uuid [pk, not null, default: `gen_random_uuid()`]
+  trip_id uuid [not null]
+  base_cost_per_km "numeric(10,2)" [not null]
+  total_estimated_fare "numeric(12,2)" [not null]
+  // trip_pricing_base_cost_per_km_not_null: NOT NULL base_cost_per_km
+  // trip_pricing_id_not_null: NOT NULL id
+  // trip_pricing_total_estimated_fare_not_null: NOT NULL total_estimated_fare
+  // trip_pricing_trip_id_not_null: NOT NULL trip_id
+
+  indexes {
+    trip_id [unique, name: 'UQ_b7ffd5d5ce06acf432ca1a48896']
+  }
+}
+
+Table trip_operation_events {
+  id uuid [pk, not null, default: `gen_random_uuid()`]
+  trip_id uuid [not null]
+  stop_id uuid [not null]
+  event_type varchar(16) [not null]
+  occurred_at timestamptz [not null, default: `now()`]
+  created_by uuid [not null]
+  // trip_operation_events_created_by_not_null: NOT NULL created_by
+  // trip_operation_events_event_type_check: CHECK (((event_type)::text = ANY ((ARRAY['REST_ARRIVE'::character varying, 'REST_DEPART'::character varying])::text[])))
+  // trip_operation_events_event_type_not_null: NOT NULL event_type
+  // trip_operation_events_id_not_null: NOT NULL id
+  // trip_operation_events_occurred_at_not_null: NOT NULL occurred_at
+  // trip_operation_events_stop_id_not_null: NOT NULL stop_id
+  // trip_operation_events_trip_id_not_null: NOT NULL trip_id
+
+  indexes {
+    (trip_id, stop_id, event_type) [unique, name: 'trip_operation_events_trip_id_stop_id_event_type_key']
+  }
+}
+
+Table trip_changes {
+  id uuid [pk, not null, default: `gen_random_uuid()`]
+  trip_id uuid [not null]
+  actor_id uuid [not null]
+  client_request_id uuid [not null]
+  fingerprint varchar(64) [not null]
+  revision integer [not null]
+  reason_code varchar(40) [not null]
+  explanation varchar(200)
+  before_values jsonb [not null]
+  after_values jsonb [not null]
+  affected_booking_ids jsonb [not null]
+  replacement_trip_id uuid
+  tolerance_minutes integer
+  created_at timestamptz [not null, default: `now()`]
+  // CREATE INDEX trip_change_history ON public.trip_changes USING btree (trip_id, created_at DESC, id DESC)
+  // trip_changes_actor_id_not_null: NOT NULL actor_id
+  // trip_changes_affected_booking_ids_not_null: NOT NULL affected_booking_ids
+  // trip_changes_after_values_not_null: NOT NULL after_values
+  // trip_changes_before_values_not_null: NOT NULL before_values
+  // trip_changes_client_request_id_not_null: NOT NULL client_request_id
+  // trip_changes_created_at_not_null: NOT NULL created_at
+  // trip_changes_fingerprint_not_null: NOT NULL fingerprint
+  // trip_changes_id_not_null: NOT NULL id
+  // trip_changes_reason_code_not_null: NOT NULL reason_code
+  // trip_changes_revision_not_null: NOT NULL revision
+  // trip_changes_trip_id_not_null: NOT NULL trip_id
+
+  indexes {
+    (actor_id, client_request_id) [unique, name: 'trip_changes_actor_id_client_request_id_key']
+  }
+}
+
+Table trip_interruptions {
+  trip_id uuid [pk, not null]
+  created_by uuid [not null]
+  reason varchar(32) [not null]
+  explanation varchar(200)
+  location "geometry(Point,4326)"
+  occurred_at timestamptz [not null, default: `now()`]
+  evidence_expires_at timestamptz [not null, default: `(now() + '30 days'::interval)`]
+  dispute_held boolean [not null, default: `false`]
+  // trip_interruptions_created_by_not_null: NOT NULL created_by
+  // trip_interruptions_dispute_held_not_null: NOT NULL dispute_held
+  // trip_interruptions_evidence_expires_at_not_null: NOT NULL evidence_expires_at
+  // trip_interruptions_occurred_at_not_null: NOT NULL occurred_at
+  // trip_interruptions_reason_check: CHECK (((reason)::text = 'VEHICLE_BREAKDOWN'::text))
+  // trip_interruptions_reason_not_null: NOT NULL reason
+  // trip_interruptions_trip_id_not_null: NOT NULL trip_id
+}
+
+Table bookings {
+  id uuid [pk, not null, default: `gen_random_uuid()`]
+  booking_code varchar(50) [not null]
+  trip_id uuid [not null]
+  passenger_id uuid [not null]
+  pickup_stop_id uuid
+  dropoff_stop_id uuid
+  seats_booked integer [not null, default: `1`]
+  total_amount "numeric(12,2)"
+  status varchar [not null, default: `'PENDING'::character varying`]
+  cancellation_reason text
+  cancelled_by uuid
+  confirmed_at timestamptz
+  cancelled_at timestamptz
+  completed_at timestamptz
+  created_at timestamptz [default: `now()`]
+  updated_at timestamptz [default: `now()`]
+  pickup_trip_leg_id uuid [not null]
+  pickup_fraction "numeric(12,9)" [not null]
+  pickup_location "geometry(Point,4326)" [not null]
+  pickup_label text [not null]
+  planned_pickup_time timestamptz [not null]
+  dropoff_trip_leg_id uuid [not null]
+  dropoff_fraction "numeric(12,9)" [not null]
+  dropoff_location "geometry(Point,4326)" [not null]
+  dropoff_label text [not null]
+  planned_dropoff_time timestamptz [not null]
+  fare_status varchar [not null, default: `'ESTIMATED'::character varying`]
+  estimated_total_amount "numeric(12,2)"
+  base_amount "numeric(12,2)"
+  discount_source varchar [not null, default: `'NONE'::character varying`]
+  discount_percent "numeric(5,2)" [not null, default: `0`]
+  discount_amount "numeric(12,2)" [not null, default: `0`]
+  platform_fee "numeric(12,2)"
+  driver_earnings "numeric(12,2)"
+  requested_at timestamptz [not null, default: `now()`]
+  expires_at timestamptz
+  client_request_id uuid [not null]
+  request_fingerprint varchar(64) [not null]
+  transition_version integer [not null, default: `1`]
+  rejection_reason_code varchar(32)
+  driver_rejection_explanation varchar(200)
+  late_cancellation_eligible_at timestamptz
+  arrived_at timestamptz
+  arrival_location "geometry(Point,4326)"
+  arrival_evidence_expires_at timestamptz
+  arrival_dispute_held boolean [not null, default: `false`]
+  arrival_sampled_at timestamptz
+  arrival_accuracy_meters numeric
+  cancellation_explanation varchar(200)
+  cancellation_reason_code varchar(40)
+  receipt_confirmed_at timestamptz
+  receipt_confirmed_by uuid
+  receipt_confirmed_amount "numeric(12,2)"
+  no_payment_reason varchar(32)
+  unpaid_reported_at timestamptz
+  unpaid_reported_by uuid
+  unpaid_report_note varchar(200)
+  original_accepted_pickup_time timestamptz
+  round_payable_to_hundreds boolean [not null, default: `false`]
+  // CREATE INDEX bookings_pending_expiry_idx ON public.bookings USING btree (expires_at, id) WHERE ((status)::text = 'PENDING'::text)
+  // CREATE INDEX journey_arrival_evidence_expiry ON public.bookings USING btree (arrival_evidence_expires_at, id) WHERE ((arrival_location IS NOT NULL) AND (NOT arrival_dispute_held))
+  // booking_no_payment_reason: CHECK (((no_payment_reason IS NULL) OR ((no_payment_reason)::text = ANY ((ARRAY['COVERED'::character varying, 'BREAKDOWN'::character varying, 'ZERO'::character varying])::text[]))))
+  // booking_receipt_complete: CHECK ((((receipt_confirmed_at IS NULL) AND (receipt_confirmed_by IS NULL) AND (receipt_confirmed_amount IS NULL)) OR ((receipt_confirmed_at IS NOT NULL) AND (receipt_confirmed_by IS NOT NULL) AND (receipt_confirmed_amount > (0)::numeric) AND (total_amount IS NOT NULL) AND ((fare_status)::text = 'FINALIZED'::text) AND (receipt_confirmed_amount = total_amount) AND (no_payment_reason IS NULL))))
+  // bookings_arrival_dispute_held_not_null: NOT NULL arrival_dispute_held
+  // bookings_booking_code_not_null: NOT NULL booking_code
+  // bookings_client_request_id_not_null: NOT NULL client_request_id
+  // bookings_discount_amount_not_null: NOT NULL discount_amount
+  // bookings_discount_percent_not_null: NOT NULL discount_percent
+  // bookings_discount_source_allowed: CHECK (((discount_source)::text = ANY ((ARRAY['NONE'::character varying, 'WISHLIST'::character varying])::text[])))
+  // bookings_discount_source_not_null: NOT NULL discount_source
+  // bookings_dropoff_fraction_not_null: NOT NULL dropoff_fraction
+  // bookings_dropoff_fraction_range: CHECK (((dropoff_fraction >= (0)::numeric) AND (dropoff_fraction <= (1)::numeric)))
+  // bookings_dropoff_label_not_null: NOT NULL dropoff_label
+  // bookings_dropoff_location_not_null: NOT NULL dropoff_location
+  // bookings_dropoff_trip_leg_id_not_null: NOT NULL dropoff_trip_leg_id
+  // bookings_fare_status_allowed: CHECK (((fare_status)::text = ANY ((ARRAY['ESTIMATED'::character varying, 'FINALIZED'::character varying])::text[])))
+  // bookings_fare_status_not_null: NOT NULL fare_status
+  // bookings_id_not_null: NOT NULL id
+  // bookings_passenger_id_not_null: NOT NULL passenger_id
+  // bookings_pickup_fraction_not_null: NOT NULL pickup_fraction
+  // bookings_pickup_fraction_range: CHECK (((pickup_fraction >= (0)::numeric) AND (pickup_fraction <= (1)::numeric)))
+  // bookings_pickup_label_not_null: NOT NULL pickup_label
+  // bookings_pickup_location_not_null: NOT NULL pickup_location
+  // bookings_pickup_trip_leg_id_not_null: NOT NULL pickup_trip_leg_id
+  // bookings_planned_dropoff_time_not_null: NOT NULL planned_dropoff_time
+  // bookings_planned_pickup_time_not_null: NOT NULL planned_pickup_time
+  // bookings_planned_time_order: CHECK ((planned_pickup_time < planned_dropoff_time))
+  // bookings_rejection_reason_code_check: CHECK (((rejection_reason_code IS NULL) OR ((rejection_reason_code)::text = ANY ((ARRAY['DRIVER_DECLINED'::character varying, 'SEATS_UNAVAILABLE'::character varying, 'PICKUP_PASSED'::character varying])::text[]))))
+  // bookings_request_fingerprint_not_null: NOT NULL request_fingerprint
+  // bookings_requested_at_not_null: NOT NULL requested_at
+  // bookings_round_payable_to_hundreds_not_null: NOT NULL round_payable_to_hundreds
+  // bookings_seats_booked_not_null: NOT NULL seats_booked
+  // bookings_status_allowed: CHECK (((status)::text = ANY ((ARRAY['PENDING'::character varying, 'CONFIRMED'::character varying, 'REJECTED'::character varying, 'CANCELLED'::character varying, 'COMPLETED'::character varying, 'EXPIRED'::character varying])::text[])))
+  // bookings_status_not_null: NOT NULL status
+  // bookings_transition_version_check: CHECK ((transition_version > 0))
+  // bookings_transition_version_not_null: NOT NULL transition_version
+  // bookings_trip_id_not_null: NOT NULL trip_id
+
+  indexes {
+    booking_code [unique, name: 'UQ_bookings_code']
+    (id, trip_id) [unique, name: 'bookings_id_trip_unique']
+    (passenger_id, client_request_id) [unique, name: 'bookings_passenger_request_unique']
+    passenger_id [name: 'IDX_1a764d454e20296cfa277d8742']
+    trip_id [name: 'IDX_45fa98a28a6944e39d8a5754bd']
+    status [name: 'IDX_48b267d894e32a25ebde4b207a']
+    passenger_id [name: 'bookings_passenger_idx']
+    (trip_id, status) [name: 'bookings_trip_status_idx']
+    (id, trip_id, passenger_id) [unique, name: 'recurring_booking_identity']
+    (id, trip_id) [unique, name: 'settlement_booking_trip']
+  }
+}
+
+Table booking_segments {
+  id uuid [pk, not null, default: `gen_random_uuid()`]
+  booking_id uuid [not null]
+  trip_id uuid [not null]
+  trip_leg_id uuid [not null]
+  start_fraction "numeric(12,9)" [not null]
+  end_fraction "numeric(12,9)" [not null]
+  seats_booked integer [not null]
+  segment_amount "numeric(12,2)" [not null, default: `0`]
+  finalized_at timestamptz
+  // booking_segments_booking_id_not_null: NOT NULL booking_id
+  // booking_segments_check: CHECK (((start_fraction >= (0)::numeric) AND (end_fraction <= (1)::numeric) AND (start_fraction < end_fraction)))
+  // booking_segments_end_fraction_not_null: NOT NULL end_fraction
+  // booking_segments_id_not_null: NOT NULL id
+  // booking_segments_seats_booked_check: CHECK ((seats_booked > 0))
+  // booking_segments_seats_booked_not_null: NOT NULL seats_booked
+  // booking_segments_segment_amount_not_null: NOT NULL segment_amount
+  // booking_segments_start_fraction_not_null: NOT NULL start_fraction
+  // booking_segments_trip_id_not_null: NOT NULL trip_id
+  // booking_segments_trip_leg_id_not_null: NOT NULL trip_leg_id
+
+  indexes {
+    (booking_id, trip_leg_id) [unique, name: 'booking_segments_booking_id_trip_leg_id_key']
+    (trip_id, trip_leg_id) [name: 'booking_segments_trip_leg_idx']
+  }
+}
+
+Table booking_stop_events {
+  id uuid [pk, not null, default: `gen_random_uuid()`]
+  booking_id uuid [not null]
+  trip_leg_id uuid [not null]
+  route_fraction "numeric(12,9)" [not null]
+  location "geometry(Point,4326)"
+  event_type varchar(10) [not null]
+  occurred_at timestamptz [not null, default: `now()`]
+  created_at timestamptz [not null, default: `now()`]
+  created_by uuid [not null]
+  notes text
+  gps_sampled_at timestamptz
+  gps_accuracy_meters numeric
+  evidence_expires_at timestamptz
+  dispute_held boolean [not null, default: `false`]
+  // CREATE INDEX journey_event_evidence_expiry ON public.booking_stop_events USING btree (evidence_expires_at, id) WHERE ((location IS NOT NULL) AND (NOT dispute_held))
+  // booking_stop_events_booking_id_not_null: NOT NULL booking_id
+  // booking_stop_events_created_at_not_null: NOT NULL created_at
+  // booking_stop_events_created_by_not_null: NOT NULL created_by
+  // booking_stop_events_dispute_held_not_null: NOT NULL dispute_held
+  // booking_stop_events_event_type_check: CHECK (((event_type)::text = ANY ((ARRAY['BOARD'::character varying, 'ALIGHT'::character varying])::text[])))
+  // booking_stop_events_event_type_not_null: NOT NULL event_type
+  // booking_stop_events_id_not_null: NOT NULL id
+  // booking_stop_events_occurred_at_not_null: NOT NULL occurred_at
+  // booking_stop_events_route_fraction_not_null: NOT NULL route_fraction
+  // booking_stop_events_trip_leg_id_not_null: NOT NULL trip_leg_id
+
+  indexes {
+    (booking_id, event_type) [unique, name: 'booking_stop_event_once']
+  }
+}
+
+Table booking_fare_allocations {
+  id uuid [pk, not null, default: `gen_random_uuid()`]
+  trip_id uuid [not null]
+  booking_id uuid [not null]
+  trip_leg_id uuid [not null]
+  start_fraction "numeric(12,9)" [not null]
+  end_fraction "numeric(12,9)" [not null]
+  base_amount "numeric(12,2)" [not null]
+  forward boolean [not null]
+  created_at timestamptz [not null, default: `now()`]
+  // CREATE INDEX booking_fare_coverage ON public.booking_fare_allocations USING btree (trip_id, trip_leg_id) WHERE forward
+  // booking_fare_allocations_base_amount_check: CHECK ((base_amount >= (0)::numeric))
+  // booking_fare_allocations_base_amount_not_null: NOT NULL base_amount
+  // booking_fare_allocations_booking_id_not_null: NOT NULL booking_id
+  // booking_fare_allocations_check: CHECK (((start_fraction >= (0)::numeric) AND (end_fraction <= (1)::numeric) AND (start_fraction < end_fraction)))
+  // booking_fare_allocations_created_at_not_null: NOT NULL created_at
+  // booking_fare_allocations_end_fraction_not_null: NOT NULL end_fraction
+  // booking_fare_allocations_forward_not_null: NOT NULL forward
+  // booking_fare_allocations_id_not_null: NOT NULL id
+  // booking_fare_allocations_start_fraction_not_null: NOT NULL start_fraction
+  // booking_fare_allocations_trip_id_not_null: NOT NULL trip_id
+  // booking_fare_allocations_trip_leg_id_not_null: NOT NULL trip_leg_id
+
+  indexes {
+    (booking_id, trip_leg_id, start_fraction, end_fraction) [unique, name: 'booking_fare_allocations_booking_id_trip_leg_id_start_fract_key']
+  }
+}
+
+Table booking_early_dropoff_quotes {
+  id uuid [pk, not null, default: `gen_random_uuid()`]
+  trip_id uuid [not null]
+  booking_id uuid [not null]
+  proposed_by uuid [not null]
+  trip_leg_id uuid [not null]
+  route_fraction "numeric(12,9)" [not null]
+  location "geometry(Point,4326)"
+  reason varchar(200)
+  revision varchar(64) [not null]
+  evidence_expires_at timestamptz [not null, default: `(now() + '30 days'::interval)`]
+  dispute_held boolean [not null, default: `false`]
+  total_amount "numeric(12,2)" [not null]
+  remaining_obligation_amount "numeric(12,2)" [not null]
+  accepted_at timestamptz
+  completed_at timestamptz
+  superseded_at timestamptz
+  created_at timestamptz [not null, default: `now()`]
+  // booking_early_dropoff_quote_remaining_obligation_amoun_not_null: NOT NULL remaining_obligation_amount
+  // booking_early_dropoff_quotes_booking_id_not_null: NOT NULL booking_id
+  // booking_early_dropoff_quotes_created_at_not_null: NOT NULL created_at
+  // booking_early_dropoff_quotes_dispute_held_not_null: NOT NULL dispute_held
+  // booking_early_dropoff_quotes_evidence_expires_at_not_null: NOT NULL evidence_expires_at
+  // booking_early_dropoff_quotes_id_not_null: NOT NULL id
+  // booking_early_dropoff_quotes_proposed_by_not_null: NOT NULL proposed_by
+  // booking_early_dropoff_quotes_remaining_obligation_amount_check: CHECK ((remaining_obligation_amount >= (0)::numeric))
+  // booking_early_dropoff_quotes_revision_not_null: NOT NULL revision
+  // booking_early_dropoff_quotes_route_fraction_check: CHECK (((route_fraction >= (0)::numeric) AND (route_fraction <= (1)::numeric)))
+  // booking_early_dropoff_quotes_route_fraction_not_null: NOT NULL route_fraction
+  // booking_early_dropoff_quotes_total_amount_check: CHECK ((total_amount >= (0)::numeric))
+  // booking_early_dropoff_quotes_total_amount_not_null: NOT NULL total_amount
+  // booking_early_dropoff_quotes_trip_id_not_null: NOT NULL trip_id
+  // booking_early_dropoff_quotes_trip_leg_id_not_null: NOT NULL trip_leg_id
+
+  indexes {
+    (booking_id, created_at) [name: 'early_dropoff_booking']
+  }
+}
+
+Table reviews {
+  id uuid [pk, not null, default: `gen_random_uuid()`]
+  trip_id uuid [not null]
+  booking_id uuid [not null]
+  reviewer_id uuid [not null]
+  reviewee_id uuid [not null]
+  role varchar(20) [not null]
+  rating integer [not null]
+  comment text
+  created_at timestamptz [not null, default: `now()`]
+  feedback_codes jsonb [not null, default: `'[]'::jsonb`]
+  // CREATE INDEX review_sent_timeline ON public.reviews USING btree (reviewer_id, created_at DESC, id DESC)
+  // journey_review_stars: CHECK (((rating >= 1) AND (rating <= 5))) NOT VALID
+  // reviews_booking_id_not_null: NOT NULL booking_id
+  // reviews_created_at_not_null: NOT NULL created_at
+  // reviews_feedback_codes_not_null: NOT NULL feedback_codes
+  // reviews_id_not_null: NOT NULL id
+  // reviews_rating_not_null: NOT NULL rating
+  // reviews_reviewee_id_not_null: NOT NULL reviewee_id
+  // reviews_reviewer_id_not_null: NOT NULL reviewer_id
+  // reviews_role_not_null: NOT NULL role
+  // reviews_trip_id_not_null: NOT NULL trip_id
+
+  indexes {
+    (booking_id, reviewer_id) [unique, name: 'UQ_cfdf90b608a9ffae3cc0922ee4c']
+    trip_id [name: 'IDX_362e169dcc383ce7bb4ddf021f']
+    reviewer_id [name: 'IDX_92e950a2513a79bb3fab273c92']
+    reviewee_id [name: 'IDX_a7b3e1afadd6b52f3b6864745e']
+    booking_id [name: 'IDX_bbd6ac6e3e6a8f8c6e0e8692d6']
+    (reviewee_id, role) [name: 'journey_review_aggregate']
+    (booking_id, reviewer_id) [unique, name: 'journey_review_once']
+  }
+}
+
+Table review_invitations {
+  id uuid [pk, not null, default: `gen_random_uuid()`]
+  booking_id uuid [not null]
+  recipient_id uuid [not null]
+  created_at timestamptz [not null, default: `now()`]
+  acknowledged_at timestamptz
+  // CREATE INDEX review_invitation_inbox ON public.review_invitations USING btree (recipient_id, created_at) WHERE (acknowledged_at IS NULL)
+  // review_invitations_booking_id_not_null: NOT NULL booking_id
+  // review_invitations_created_at_not_null: NOT NULL created_at
+  // review_invitations_id_not_null: NOT NULL id
+  // review_invitations_recipient_id_not_null: NOT NULL recipient_id
+
+  indexes {
+    (booking_id, recipient_id) [unique, name: 'review_invitations_booking_id_recipient_id_key']
+  }
+}
+
+Table recurring_trip_templates {
+  id uuid [pk, not null, default: `gen_random_uuid()`]
+  owner_id uuid [not null]
+  version integer [not null, default: `1`]
+  weekdays "smallint[]" [not null]
+  local_time varchar(5) [not null]
+  prepared jsonb [not null]
+  created_at timestamptz [not null, default: `now()`]
+  updated_at timestamptz [not null, default: `now()`]
+  publication_mode varchar(20) [not null, default: `'REMINDER_ONLY'::character varying`]
+  automation_authorization_version integer [not null, default: `0`]
+  automation_authorized_at timestamptz
+  next_check_at timestamptz
+  archived_at timestamptz
+  // CREATE INDEX recurring_template_due ON public.recurring_trip_templates USING btree (next_check_at, id) WHERE (next_check_at IS NOT NULL)
+  // CREATE INDEX recurring_template_owner ON public.recurring_trip_templates USING btree (owner_id, updated_at DESC)
+  // recurring_trip_templates_automation_authorization_vers_not_null: NOT NULL automation_authorization_version
+  // recurring_trip_templates_automation_authorization_version_check: CHECK ((automation_authorization_version >= 0))
+  // recurring_trip_templates_created_at_not_null: NOT NULL created_at
+  // recurring_trip_templates_id_not_null: NOT NULL id
+  // recurring_trip_templates_local_time_not_null: NOT NULL local_time
+  // recurring_trip_templates_owner_id_not_null: NOT NULL owner_id
+  // recurring_trip_templates_prepared_not_null: NOT NULL prepared
+  // recurring_trip_templates_publication_mode_check: CHECK (((publication_mode)::text = ANY ((ARRAY['REMINDER_ONLY'::character varying, 'AUTOMATIC'::character varying])::text[])))
+  // recurring_trip_templates_publication_mode_not_null: NOT NULL publication_mode
+  // recurring_trip_templates_updated_at_not_null: NOT NULL updated_at
+  // recurring_trip_templates_version_check: CHECK ((version > 0))
+  // recurring_trip_templates_version_not_null: NOT NULL version
+  // recurring_trip_templates_weekdays_check: CHECK (((cardinality(weekdays) >= 1) AND (cardinality(weekdays) <= 7)))
+  // recurring_trip_templates_weekdays_check1: CHECK ((weekdays <@ ARRAY[(0)::smallint, (1)::smallint, (2)::smallint, (3)::smallint, (4)::smallint, (5)::smallint, (6)::smallint]))
+  // recurring_trip_templates_weekdays_not_null: NOT NULL weekdays
+}
+
+Table recurring_trip_batches {
+  id uuid [pk, not null, default: `gen_random_uuid()`]
+  owner_id uuid [not null]
+  template_id uuid [not null]
+  template_version integer [not null]
+  client_request_id uuid [not null]
+  fingerprint varchar(64) [not null]
+  window_start date [not null]
+  state varchar(16) [not null]
+  outcomes jsonb [not null]
+  trip_ids jsonb [not null]
+  created_at timestamptz [not null, default: `now()`]
+  // CREATE INDEX recurring_batch_template ON public.recurring_trip_batches USING btree (template_id, created_at DESC)
+  // recurring_trip_batches_client_request_id_not_null: NOT NULL client_request_id
+  // recurring_trip_batches_created_at_not_null: NOT NULL created_at
+  // recurring_trip_batches_fingerprint_not_null: NOT NULL fingerprint
+  // recurring_trip_batches_id_not_null: NOT NULL id
+  // recurring_trip_batches_outcomes_not_null: NOT NULL outcomes
+  // recurring_trip_batches_owner_id_not_null: NOT NULL owner_id
+  // recurring_trip_batches_state_check: CHECK (((state)::text = ANY ((ARRAY['PUBLISHED'::character varying, 'BLOCKED'::character varying])::text[])))
+  // recurring_trip_batches_state_not_null: NOT NULL state
+  // recurring_trip_batches_template_id_not_null: NOT NULL template_id
+  // recurring_trip_batches_template_version_not_null: NOT NULL template_version
+  // recurring_trip_batches_trip_ids_not_null: NOT NULL trip_ids
+  // recurring_trip_batches_window_start_not_null: NOT NULL window_start
+
+  indexes {
+    (owner_id, client_request_id) [unique, name: 'recurring_trip_batches_owner_id_client_request_id_key']
+  }
+}
+
+Table recurring_trip_attempts {
+  id uuid [pk, not null, default: `gen_random_uuid()`]
+  owner_id uuid [not null]
+  template_id uuid [not null]
+  batch_id uuid
+  created_at timestamptz [not null, default: `now()`]
+  state varchar(16) [not null]
+  outcomes jsonb [not null]
+  trip_ids jsonb [not null]
+  // CREATE INDEX recurring_attempt_history ON public.recurring_trip_attempts USING btree (created_at DESC, id DESC)
+  // recurring_trip_attempts_created_at_not_null: NOT NULL created_at
+  // recurring_trip_attempts_id_not_null: NOT NULL id
+  // recurring_trip_attempts_outcomes_not_null: NOT NULL outcomes
+  // recurring_trip_attempts_owner_id_not_null: NOT NULL owner_id
+  // recurring_trip_attempts_state_check: CHECK (((state)::text = ANY ((ARRAY['PUBLISHED'::character varying, 'BLOCKED'::character varying, 'FAILED'::character varying])::text[])))
+  // recurring_trip_attempts_state_not_null: NOT NULL state
+  // recurring_trip_attempts_template_id_not_null: NOT NULL template_id
+  // recurring_trip_attempts_trip_ids_not_null: NOT NULL trip_ids
+}
+
+Table recurring_trip_occurrences {
+  id uuid [pk, not null, default: `gen_random_uuid()`]
+  template_id uuid [not null]
+  local_date date [not null]
+  batch_id uuid [not null]
+  current_trip_id uuid [not null]
+  published_at timestamptz [not null, default: `clock_timestamp()`]
+  // recurring_trip_occurrences_batch_id_not_null: NOT NULL batch_id
+  // recurring_trip_occurrences_current_trip_id_not_null: NOT NULL current_trip_id
+  // recurring_trip_occurrences_id_not_null: NOT NULL id
+  // recurring_trip_occurrences_local_date_not_null: NOT NULL local_date
+  // recurring_trip_occurrences_published_at_not_null: NOT NULL published_at
+  // recurring_trip_occurrences_template_id_not_null: NOT NULL template_id
+
+  indexes {
+    (id, template_id) [unique, name: 'recurring_occurrence_template_identity']
+    (template_id, local_date) [unique, name: 'recurring_trip_occurrences_template_id_local_date_key']
+    current_trip_id [name: 'recurring_occurrence_trip']
+  }
+}
+
+Table recurring_trip_template_changes {
+  id uuid [pk, not null, default: `gen_random_uuid()`]
+  owner_id uuid [not null]
+  template_id uuid [not null]
+  client_request_id uuid [not null]
+  fingerprint varchar(64) [not null]
+  operation varchar(16) [not null]
+  before_values jsonb
+  after_values jsonb [not null]
+  result jsonb [not null]
+  created_at timestamptz [not null, default: `now()`]
+  // CREATE INDEX recurring_template_change_created ON public.recurring_trip_template_changes USING btree (created_at DESC, id DESC)
+  // CREATE INDEX recurring_template_change_history ON public.recurring_trip_template_changes USING btree (template_id, created_at DESC, id DESC)
+  // recurring_trip_template_changes_after_values_not_null: NOT NULL after_values
+  // recurring_trip_template_changes_client_request_id_not_null: NOT NULL client_request_id
+  // recurring_trip_template_changes_created_at_not_null: NOT NULL created_at
+  // recurring_trip_template_changes_fingerprint_not_null: NOT NULL fingerprint
+  // recurring_trip_template_changes_id_not_null: NOT NULL id
+  // recurring_trip_template_changes_operation_check: CHECK (((operation)::text = ANY ((ARRAY['SAVE'::character varying, 'SCHEDULE'::character varying, 'AUTOMATION'::character varying, 'ARCHIVE'::character varying])::text[])))
+  // recurring_trip_template_changes_operation_not_null: NOT NULL operation
+  // recurring_trip_template_changes_owner_id_not_null: NOT NULL owner_id
+  // recurring_trip_template_changes_result_not_null: NOT NULL result
+  // recurring_trip_template_changes_template_id_not_null: NOT NULL template_id
+
+  indexes {
+    (owner_id, client_request_id) [unique, name: 'recurring_trip_template_changes_owner_id_client_request_id_key']
+  }
+}
+
+Table recurring_trip_enrollments {
+  id uuid [pk, not null, default: `gen_random_uuid()`]
+  template_id uuid [not null]
+  passenger_id uuid [not null]
+  mode varchar(20) [not null]
+  status varchar(24) [not null, default: `'PENDING_APPROVAL'::character varying`]
+  version integer [not null, default: `1`]
+  template_version integer [not null]
+  scope jsonb [not null]
+  approved_scope jsonb
+  consent_version integer [not null, default: `1`]
+  approved_consent_version integer
+  seats_booked integer [not null]
+  route_positions jsonb
+  approved_at timestamptz
+  stopped_at timestamptz
+  stopped_by uuid
+  created_at timestamptz [not null, default: `now()`]
+  updated_at timestamptz [not null, default: `now()`]
+  pending_weekdays "smallint[]"
+  // CREATE UNIQUE INDEX recurring_enrollment_active_holder ON public.recurring_trip_enrollments USING btree (template_id, passenger_id) WHERE ((status)::text = ANY ((ARRAY['PENDING_APPROVAL'::character varying, 'APPROVED'::character varying, 'NEEDS_CONSENT'::character varying])::text[]))
+  // CREATE INDEX recurring_enrollment_owner ON public.recurring_trip_enrollments USING btree (passenger_id, created_at DESC, id DESC)
+  // recurring_trip_enrollments_consent_version_check: CHECK ((consent_version > 0))
+  // recurring_trip_enrollments_consent_version_not_null: NOT NULL consent_version
+  // recurring_trip_enrollments_created_at_not_null: NOT NULL created_at
+  // recurring_trip_enrollments_id_not_null: NOT NULL id
+  // recurring_trip_enrollments_mode_check: CHECK (((mode)::text = ANY ((ARRAY['AUTO_BOOK'::character varying, 'REMIND_TO_BOOK'::character varying])::text[])))
+  // recurring_trip_enrollments_mode_not_null: NOT NULL mode
+  // recurring_trip_enrollments_passenger_id_not_null: NOT NULL passenger_id
+  // recurring_trip_enrollments_scope_not_null: NOT NULL scope
+  // recurring_trip_enrollments_seats_booked_check: CHECK (((seats_booked >= 1) AND (seats_booked <= 4)))
+  // recurring_trip_enrollments_seats_booked_not_null: NOT NULL seats_booked
+  // recurring_trip_enrollments_status_check: CHECK (((status)::text = ANY ((ARRAY['PENDING_APPROVAL'::character varying, 'APPROVED'::character varying, 'NEEDS_CONSENT'::character varying, 'REJECTED'::character varying, 'STOPPED'::character varying])::text[])))
+  // recurring_trip_enrollments_status_not_null: NOT NULL status
+  // recurring_trip_enrollments_template_id_not_null: NOT NULL template_id
+  // recurring_trip_enrollments_template_version_check: CHECK ((template_version > 0))
+  // recurring_trip_enrollments_template_version_not_null: NOT NULL template_version
+  // recurring_trip_enrollments_updated_at_not_null: NOT NULL updated_at
+  // recurring_trip_enrollments_version_check: CHECK ((version > 0))
+  // recurring_trip_enrollments_version_not_null: NOT NULL version
+
+  indexes {
+    (id, template_id) [unique, name: 'recurring_trip_enrollments_id_template_id_key']
+    (id, template_id, passenger_id) [unique, name: 'recurring_trip_enrollments_id_template_id_passenger_id_key']
+    (template_id, status, id) [name: 'recurring_enrollment_demand']
+  }
+}
+
+Table recurring_trip_enrollment_changes {
+  id uuid [pk, not null, default: `gen_random_uuid()`]
+  enrollment_id uuid [not null]
+  actor_id uuid [not null]
+  client_request_id uuid [not null]
+  fingerprint varchar(64) [not null]
+  operation varchar(32) [not null]
+  before_values jsonb
+  after_values jsonb [not null]
+  result jsonb [not null]
+  created_at timestamptz [not null, default: `now()`]
+  // CREATE INDEX recurring_enrollment_change_history ON public.recurring_trip_enrollment_changes USING btree (enrollment_id, created_at DESC, id DESC)
+  // recurring_trip_enrollment_changes_actor_id_not_null: NOT NULL actor_id
+  // recurring_trip_enrollment_changes_after_values_not_null: NOT NULL after_values
+  // recurring_trip_enrollment_changes_client_request_id_not_null: NOT NULL client_request_id
+  // recurring_trip_enrollment_changes_created_at_not_null: NOT NULL created_at
+  // recurring_trip_enrollment_changes_enrollment_id_not_null: NOT NULL enrollment_id
+  // recurring_trip_enrollment_changes_fingerprint_not_null: NOT NULL fingerprint
+  // recurring_trip_enrollment_changes_id_not_null: NOT NULL id
+  // recurring_trip_enrollment_changes_operation_not_null: NOT NULL operation
+  // recurring_trip_enrollment_changes_result_not_null: NOT NULL result
+
+  indexes {
+    (actor_id, client_request_id) [unique, name: 'recurring_trip_enrollment_change_actor_id_client_request_id_key']
+  }
+}
+
+Table recurring_trip_enrollment_exceptions {
+  id uuid [pk, not null, default: `gen_random_uuid()`]
+  enrollment_id uuid [not null]
+  from_local_date date [not null]
+  through_local_date date [not null]
+  reason varchar(32) [not null]
+  actor_id uuid [not null]
+  created_at timestamptz [not null, default: `now()`]
+  // recurring_trip_enrollment_exception_through_local_date_not_null: NOT NULL through_local_date
+  // recurring_trip_enrollment_exceptions_actor_id_not_null: NOT NULL actor_id
+  // recurring_trip_enrollment_exceptions_check: CHECK ((through_local_date >= from_local_date))
+  // recurring_trip_enrollment_exceptions_created_at_not_null: NOT NULL created_at
+  // recurring_trip_enrollment_exceptions_enrollment_id_not_null: NOT NULL enrollment_id
+  // recurring_trip_enrollment_exceptions_from_local_date_not_null: NOT NULL from_local_date
+  // recurring_trip_enrollment_exceptions_id_not_null: NOT NULL id
+  // recurring_trip_enrollment_exceptions_reason_check: CHECK (((reason)::text = ANY ((ARRAY['SKIPPED'::character varying, 'CANCELLED'::character varying, 'DECLINED'::character varying])::text[])))
+  // recurring_trip_enrollment_exceptions_reason_not_null: NOT NULL reason
+
+  indexes {
+    (enrollment_id, from_local_date, through_local_date, reason) [unique, name: 'recurring_trip_enrollment_exc_enrollment_id_from_local_date_key']
+    (enrollment_id, from_local_date, through_local_date) [name: 'recurring_enrollment_exception_dates']
+  }
+}
+
+Table recurring_trip_enrollment_occurrences {
+  id uuid [pk, not null, default: `gen_random_uuid()`]
+  enrollment_id uuid [not null]
+  occurrence_id uuid [not null]
+  template_id uuid [not null]
+  passenger_id uuid [not null]
+  trip_id uuid [not null]
+  seats_booked integer [not null]
+  spans jsonb [not null, default: `'[]'::jsonb`]
+  consent_snapshot jsonb [not null]
+  priority_until timestamptz
+  released_at timestamptz
+  release_reason varchar(32)
+  state varchar(16) [not null, default: `'READY'::character varying`]
+  reason_code varchar(40)
+  booking_id uuid
+  created_at timestamptz [not null, default: `now()`]
+  updated_at timestamptz [not null, default: `now()`]
+  // CREATE INDEX recurring_enrollment_dated_history ON public.recurring_trip_enrollment_occurrences USING btree (enrollment_id, created_at DESC, id DESC)
+  // CREATE UNIQUE INDEX recurring_enrollment_real_booking ON public.recurring_trip_enrollment_occurrences USING btree (booking_id) WHERE (booking_id IS NOT NULL)
+  // CREATE INDEX recurring_priority_active_trip ON public.recurring_trip_enrollment_occurrences USING btree (trip_id, priority_until, id) WHERE (released_at IS NULL)
+  // recurring_trip_enrollment_occurrences_check: CHECK (((released_at IS NULL) = (release_reason IS NULL)))
+  // recurring_trip_enrollment_occurrences_check1: CHECK ((((state)::text <> 'BOOKED'::text) OR (booking_id IS NOT NULL)))
+  // recurring_trip_enrollment_occurrences_consent_snapshot_not_null: NOT NULL consent_snapshot
+  // recurring_trip_enrollment_occurrences_created_at_not_null: NOT NULL created_at
+  // recurring_trip_enrollment_occurrences_enrollment_id_not_null: NOT NULL enrollment_id
+  // recurring_trip_enrollment_occurrences_id_not_null: NOT NULL id
+  // recurring_trip_enrollment_occurrences_occurrence_id_not_null: NOT NULL occurrence_id
+  // recurring_trip_enrollment_occurrences_passenger_id_not_null: NOT NULL passenger_id
+  // recurring_trip_enrollment_occurrences_release_reason_check: CHECK (((release_reason)::text = ANY ((ARRAY['CLAIMED'::character varying, 'DECLINED'::character varying, 'EXPIRED'::character varying, 'STOPPED'::character varying, 'SKIPPED'::character varying, 'CONSENT_INVALIDATED'::character varying, 'TRIP_TERMINATED'::character varying, 'SEATS_UNAVAILABLE'::character varying, 'PASSENGER_SCHEDULE_CONFLICT'::character varying, 'EXISTING_BOOKING'::character varying])::text[])))
+  // recurring_trip_enrollment_occurrences_seats_booked_check: CHECK (((seats_booked >= 1) AND (seats_booked <= 4)))
+  // recurring_trip_enrollment_occurrences_seats_booked_not_null: NOT NULL seats_booked
+  // recurring_trip_enrollment_occurrences_spans_check: CHECK ((jsonb_typeof(spans) = 'array'::text))
+  // recurring_trip_enrollment_occurrences_spans_not_null: NOT NULL spans
+  // recurring_trip_enrollment_occurrences_state_check: CHECK (((state)::text = ANY ((ARRAY['READY'::character varying, 'INVITED'::character varying, 'BOOKED'::character varying, 'SKIPPED'::character varying, 'BLOCKED'::character varying, 'OBSOLETE'::character varying])::text[])))
+  // recurring_trip_enrollment_occurrences_state_not_null: NOT NULL state
+  // recurring_trip_enrollment_occurrences_template_id_not_null: NOT NULL template_id
+  // recurring_trip_enrollment_occurrences_trip_id_not_null: NOT NULL trip_id
+  // recurring_trip_enrollment_occurrences_updated_at_not_null: NOT NULL updated_at
+
+  indexes {
+    (enrollment_id, occurrence_id) [unique, name: 'recurring_trip_enrollment_occur_enrollment_id_occurrence_id_key']
+  }
+}
+
+Table recurring_work_outbox {
+  id uuid [pk, not null, default: `gen_random_uuid()`]
+  operation_key varchar(240) [not null]
+  kind varchar(40) [not null]
+  template_id uuid [not null]
+  template_version integer [not null]
+  authorization_version integer [not null]
+  enrollment_id uuid
+  occurrence_id uuid
+  dates jsonb [not null, default: `'[]'::jsonb`]
+  state varchar(16) [not null, default: `'PENDING'::character varying`]
+  due_at timestamptz [not null]
+  retry_at timestamptz [not null, default: `now()`]
+  lease_token uuid
+  lease_until timestamptz
+  attempts integer [not null, default: `0`]
+  dispatch_generation integer [not null, default: `0`]
+  dispatched_at timestamptz
+  result jsonb
+  last_error_code varchar(40)
+  created_at timestamptz [not null, default: `now()`]
+  updated_at timestamptz [not null, default: `now()`]
+  // CREATE INDEX recurring_work_due ON public.recurring_work_outbox USING btree (retry_at, due_at, id) WHERE ((state)::text = 'PENDING'::text)
+  // CREATE INDEX recurring_work_expired_lease ON public.recurring_work_outbox USING btree (lease_until, id) WHERE ((state)::text = 'RUNNING'::text)
+  // CREATE INDEX recurring_work_template_history ON public.recurring_work_outbox USING btree (template_id, created_at DESC, id DESC)
+  // recurring_work_outbox_attempts_check: CHECK ((attempts >= 0))
+  // recurring_work_outbox_attempts_not_null: NOT NULL attempts
+  // recurring_work_outbox_authorization_version_check: CHECK ((authorization_version >= 0))
+  // recurring_work_outbox_authorization_version_not_null: NOT NULL authorization_version
+  // recurring_work_outbox_check: CHECK (((((state)::text = 'RUNNING'::text) AND (lease_token IS NOT NULL) AND (lease_until IS NOT NULL)) OR (((state)::text <> 'RUNNING'::text) AND (lease_token IS NULL) AND (lease_until IS NULL))))
+  // recurring_work_outbox_check1: CHECK ((((kind)::text <> 'PROCESS_ENROLLMENT_OCCURRENCE'::text) OR ((enrollment_id IS NOT NULL) AND (occurrence_id IS NOT NULL))))
+  // recurring_work_outbox_created_at_not_null: NOT NULL created_at
+  // recurring_work_outbox_dates_check: CHECK ((jsonb_typeof(dates) = 'array'::text))
+  // recurring_work_outbox_dates_not_null: NOT NULL dates
+  // recurring_work_outbox_dispatch_generation_check: CHECK ((dispatch_generation >= 0))
+  // recurring_work_outbox_dispatch_generation_not_null: NOT NULL dispatch_generation
+  // recurring_work_outbox_due_at_not_null: NOT NULL due_at
+  // recurring_work_outbox_id_not_null: NOT NULL id
+  // recurring_work_outbox_kind_check: CHECK (((kind)::text = ANY ((ARRAY['GENERATE_BATCH'::character varying, 'PROCESS_ENROLLMENT_OCCURRENCE'::character varying, 'SEND_PUBLICATION_REMINDER'::character varying])::text[])))
+  // recurring_work_outbox_kind_not_null: NOT NULL kind
+  // recurring_work_outbox_operation_key_not_null: NOT NULL operation_key
+  // recurring_work_outbox_retry_at_not_null: NOT NULL retry_at
+  // recurring_work_outbox_state_check: CHECK (((state)::text = ANY ((ARRAY['PENDING'::character varying, 'RUNNING'::character varying, 'DONE'::character varying, 'BLOCKED'::character varying, 'OBSOLETE'::character varying, 'FAILED'::character varying])::text[])))
+  // recurring_work_outbox_state_not_null: NOT NULL state
+  // recurring_work_outbox_template_id_not_null: NOT NULL template_id
+  // recurring_work_outbox_template_version_check: CHECK ((template_version > 0))
+  // recurring_work_outbox_template_version_not_null: NOT NULL template_version
+  // recurring_work_outbox_updated_at_not_null: NOT NULL updated_at
+
+  indexes {
+    operation_key [unique, name: 'recurring_work_outbox_operation_key_key']
+  }
+}
+
+Table recurring_weekly_notice_runs {
+  week_start date [not null]
+  kind text [not null]
+  // recurring_weekly_notice_runs_kind_not_null: NOT NULL kind
+  // recurring_weekly_notice_runs_week_start_not_null: NOT NULL week_start
+
+  indexes {
+    (week_start, kind) [pk, name: 'recurring_weekly_notice_runs_pkey']
+  }
+}
+
+Table recurring_publication_reminder_expiries {
+  notification_id uuid [pk, not null]
+  expires_at timestamptz [not null]
+  // recurring_publication_reminder_expirie_notification_id_not_null: NOT NULL notification_id
+  // recurring_publication_reminder_expiries_expires_at_not_null: NOT NULL expires_at
+}
+
+Table booking_chat_conversations {
+  id uuid [pk, not null, default: `gen_random_uuid()`]
+  booking_id uuid
+  send_cutoff_at timestamptz
+  created_at timestamptz [not null, default: `now()`]
+  enrollment_id uuid
+  // booking_chat_conversation_subject: CHECK ((num_nonnulls(booking_id, enrollment_id) = 1))
+  // booking_chat_conversations_created_at_not_null: NOT NULL created_at
+  // booking_chat_conversations_id_not_null: NOT NULL id
+
+  indexes {
+    booking_id [unique, name: 'booking_chat_conversations_booking_id_key']
+    enrollment_id [unique, name: 'booking_chat_conversations_enrollment_id_key']
+  }
+}
+
+Table booking_chat_messages {
+  position bigint [pk, not null, increment] // GENERATED ALWAYS AS IDENTITY
+  id uuid [not null, default: `gen_random_uuid()`]
+  conversation_id uuid [not null]
+  sender_id uuid
+  client_request_id uuid
+  body text
+  milestone varchar(32)
+  created_at timestamptz [not null, default: `now()`]
+  expires_at timestamptz [not null]
+  // CREATE INDEX booking_chat_messages_expiry_idx ON public.booking_chat_messages USING btree (expires_at, "position")
+  // CREATE INDEX booking_chat_messages_history_idx ON public.booking_chat_messages USING btree (conversation_id, "position")
+  // CREATE INDEX booking_chat_messages_sender_time_idx ON public.booking_chat_messages USING btree (sender_id, created_at) WHERE (sender_id IS NOT NULL)
+  // booking_chat_message_content: CHECK ((((sender_id IS NOT NULL) AND (client_request_id IS NOT NULL) AND (body IS NOT NULL) AND (milestone IS NULL)) OR ((sender_id IS NULL) AND (client_request_id IS NULL) AND (body IS NULL) AND (milestone IS NOT NULL))))
+  // booking_chat_messages_conversation_id_not_null: NOT NULL conversation_id
+  // booking_chat_messages_created_at_not_null: NOT NULL created_at
+  // booking_chat_messages_expires_at_not_null: NOT NULL expires_at
+  // booking_chat_messages_id_not_null: NOT NULL id
+  // booking_chat_messages_position_not_null: NOT NULL "position"
+
+  indexes {
+    (conversation_id, milestone) [unique, name: 'booking_chat_messages_conversation_id_milestone_key']
+    (conversation_id, sender_id, client_request_id) [unique, name: 'booking_chat_messages_conversation_id_sender_id_client_requ_key']
+    id [unique, name: 'booking_chat_messages_id_key']
+  }
+}
+
+Table booking_chat_read_positions {
+  conversation_id uuid [not null]
+  account_id uuid [not null]
+  through_position bigint [not null]
+  // booking_chat_read_positions_account_id_not_null: NOT NULL account_id
+  // booking_chat_read_positions_conversation_id_not_null: NOT NULL conversation_id
+  // booking_chat_read_positions_through_position_not_null: NOT NULL through_position
+
+  indexes {
+    (conversation_id, account_id) [pk, name: 'booking_chat_read_positions_pkey']
+  }
+}
+
+Table booking_chat_hidden_participants {
+  conversation_id uuid [not null]
+  account_id uuid [not null]
+  // booking_chat_hidden_participants_account_id_not_null: NOT NULL account_id
+  // booking_chat_hidden_participants_conversation_id_not_null: NOT NULL conversation_id
+
+  indexes {
+    (conversation_id, account_id) [pk, name: 'booking_chat_hidden_participants_pkey']
+  }
+}
+
+Table chat_push_deliveries {
+  id uuid [pk, not null, default: `gen_random_uuid()`]
+  message_id uuid [not null]
+  recipient_id uuid [not null]
+  token_id uuid [not null]
+  token_fingerprint text [not null]
+  state text [not null, default: `'PENDING'::text`]
+  attempts integer [not null, default: `0`]
+  available_at timestamptz [not null, default: `now()`]
+  expires_at timestamptz [not null]
+  lease_until timestamptz
+  fence uuid
+  // CREATE INDEX chat_push_delivery_due ON public.chat_push_deliveries USING btree (available_at, id) WHERE (state = ANY (ARRAY['PENDING'::text, 'LEASED'::text]))
+  // chat_push_deliveries_attempts_check: CHECK (((attempts >= 0) AND (attempts <= 5)))
+  // chat_push_deliveries_attempts_not_null: NOT NULL attempts
+  // chat_push_deliveries_available_at_not_null: NOT NULL available_at
+  // chat_push_deliveries_expires_at_not_null: NOT NULL expires_at
+  // chat_push_deliveries_id_not_null: NOT NULL id
+  // chat_push_deliveries_message_id_not_null: NOT NULL message_id
+  // chat_push_deliveries_recipient_id_not_null: NOT NULL recipient_id
+  // chat_push_deliveries_state_check: CHECK ((state = ANY (ARRAY['PENDING'::text, 'LEASED'::text, 'ACCEPTED'::text, 'SKIPPED'::text, 'FAILED'::text])))
+  // chat_push_deliveries_state_not_null: NOT NULL state
+  // chat_push_deliveries_token_fingerprint_not_null: NOT NULL token_fingerprint
+  // chat_push_deliveries_token_id_not_null: NOT NULL token_id
+
+  indexes {
+    (message_id, token_id) [unique, name: 'chat_push_deliveries_message_id_token_id_key']
+  }
+}
+
+Table booking_incident_reports {
+  id uuid [pk, not null, default: `gen_random_uuid()`]
+  booking_id uuid
+  reporter_id uuid [not null]
+  client_request_id uuid [not null]
+  description text [not null]
+  created_at timestamptz [not null, default: `now()`]
+  enrollment_id uuid
+  // CREATE INDEX booking_incident_reports_history_idx ON public.booking_incident_reports USING btree (created_at DESC, id DESC)
+  // booking_incident_report_description: CHECK (((length(description) >= 1) AND (length(description) <= 2000)))
+  // booking_incident_report_subject: CHECK ((num_nonnulls(booking_id, enrollment_id) = 1))
+  // booking_incident_reports_client_request_id_not_null: NOT NULL client_request_id
+  // booking_incident_reports_created_at_not_null: NOT NULL created_at
+  // booking_incident_reports_description_not_null: NOT NULL description
+  // booking_incident_reports_id_not_null: NOT NULL id
+  // booking_incident_reports_reporter_id_not_null: NOT NULL reporter_id
+
+  indexes {
+    (reporter_id, client_request_id) [unique, name: 'booking_incident_reports_reporter_id_client_request_id_key']
+  }
+}
+
+Table booking_incident_evidence {
+  report_id uuid [not null]
+  message_id uuid [not null]
+  position bigint [not null]
+  sender_id uuid [not null]
+  body text [not null]
+  sent_at timestamptz [not null]
+  expires_at timestamptz [not null]
+  // booking_incident_evidence_body_not_null: NOT NULL body
+  // booking_incident_evidence_expires_at_not_null: NOT NULL expires_at
+  // booking_incident_evidence_message_id_not_null: NOT NULL message_id
+  // booking_incident_evidence_position_not_null: NOT NULL "position"
+  // booking_incident_evidence_report_id_not_null: NOT NULL report_id
+  // booking_incident_evidence_sender_id_not_null: NOT NULL sender_id
+  // booking_incident_evidence_sent_at_not_null: NOT NULL sent_at
+
+  indexes {
+    (report_id, message_id) [pk, name: 'booking_incident_evidence_pkey']
+    (expires_at, report_id, message_id) [name: 'booking_incident_evidence_expiry_idx']
+  }
+}
+
+Table support_topics {
+  key text [pk, not null]
+  label text [not null]
+  sort_order integer [not null]
+  enabled boolean [not null, default: `true`]
+  // support_topics_enabled_not_null: NOT NULL enabled
+  // support_topics_key_not_null: NOT NULL key
+  // support_topics_label_check: CHECK ((length(btrim(label)) > 0))
+  // support_topics_label_not_null: NOT NULL label
+  // support_topics_sort_order_not_null: NOT NULL sort_order
+}
+
+Table support_issues {
+  key text [pk, not null]
+  topic_key text [not null]
+  label text [not null]
+  prompt text [not null]
+  audience text [not null]
+  booking_requirement text [not null]
+  answer_required boolean [not null]
+  trip_wide boolean [not null]
+  priority integer [not null]
+  sort_order integer [not null]
+  enabled boolean [not null, default: `true`]
+  // support_issues_answer_required_not_null: NOT NULL answer_required
+  // support_issues_audience_check: CHECK ((audience = ANY (ARRAY['BOTH'::text, 'PASSENGER'::text, 'DRIVER'::text])))
+  // support_issues_audience_not_null: NOT NULL audience
+  // support_issues_booking_requirement_check: CHECK ((booking_requirement = ANY (ARRAY['CONFIRMED_HISTORY'::text, 'BOARD'::text, 'ABSENCE'::text])))
+  // support_issues_booking_requirement_not_null: NOT NULL booking_requirement
+  // support_issues_check: CHECK (((NOT trip_wide) OR (audience <> 'PASSENGER'::text)))
+  // support_issues_enabled_not_null: NOT NULL enabled
+  // support_issues_key_not_null: NOT NULL key
+  // support_issues_label_check: CHECK ((length(btrim(label)) > 0))
+  // support_issues_label_not_null: NOT NULL label
+  // support_issues_priority_check: CHECK ((priority >= 0))
+  // support_issues_priority_not_null: NOT NULL priority
+  // support_issues_prompt_not_null: NOT NULL prompt
+  // support_issues_sort_order_not_null: NOT NULL sort_order
+  // support_issues_topic_key_not_null: NOT NULL topic_key
+  // support_issues_trip_wide_not_null: NOT NULL trip_wide
+}
+
+Table support_cases {
+  id uuid [pk, not null, default: `gen_random_uuid()`]
+  reporter_id uuid [not null]
+  client_request_id uuid [not null]
+  booking_id uuid
+  trip_id uuid
+  original_issue_key text [not null]
+  handling_issue_key text [not null]
+  issue_label text [not null]
+  prompt text [not null]
+  answer text [not null]
+  priority integer [not null]
+  status text [not null, default: `'QUEUED'::text`]
+  assigned_admin_id uuid
+  queued_at timestamptz [not null, default: `statement_timestamp()`]
+  created_at timestamptz [not null, default: `statement_timestamp()`]
+  // CREATE UNIQUE INDEX support_cases_open_booking ON public.support_cases USING btree (reporter_id, booking_id, original_issue_key) WHERE ((booking_id IS NOT NULL) AND (status <> 'RESOLVED'::text))
+  // CREATE UNIQUE INDEX support_cases_open_trip ON public.support_cases USING btree (reporter_id, trip_id, original_issue_key) WHERE ((trip_id IS NOT NULL) AND (status <> 'RESOLVED'::text))
+  // CREATE INDEX support_cases_queue ON public.support_cases USING btree (priority DESC, queued_at, id) WHERE (status <> 'RESOLVED'::text)
+  // CREATE INDEX support_cases_reporter ON public.support_cases USING btree (reporter_id, created_at DESC, id DESC)
+  // support_cases_answer_check: CHECK ((length(answer) <= 2000))
+  // support_cases_answer_not_null: NOT NULL answer
+  // support_cases_check: CHECK ((num_nonnulls(booking_id, trip_id) = 1))
+  // support_cases_check1: CHECK (((status = 'QUEUED'::text) = (assigned_admin_id IS NULL)))
+  // support_cases_client_request_id_not_null: NOT NULL client_request_id
+  // support_cases_created_at_not_null: NOT NULL created_at
+  // support_cases_handling_issue_key_not_null: NOT NULL handling_issue_key
+  // support_cases_id_not_null: NOT NULL id
+  // support_cases_issue_label_not_null: NOT NULL issue_label
+  // support_cases_original_issue_key_not_null: NOT NULL original_issue_key
+  // support_cases_priority_check: CHECK ((priority >= 0))
+  // support_cases_priority_not_null: NOT NULL priority
+  // support_cases_prompt_not_null: NOT NULL prompt
+  // support_cases_queued_at_not_null: NOT NULL queued_at
+  // support_cases_reporter_id_not_null: NOT NULL reporter_id
+  // support_cases_status_check: CHECK ((status = ANY (ARRAY['QUEUED'::text, 'ASSIGNED'::text, 'RESOLVED'::text])))
+  // support_cases_status_not_null: NOT NULL status
+
+  indexes {
+    (id, reporter_id) [unique, name: 'support_cases_id_reporter_unique']
+    (reporter_id, client_request_id) [unique, name: 'support_cases_reporter_id_client_request_id_key']
+  }
+}
+
+Table support_case_events {
+  id bigint [pk, not null, increment] // GENERATED ALWAYS AS IDENTITY
+  case_id uuid [not null]
+  actor_id uuid [not null]
+  kind text [not null]
+  response text
+  internal_note text
+  related_case_id uuid
+  created_at timestamptz [not null, default: `statement_timestamp()`]
+  // support_case_events_actor_id_not_null: NOT NULL actor_id
+  // support_case_events_case_id_not_null: NOT NULL case_id
+  // support_case_events_check: CHECK (((kind <> 'RESOLVED'::text) OR ((response IS NOT NULL) AND (length(btrim(response)) > 0))))
+  // support_case_events_check1: CHECK (((related_case_id IS NULL) OR (related_case_id <> case_id)))
+  // support_case_events_created_at_not_null: NOT NULL created_at
+  // support_case_events_id_not_null: NOT NULL id
+  // support_case_events_kind_check also accepts REQUEUED after migration AllowSupportCaseRequeueEvent1795161608000.
+  // Verified baseline: CHECK ((kind = ANY (ARRAY['CLAIMED'::text, 'REASSIGNED'::text, 'RECLASSIFIED'::text, 'LINKED'::text, 'RESOLVED'::text, 'REOPENED'::text])))
+  // support_case_events_kind_not_null: NOT NULL kind
+
+  indexes {
+    (case_id, id) [name: 'support_case_events_history']
+  }
+}
+
+Table support_case_request_aliases {
+  reporter_id uuid [not null]
+  client_request_id uuid [not null]
+  case_id uuid [not null]
+  answer text [not null]
+  // support_case_request_aliases_answer_check: CHECK ((length(answer) <= 2000))
+  // support_case_request_aliases_answer_not_null: NOT NULL answer
+  // support_case_request_aliases_case_id_not_null: NOT NULL case_id
+  // support_case_request_aliases_client_request_id_not_null: NOT NULL client_request_id
+  // support_case_request_aliases_reporter_id_not_null: NOT NULL reporter_id
+
+  indexes {
+    (reporter_id, client_request_id) [pk, name: 'support_case_request_aliases_pkey']
+  }
+}
+
+Table support_case_evidence {
+  case_id uuid [not null]
+  message_id uuid [not null]
+  body text
+  sender_id uuid [not null]
+  sent_at timestamptz [not null]
+  expires_at timestamptz [not null]
+  // support_case_evidence_case_id_not_null: NOT NULL case_id
+  // support_case_evidence_expires_at_not_null: NOT NULL expires_at
+  // support_case_evidence_message_id_not_null: NOT NULL message_id
+  // support_case_evidence_sender_id_not_null: NOT NULL sender_id
+  // support_case_evidence_sent_at_not_null: NOT NULL sent_at
+
+  indexes {
+    (case_id, message_id) [pk, name: 'support_case_evidence_pkey']
+    expires_at [name: 'support_case_evidence_expiry']
+  }
+}
+
+Table notifications {
+  id uuid [pk, not null]
+  event_id uuid [not null]
+  recipient_id uuid [not null]
+  notification_type text [not null]
+  booking_id uuid
+  aggregate_version integer [not null]
+  title text [not null]
+  body text [not null]
+  created_at timestamptz [not null, default: `clock_timestamp()`]
+  read_at timestamptz
+  trip_id uuid
+  recurring_template_id uuid
+  recurring_enrollment_id uuid
+  recurring_management_id uuid
+  support_case_id uuid
+  // CREATE INDEX notification_inbox_idx ON public.notifications USING btree (recipient_id, created_at DESC, id DESC)
+  // CREATE INDEX notification_recurring_enrollment ON public.notifications USING btree (recurring_enrollment_id) WHERE (recurring_enrollment_id IS NOT NULL)
+  // CREATE INDEX notification_recurring_template ON public.notifications USING btree (recurring_template_id) WHERE (recurring_template_id IS NOT NULL)
+  // notifications_aggregate_version_not_null: NOT NULL aggregate_version
+  // notifications_body_not_null: NOT NULL body
+  // notifications_created_at_not_null: NOT NULL created_at
+  // notifications_event_id_not_null: NOT NULL event_id
+  // notifications_id_not_null: NOT NULL id
+  // notifications_notification_type_not_null: NOT NULL notification_type
+  // notifications_recipient_id_not_null: NOT NULL recipient_id
+  // notifications_subject_check: CHECK (((num_nonnulls(booking_id, trip_id, recurring_template_id, recurring_enrollment_id, recurring_management_id, support_case_id) = 1) AND ((recurring_management_id IS NULL) OR (recurring_management_id = recipient_id))))
+  // notifications_title_not_null: NOT NULL title
+
+  indexes {
+    (event_id, recipient_id, notification_type) [unique, name: 'notifications_event_id_recipient_id_notification_type_key']
+  }
+}
+
+Table user_push_tokens {
+  id uuid [pk, not null, default: `gen_random_uuid()`]
+  user_id uuid [not null]
+  token text [not null]
+  device_type varchar(50)
+  created_at timestamp [not null, default: `now()`]
+  updated_at timestamp [not null, default: `now()`]
+  // user_push_tokens_created_at_not_null: NOT NULL created_at
+  // user_push_tokens_id_not_null: NOT NULL id
+  // user_push_tokens_token_not_null: NOT NULL token
+  // user_push_tokens_updated_at_not_null: NOT NULL updated_at
+  // user_push_tokens_user_id_not_null: NOT NULL user_id
+
+  indexes {
+    token [unique, name: 'UQ_d6456dfc0da765c6f7b5a2b6286']
+    user_id [name: 'IDX_7ad1e7f0a4616a2998d921cb12']
+    token [unique, name: 'IDX_d6456dfc0da765c6f7b5a2b628']
+  }
+}
+
+Table notification_push_outbox {
+  notification_id uuid [pk, not null]
+  state text [not null, default: `'PENDING'::text`]
+  available_at timestamptz [not null, default: `now()`]
+  expires_at timestamptz [not null, default: `(now() + '24:00:00'::interval)`]
+  dispatch_until timestamptz
+  lease_until timestamptz
+  fence uuid
+  generation integer [not null, default: `0`]
+  devices_snapshotted boolean [not null, default: `false`]
+  last_error_code text
+  created_at timestamptz [not null, default: `now()`]
+  updated_at timestamptz [not null, default: `now()`]
+  // CREATE INDEX notification_push_abandoned ON public.notification_push_outbox USING btree (lease_until) WHERE (state = 'LEASED'::text)
+  // CREATE INDEX notification_push_due ON public.notification_push_outbox USING btree (available_at, notification_id) WHERE (state = 'PENDING'::text)
+  // notification_push_outbox_available_at_not_null: NOT NULL available_at
+  // notification_push_outbox_created_at_not_null: NOT NULL created_at
+  // notification_push_outbox_devices_snapshotted_not_null: NOT NULL devices_snapshotted
+  // notification_push_outbox_expires_at_not_null: NOT NULL expires_at
+  // notification_push_outbox_generation_not_null: NOT NULL generation
+  // notification_push_outbox_notification_id_not_null: NOT NULL notification_id
+  // notification_push_outbox_state_check: CHECK ((state = ANY (ARRAY['PENDING'::text, 'LEASED'::text, 'ACCEPTED'::text, 'NO_DEVICE'::text, 'SKIPPED'::text, 'FAILED'::text, 'EXPIRED'::text])))
+  // notification_push_outbox_state_not_null: NOT NULL state
+  // notification_push_outbox_updated_at_not_null: NOT NULL updated_at
+}
+
+Table notification_push_devices {
+  notification_id uuid [not null]
+  token_id uuid [not null]
+  token_fingerprint text [not null]
+  state text [not null, default: `'PENDING'::text`]
+  attempts integer [not null, default: `0`]
+  last_error_code text
+  updated_at timestamptz [not null, default: `now()`]
+  // notification_push_devices_attempts_check: CHECK (((attempts >= 0) AND (attempts <= 5)))
+  // notification_push_devices_attempts_not_null: NOT NULL attempts
+  // notification_push_devices_notification_id_not_null: NOT NULL notification_id
+  // notification_push_devices_state_check: CHECK ((state = ANY (ARRAY['PENDING'::text, 'ACCEPTED'::text, 'INVALID'::text, 'SKIPPED'::text, 'FAILED'::text])))
+  // notification_push_devices_state_not_null: NOT NULL state
+  // notification_push_devices_token_fingerprint_not_null: NOT NULL token_fingerprint
+  // notification_push_devices_token_id_not_null: NOT NULL token_id
+  // notification_push_devices_updated_at_not_null: NOT NULL updated_at
+
+  indexes {
+    (notification_id, token_id) [pk, name: 'notification_push_devices_pkey']
+  }
+}
+
+Table notification_push_replays {
+  id uuid [pk, not null, default: `gen_random_uuid()`]
+  notification_id uuid [not null]
+  actor_id uuid [not null]
+  reason text [not null]
+  generation integer [not null]
+  device_outcomes jsonb [not null, default: `'[]'::jsonb`]
+  created_at timestamptz [not null, default: `now()`]
+  // notification_push_replays_actor_id_not_null: NOT NULL actor_id
+  // notification_push_replays_created_at_not_null: NOT NULL created_at
+  // notification_push_replays_device_outcomes_not_null: NOT NULL device_outcomes
+  // notification_push_replays_generation_not_null: NOT NULL generation
+  // notification_push_replays_id_not_null: NOT NULL id
+  // notification_push_replays_notification_id_not_null: NOT NULL notification_id
+  // notification_push_replays_reason_check: CHECK (((length(TRIM(BOTH FROM reason)) >= 1) AND (length(TRIM(BOTH FROM reason)) <= 200)))
+  // notification_push_replays_reason_not_null: NOT NULL reason
+}
+
+Ref booking_chat_conversations_booking_id_fkey: booking_chat_conversations.booking_id > bookings.id [delete: cascade]
+Ref booking_chat_conversations_enrollment_id_fkey: booking_chat_conversations.enrollment_id > recurring_trip_enrollments.id [delete: cascade]
+Ref booking_chat_hidden_participants_account_id_fkey: booking_chat_hidden_participants.account_id > users.id [delete: cascade]
+Ref booking_chat_hidden_participants_conversation_id_fkey: booking_chat_hidden_participants.conversation_id > booking_chat_conversations.id [delete: cascade]
+Ref booking_chat_messages_conversation_id_fkey: booking_chat_messages.conversation_id > booking_chat_conversations.id [delete: cascade]
+Ref booking_chat_messages_sender_id_fkey: booking_chat_messages.sender_id > users.id
+Ref booking_chat_read_positions_account_id_fkey: booking_chat_read_positions.account_id > users.id [delete: cascade]
+Ref booking_chat_read_positions_conversation_id_fkey: booking_chat_read_positions.conversation_id > booking_chat_conversations.id [delete: cascade]
+Ref booking_early_dropoff_quotes_booking_id_trip_id_fkey: booking_early_dropoff_quotes.(booking_id, trip_id) > bookings.(id, trip_id)
+Ref booking_early_dropoff_quotes_proposed_by_fkey: booking_early_dropoff_quotes.proposed_by > users.id
+Ref booking_early_dropoff_quotes_trip_leg_id_trip_id_fkey: booking_early_dropoff_quotes.(trip_leg_id, trip_id) > trip_legs.(id, trip_id)
+Ref booking_fare_allocations_booking_id_trip_id_fkey: booking_fare_allocations.(booking_id, trip_id) > bookings.(id, trip_id)
+Ref booking_fare_allocations_trip_leg_id_trip_id_fkey: booking_fare_allocations.(trip_leg_id, trip_id) > trip_legs.(id, trip_id)
+Ref booking_incident_evidence_report_id_fkey: booking_incident_evidence.report_id > booking_incident_reports.id [delete: cascade]
+Ref booking_incident_reports_booking_id_fkey: booking_incident_reports.booking_id > bookings.id
+Ref booking_incident_reports_enrollment_id_fkey: booking_incident_reports.enrollment_id > recurring_trip_enrollments.id
+Ref booking_incident_reports_reporter_id_fkey: booking_incident_reports.reporter_id > users.id
+Ref booking_segments_booking_id_trip_id_fkey: booking_segments.(booking_id, trip_id) > bookings.(id, trip_id) [delete: cascade]
+Ref booking_segments_trip_id_trip_leg_id_fkey: booking_segments.(trip_id, trip_leg_id) > trip_legs.(trip_id, id)
+Ref booking_stop_events_booking_id_fkey: booking_stop_events.booking_id > bookings.id
+Ref booking_stop_events_created_by_fkey: booking_stop_events.created_by > users.id
+Ref booking_stop_events_trip_leg_id_fkey: booking_stop_events.trip_leg_id > trip_legs.id
+Ref FK_1a764d454e20296cfa277d8742e: bookings.passenger_id > users.id
+Ref FK_45fa98a28a6944e39d8a5754bd1: bookings.trip_id > trips.id [delete: cascade]
+Ref FK_7b1993a22ea035aae8057908544: bookings.pickup_stop_id > trip_stops.id
+Ref FK_8542b25c34a5025c95d045c8e27: bookings.dropoff_stop_id > trip_stops.id
+Ref bookings_dropoff_leg_same_trip: bookings.(trip_id, dropoff_trip_leg_id) > trip_legs.(trip_id, id)
+Ref bookings_pickup_leg_same_trip: bookings.(trip_id, pickup_trip_leg_id) > trip_legs.(trip_id, id)
+Ref bookings_receipt_confirmed_by_fkey: bookings.receipt_confirmed_by > users.id
+Ref bookings_unpaid_reported_by_fkey: bookings.unpaid_reported_by > users.id
+Ref chat_push_deliveries_message_id_fkey: chat_push_deliveries.message_id > booking_chat_messages.id [delete: cascade]
+Ref chat_push_deliveries_recipient_id_fkey: chat_push_deliveries.recipient_id > users.id
+Ref driver_passenger_preferences_driver_id_fkey: driver_passenger_preferences.driver_id > users.id [delete: cascade]
+Ref driver_passenger_preferences_passenger_id_fkey: driver_passenger_preferences.passenger_id > users.id [delete: cascade]
+Ref FK_cec43742cd6dea0e8fcae3e29d8: driver_profiles.user_id > users.id [delete: cascade]
+Ref FK_079d265d34d03727f595ea95aaa: driver_verifications.reviewed_by > users.id [delete: set null]
+Ref FK_1e4452a1f346918be65f4d4dae9: driver_verifications.driver_profile_id > driver_profiles.id [delete: cascade]
+Ref FK_1cc9f45534467582fb6eb28570d: driver_violations.driver_id > users.id [delete: cascade]
+Ref notification_push_devices_notification_id_fkey: notification_push_devices.notification_id > notification_push_outbox.notification_id [delete: cascade]
+Ref notification_push_outbox_notification_id_fkey: notification_push_outbox.notification_id > notifications.id [delete: cascade]
+Ref notification_push_replays_actor_id_fkey: notification_push_replays.actor_id > users.id
+Ref notification_push_replays_notification_id_fkey: notification_push_replays.notification_id > notification_push_outbox.notification_id
+Ref notifications_recurring_enrollment_id_fkey: notifications.recurring_enrollment_id > recurring_trip_enrollments.id
+Ref notifications_recurring_management_id_fkey: notifications.recurring_management_id > users.id
+Ref notifications_recurring_template_id_fkey: notifications.recurring_template_id > recurring_trip_templates.id
+Ref notifications_support_case_owner_fk: notifications.(support_case_id, recipient_id) > support_cases.(id, reporter_id)
+Ref notifications_trip_id_fkey: notifications.trip_id > trips.id
+Ref recurring_publication_reminder_expiries_notification_id_fkey: recurring_publication_reminder_expiries.notification_id > notifications.id [delete: cascade]
+Ref recurring_trip_attempts_batch_id_fkey: recurring_trip_attempts.batch_id > recurring_trip_batches.id
+Ref recurring_trip_attempts_owner_id_fkey: recurring_trip_attempts.owner_id > users.id
+Ref recurring_trip_attempts_template_id_fkey: recurring_trip_attempts.template_id > recurring_trip_templates.id
+Ref recurring_trip_batches_owner_id_fkey: recurring_trip_batches.owner_id > users.id
+Ref recurring_trip_batches_template_id_fkey: recurring_trip_batches.template_id > recurring_trip_templates.id
+Ref recurring_trip_enrollment_changes_actor_id_fkey: recurring_trip_enrollment_changes.actor_id > users.id
+Ref recurring_trip_enrollment_changes_enrollment_id_fkey: recurring_trip_enrollment_changes.enrollment_id > recurring_trip_enrollments.id
+Ref recurring_trip_enrollment_exceptions_actor_id_fkey: recurring_trip_enrollment_exceptions.actor_id > users.id
+Ref recurring_trip_enrollment_exceptions_enrollment_id_fkey: recurring_trip_enrollment_exceptions.enrollment_id > recurring_trip_enrollments.id
+Ref recurring_trip_enrollment_occ_booking_id_trip_id_passenger_fkey: recurring_trip_enrollment_occurrences.(booking_id, trip_id, passenger_id) > bookings.(id, trip_id, passenger_id)
+Ref recurring_trip_enrollment_occ_enrollment_id_template_id_pa_fkey: recurring_trip_enrollment_occurrences.(enrollment_id, template_id, passenger_id) > recurring_trip_enrollments.(id, template_id, passenger_id)
+Ref recurring_trip_enrollment_occurr_occurrence_id_template_id_fkey: recurring_trip_enrollment_occurrences.(occurrence_id, template_id) > recurring_trip_occurrences.(id, template_id)
+Ref recurring_trip_enrollment_occurrences_trip_id_fkey: recurring_trip_enrollment_occurrences.trip_id > trips.id
+Ref recurring_trip_enrollments_passenger_id_fkey: recurring_trip_enrollments.passenger_id > users.id
+Ref recurring_trip_enrollments_stopped_by_fkey: recurring_trip_enrollments.stopped_by > users.id
+Ref recurring_trip_enrollments_template_id_fkey: recurring_trip_enrollments.template_id > recurring_trip_templates.id
+Ref recurring_trip_occurrences_batch_id_fkey: recurring_trip_occurrences.batch_id > recurring_trip_batches.id
+Ref recurring_trip_occurrences_current_trip_id_fkey: recurring_trip_occurrences.current_trip_id > trips.id
+Ref recurring_trip_occurrences_template_id_fkey: recurring_trip_occurrences.template_id > recurring_trip_templates.id
+Ref recurring_trip_template_changes_owner_id_fkey: recurring_trip_template_changes.owner_id > users.id
+Ref recurring_trip_template_changes_template_id_fkey: recurring_trip_template_changes.template_id > recurring_trip_templates.id
+Ref recurring_trip_templates_owner_id_fkey: recurring_trip_templates.owner_id > users.id
+Ref recurring_work_outbox_enrollment_id_template_id_fkey: recurring_work_outbox.(enrollment_id, template_id) > recurring_trip_enrollments.(id, template_id)
+Ref recurring_work_outbox_occurrence_id_template_id_fkey: recurring_work_outbox.(occurrence_id, template_id) > recurring_trip_occurrences.(id, template_id)
+Ref recurring_work_outbox_template_id_fkey: recurring_work_outbox.template_id > recurring_trip_templates.id
+Ref review_invitations_booking_id_fkey: review_invitations.booking_id > bookings.id
+Ref review_invitations_recipient_id_fkey: review_invitations.recipient_id > users.id
+Ref FK_362e169dcc383ce7bb4ddf021ff: reviews.trip_id > trips.id [delete: cascade]
+Ref FK_92e950a2513a79bb3fab273c92e: reviews.reviewer_id > users.id
+Ref FK_a7b3e1afadd6b52f3b6864745e3: reviews.reviewee_id > users.id
+Ref FK_bbd6ac6e3e6a8f8c6e0e8692d63: reviews.booking_id > bookings.id [delete: cascade]
+Ref support_case_events_actor_id_fkey: support_case_events.actor_id > users.id
+Ref support_case_events_case_id_fkey: support_case_events.case_id > support_cases.id
+Ref support_case_events_related_case_id_fkey: support_case_events.related_case_id > support_cases.id
+Ref support_case_evidence_case_id_fkey: support_case_evidence.case_id > support_cases.id
+Ref support_case_evidence_sender_id_fkey: support_case_evidence.sender_id > users.id
+Ref support_case_request_aliases_case_id_reporter_id_fkey: support_case_request_aliases.(case_id, reporter_id) > support_cases.(id, reporter_id)
+Ref support_cases_assigned_admin_id_fkey: support_cases.assigned_admin_id > users.id
+Ref support_cases_booking_id_fkey: support_cases.booking_id > bookings.id
+Ref support_cases_handling_issue_key_fkey: support_cases.handling_issue_key > support_issues.key
+Ref support_cases_original_issue_key_fkey: support_cases.original_issue_key > support_issues.key
+Ref support_cases_reporter_id_fkey: support_cases.reporter_id > users.id
+Ref support_cases_trip_id_fkey: support_cases.trip_id > trips.id
+Ref support_issues_topic_key_fkey: support_issues.topic_key > support_topics.key
+Ref trip_changes_actor_id_fkey: trip_changes.actor_id > users.id
+Ref trip_changes_replacement_trip_id_fkey: trip_changes.replacement_trip_id > trips.id
+Ref trip_changes_trip_id_fkey: trip_changes.trip_id > trips.id
+Ref trip_interruptions_created_by_fkey: trip_interruptions.created_by > users.id
+Ref trip_interruptions_trip_id_fkey: trip_interruptions.trip_id > trips.id
+Ref FK_8544ca7c703831d8bf90865674f: trip_legs.to_stop_id > trip_stops.id
+Ref FK_d1f6aa1e67f223a7e65f0fcd391: trip_legs.trip_id > trips.id [delete: cascade]
+Ref FK_e726d418e386dcd1de75eaf3d54: trip_legs.from_stop_id > trip_stops.id
+Ref FK_fe799e184da9c857ff0dcc64582: trip_legs.route_leg_id > trip_route_legs.id
+Ref trip_legs_from_stop_same_trip: trip_legs.(trip_id, from_stop_id) > trip_stops.(trip_id, id)
+Ref trip_legs_route_same_trip: trip_legs.(trip_id, route_leg_id) > trip_route_legs.(trip_id, id)
+Ref trip_legs_to_stop_same_trip: trip_legs.(trip_id, to_stop_id) > trip_stops.(trip_id, id)
+Ref trip_operation_events_created_by_fkey: trip_operation_events.created_by > users.id
+Ref trip_operation_events_stop_id_fkey: trip_operation_events.stop_id > trip_stops.id
+Ref trip_operation_events_trip_id_fkey: trip_operation_events.trip_id > trips.id
+Ref FK_b7ffd5d5ce06acf432ca1a48896: trip_pricing.trip_id > trips.id [delete: cascade]
+Ref FK_08ed937b663df3e9bd9f1922be3: trip_route_legs.trip_id > trips.id [delete: cascade]
+Ref FK_5cb5ec6432abdf6f1e1c3a0970c: trip_stops.trip_id > trips.id [delete: cascade]
+Ref FK_44d36110fb38f45c2f15c946ddb: trips.driver_id > users.id
+Ref FK_ab4b806373c2ee43946679d572e: trips.vehicle_id > vehicles.id
+Ref trips_replacement_trip_id_fkey: trips.replacement_trip_id > trips.id
+Ref FK_7ad1e7f0a4616a2998d921cb12f: user_push_tokens.user_id > users.id [delete: cascade]
+Ref FK_bcfbbcf0828ebb4dddf6c6323a3: vehicle_verifications.vehicle_id > vehicles.id [delete: cascade]
+Ref FK_e048bee29e3b045bf69211eb2d6: vehicle_verifications.reviewed_by > users.id [delete: set null]
+Ref FK_db828ac183742a8309756ad49c2: vehicles.driver_profile_id > driver_profiles.id [delete: cascade]
+
+TableGroup identity_and_vehicles {
+  users
+  driver_profiles
+  driver_verifications
+  vehicles
+  vehicle_verifications
+  driver_passenger_preferences
+  driver_violations
+  system_settings
+}
+
+TableGroup journeys {
+  trips
+  trip_stops
+  trip_route_legs
+  trip_legs
+  trip_pricing
+  trip_operation_events
+  trip_changes
+  trip_interruptions
+}
+
+TableGroup bookings_and_fares {
+  bookings
+  booking_segments
+  booking_stop_events
+  booking_fare_allocations
+  booking_early_dropoff_quotes
+}
+
+TableGroup reviews {
+  reviews
+  review_invitations
+}
+
+TableGroup recurring {
+  recurring_trip_templates
+  recurring_trip_batches
+  recurring_trip_attempts
+  recurring_trip_occurrences
+  recurring_trip_template_changes
+  recurring_trip_enrollments
+  recurring_trip_enrollment_changes
+  recurring_trip_enrollment_exceptions
+  recurring_trip_enrollment_occurrences
+  recurring_work_outbox
+  recurring_weekly_notice_runs
+  recurring_publication_reminder_expiries
+}
+
+TableGroup chat {
+  booking_chat_conversations
+  booking_chat_messages
+  booking_chat_read_positions
+  booking_chat_hidden_participants
+  chat_push_deliveries
+}
+
+TableGroup support {
+  booking_incident_reports
+  booking_incident_evidence
+  support_topics
+  support_issues
+  support_cases
+  support_case_events
+  support_case_request_aliases
+  support_case_evidence
+}
+
+TableGroup notifications {
+  notifications
+  user_push_tokens
+  notification_push_outbox
+  notification_push_devices
+  notification_push_replays
+}

@@ -70,18 +70,23 @@ export class BookingPreviewService {
     const fee = trip.platformFeePercentSnapshot ?? "10";
     const originalEstimatedTotalAmount = discountedEstimate(baseEstimate, 0, fee);
     const estimatedTotalAmount = discountedEstimate(baseEstimate, repeatPassengerDiscountPercent, fee);
-    const geometryRows: Array<{geometry: {coordinates: number[][]}}> = await this.db.query(`
-      SELECT ST_AsGeoJSON(ST_LineSubstring(r.geometry,s.start_fraction,s.end_fraction))::json AS geometry
+    const geometryRows: Array<{geometry: {coordinates: number[][]}; distance_meters: number}> = await this.db.query(`
+      SELECT ST_AsGeoJSON(segment.line)::json AS geometry,
+        ST_Length(segment.line::geography) AS distance_meters
       FROM jsonb_to_recordset($2::jsonb) AS s(trip_leg_id uuid,start_fraction double precision,end_fraction double precision)
       JOIN trip_legs l ON l.id=s.trip_leg_id AND l.trip_id=$1
       JOIN trip_route_legs r ON r.id=l.route_leg_id AND r.trip_id=l.trip_id
+      CROSS JOIN LATERAL (SELECT ST_LineSubstring(r.geometry,s.start_fraction,s.end_fraction) AS line) segment
       ORDER BY l.sequence_order`, [trip.id, JSON.stringify(spans.map(span => ({
         trip_leg_id: span.tripLegId, start_fraction: Number(span.startFraction), end_fraction: Number(span.endFraction),
       })))]);
     const points = geometryRows.flatMap(row => row.geometry.coordinates.map(([longitude, latitude]) => ({latitude, longitude})))
       .filter((point, index, all) => !index || point.latitude !== all[index-1].latitude || point.longitude !== all[index-1].longitude);
     const segmentPolyline = geometryRows.length === spans.length && points.length > 1 ? encodePolyline(points) : null;
-    return {segmentPolyline, tripId: trip.id, pickupLabel: input.pickupLabel.trim(), dropoffLabel: input.dropoffLabel.trim(),
+    const distanceMeters = geometryRows.reduce((total, row) => total + row.distance_meters, 0);
+    const segmentDistanceMeters = segmentPolyline && Number.isFinite(distanceMeters) && distanceMeters > 0
+      ? distanceMeters : null;
+    return {segmentPolyline, segmentDistanceMeters, tripId: trip.id, pickupLabel: input.pickupLabel.trim(), dropoffLabel: input.dropoffLabel.trim(),
       requestedPickupLatitude: input.pickup.latitude, requestedPickupLongitude: input.pickup.longitude,
       requestedDropoffLatitude: input.dropoff.latitude, requestedDropoffLongitude: input.dropoff.longitude,
       pickupTripLegId: pair.pickup.tripLegId, pickupFraction: pair.pickup.fraction,

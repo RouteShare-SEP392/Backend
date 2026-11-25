@@ -15,6 +15,9 @@ import { lifecycleNotificationId } from "../../../notifications/utils/lifecycle-
 import { BOOKING_EVENTS } from "../../events/booking-event.constants";
 import { segmentSummary } from "../../../notifications/services/notification-content";
 import { BoardingCodeService } from "../boarding-code.service";
+
+const RECURRING_COMPLETION_REMINDER = "recurring.publication.after_completion";
+
 @Injectable()
 export class TripJourneyOperationService {
   constructor(
@@ -216,6 +219,39 @@ export class TripJourneyOperationService {
           ],
         })),
       );
+      const [recurringReminder] = await m.query(
+        `SELECT t.owner_id AS "ownerId"
+         FROM recurring_trip_occurrences completed
+         JOIN recurring_trip_templates t ON t.id = completed.template_id
+         WHERE completed.current_trip_id = $1
+           AND t.owner_id = $2
+           AND t.archived_at IS NULL
+           AND t.publication_mode = 'REMINDER_ONLY'
+           AND NOT EXISTS (
+             SELECT 1
+             FROM recurring_trip_occurrences upcoming
+             JOIN trips next_trip ON next_trip.id = upcoming.current_trip_id
+             WHERE upcoming.template_id = t.id
+               AND next_trip.status = 'PUBLISHED'
+               AND next_trip.departure_time > $3
+           )`,
+        [tripId, actor, now],
+      );
+      if (recurringReminder) {
+        notices.push(
+          ...(await this.delivery.persist(m, {
+            eventId: lifecycleNotificationId(RECURRING_COMPLETION_REMINDER, tripId),
+            type: RECURRING_COMPLETION_REMINDER,
+            recurringManagementId: actor,
+            aggregateVersion: 1,
+            messages: [{
+              recipientId: actor,
+              title: "Chưa có chuyến định kỳ tiếp theo",
+              body: "Mở Chuyến định kỳ để xem lịch và đăng chuyến tiếp theo.",
+            }],
+          })),
+        );
+      }
     });
     for (const id of ids) await this.codes.invalidate(id);
     await this.delivery.enqueueCreated(notices);

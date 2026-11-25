@@ -53,6 +53,20 @@ export const SETTINGS_REGISTRY = {
     max: 5000,
     integer: true,
   },
+  defaultSearchTimeWindowMinutes: {
+    key: "trip.search_time_window_minutes",
+    defaultValue: 60,
+    min: 15,
+    max: 360,
+    integer: true,
+  },
+  bestMatchRadiusMeters: {
+    key: "trip.search_best_match_radius_meters",
+    defaultValue: 2000,
+    min: 500,
+    max: 5000,
+    integer: true,
+  },
   minDepartureLeadMinutes: {
     key: "min_departure_lead_minutes",
     defaultValue: 15,

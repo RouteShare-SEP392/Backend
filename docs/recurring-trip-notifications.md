@@ -33,3 +33,7 @@ The driver reminder expiry is currently calculated from the Friday reminder slot
 Apply AddNotificationExpiry before running upgraded notification writers and readers. Deploy the updated backend before clients that request expiresAt. Review was based on source and migration definitions. PostgreSQL migration execution and real-device push delivery still need verification.
 
 The UI evaluates expiry when opening the notification. There is no live countdown or refresh at the boundary while the detail remains open.
+
+## Driver reminders for recurring publication
+
+For active reminder-only templates, retain the driver reminder at 18:00 Friday Vietnam time. Add an independent driver reminder after a dated recurring trip reaches COMPLETED and the same template has no upcoming published trip. Evaluate after completion is persisted, deduplicate by completed trip, and link to recurring management. The Friday reminder does not suppress the completion reminder. The Sunday 18:00 Vietnam-time missing-date check remains in effect for affected drivers and approved passengers.

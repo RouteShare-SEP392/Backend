@@ -4,6 +4,7 @@ import { SearchTripsInput } from '../../dto/search-trips.input';
 import { RoutePosition } from '../../../bookings/engines/seat-capacity.engine';
 import { LatLngInput } from '../../../maps/dto/lat-lng.input';
 import { tripHorizon } from '../../utils/trip-horizon';
+import { BookingStatus } from '../../../bookings/enums/booking-status.enum';
 
 export interface RouteCandidatePosition extends RoutePosition {
   latitude: number; longitude: number; distanceMeters: number; plannedAt: Date;
@@ -28,12 +29,15 @@ export class TripRouteCandidatesService {
     return matches;
   }
 
-  async findCandidates(input: SearchTripsInput, pickupRadiusMeters: number, dropoffRadiusMeters: number, windowStart: Date, windowEnd: Date, offset = 0, tripId?: string): Promise<RouteCandidatePair[]> {
+  async findCandidates(input: SearchTripsInput, pickupRadiusMeters: number, dropoffRadiusMeters: number, windowStart: Date, windowEnd: Date, offset = 0, tripId?: string, passengerId?: string): Promise<RouteCandidatePair[]> {
     const horizon = tripHorizon();
     const rows = await this.dataSource.query(`
       WITH requested AS (
         SELECT 'pickup'::text AS kind, ST_SetSRID(ST_Point($1,$2),4326) AS point, $5::double precision AS radius
         UNION ALL SELECT 'dropoff', ST_SetSRID(ST_Point($3,$4),4326), $6::double precision
+      ), requested_heading AS (
+        SELECT ST_Azimuth(ST_SetSRID(ST_Point($1,$2),4326)::geography,
+                          ST_SetSRID(ST_Point($3,$4),4326)::geography) AS azimuth
       ), eligible_legs AS (
         SELECT t.id AS trip_id, tl.id AS trip_leg_id, tl.sequence_order, r.geometry, r.duration_seconds,
                s.planned_departure_time
@@ -42,6 +46,13 @@ export class TripRouteCandidatesService {
         JOIN trip_stops s ON s.trip_id=t.id AND s.sequence_order=r.sequence_order
         WHERE t.status='PUBLISHED' AND t.departure_time <= $8::timestamptz
           AND ($13::uuid IS NULL OR t.id=$13::uuid)
+          AND ($14::uuid IS NULL OR (
+            t.driver_id <> $14::uuid AND NOT EXISTS (
+              SELECT 1 FROM bookings b
+              WHERE b.trip_id=t.id AND b.passenger_id=$14::uuid
+                AND (b.status=$15 OR (b.status=$16 AND b.planned_pickup_time > statement_timestamp()))
+            )
+          ))
           AND t.estimated_arrival_time >= $7::timestamptz
           AND t.departure_time >= $10::timestamptz AND t.departure_time < $11::timestamptz
           AND ($9::text IS NULL OR EXISTS (SELECT 1 FROM vehicles v WHERE v.id=t.vehicle_id AND v.vehicle_type::text=$9))
@@ -61,7 +72,10 @@ export class TripRouteCandidatesService {
                ST_ClosestPoint(m.edge,q.point) AS snapped,
                round(((m.prefix_length+ST_LineLocatePoint(m.edge,q.point)*m.edge_length)/NULLIF(m.total_length,0))::numeric,9) AS fraction,
                ST_Distance(q.point::geography,ST_ClosestPoint(m.edge,q.point)::geography) AS distance_meters,
-               m.planned_departure_time,m.duration_seconds,q.radius
+                m.planned_departure_time,m.duration_seconds,q.radius,
+                CASE WHEN $13::uuid IS NULL THEN
+                  ST_Azimuth(ST_StartPoint(m.edge)::geography,ST_EndPoint(m.edge)::geography)
+                END AS edge_heading
         FROM measures m CROSS JOIN requested q
         WHERE m.edge_length>0 AND m.total_length>0
       ), ranked AS (
@@ -72,7 +86,7 @@ export class TripRouteCandidatesService {
       ), positions AS (
         SELECT DISTINCT ON (trip_id,kind,trip_leg_id,fraction)
                trip_id,trip_leg_id,sequence_order,kind,snapped,
-               fraction,distance_meters,
+                fraction,distance_meters,edge_heading,
                planned_departure_time + duration_seconds * fraction * interval '1 second' AS planned_at
         FROM ranked x WHERE x.fraction IS NOT NULL AND x.distance_meters<=x.radius
           AND (x.previous_distance IS NULL OR x.distance_meters<=x.previous_distance+0.001)
@@ -81,20 +95,28 @@ export class TripRouteCandidatesService {
             SELECT 1 FROM trip_legs next_leg WHERE next_leg.trip_id=x.trip_id AND next_leg.sequence_order=x.sequence_order+1))
           AND NOT (x.kind='dropoff' AND x.fraction=0 AND EXISTS (
             SELECT 1 FROM trip_legs prior_leg WHERE prior_leg.trip_id=x.trip_id AND prior_leg.sequence_order=x.sequence_order-1))
-        ORDER BY trip_id,kind,trip_leg_id,fraction,distance_meters
+         ORDER BY trip_id,kind,trip_leg_id,fraction,distance_meters,edge_index
       )
       SELECT p.trip_id,
              p.trip_leg_id AS pickup_leg_id,p.sequence_order AS pickup_seq,p.fraction AS pickup_fraction,
              ST_X(p.snapped) AS pickup_lng,ST_Y(p.snapped) AS pickup_lat,p.distance_meters AS pickup_distance,p.planned_at AS pickup_at,
              d.trip_leg_id AS dropoff_leg_id,d.sequence_order AS dropoff_seq,d.fraction AS dropoff_fraction,
              ST_X(d.snapped) AS dropoff_lng,ST_Y(d.snapped) AS dropoff_lat,d.distance_meters AS dropoff_distance,d.planned_at AS dropoff_at
-      FROM positions p JOIN positions d ON d.trip_id=p.trip_id AND d.kind='dropoff'
+       FROM positions p JOIN positions d ON d.trip_id=p.trip_id AND d.kind='dropoff'
+       CROSS JOIN requested_heading heading
       WHERE p.kind='pickup' AND p.planned_at BETWEEN $7::timestamptz AND $8::timestamptz
         AND (p.sequence_order<d.sequence_order OR (p.sequence_order=d.sequence_order AND p.fraction<d.fraction))
         AND p.planned_at<d.planned_at
+        -- Broad radii can pair unrelated passes. Require forward displacement,
+        -- and reject when both local edges face strongly away from the request.
+        AND ($13::uuid IS NOT NULL OR (
+          cos(ST_Azimuth(p.snapped::geography,d.snapped::geography) - heading.azimuth) > 1e-9
+          AND (cos(p.edge_heading - heading.azimuth) >= -0.5
+            OR cos(d.edge_heading - heading.azimuth) >= -0.5)
+        ))
       ORDER BY p.distance_meters+d.distance_meters,p.planned_at,p.trip_id,p.sequence_order,p.fraction,d.sequence_order,d.fraction
       LIMIT 100 OFFSET $12::int
-    `, [input.origin.longitude,input.origin.latitude,input.destination.longitude,input.destination.latitude,pickupRadiusMeters,dropoffRadiusMeters,windowStart,windowEnd,input.vehicleType ?? null,new Date(horizon.start),new Date(horizon.end),offset,tripId ?? null]);
+    `, [input.origin.longitude,input.origin.latitude,input.destination.longitude,input.destination.latitude,pickupRadiusMeters,dropoffRadiusMeters,windowStart,windowEnd,input.vehicleType ?? null,new Date(horizon.start),new Date(horizon.end),offset,tripId ?? null,passengerId ?? null,BookingStatus.CONFIRMED,BookingStatus.PENDING]);
     return rows.map((row: any) => ({
       tripId: row.trip_id,
       pickup: { tripLegId: row.pickup_leg_id, sequenceOrder: Number(row.pickup_seq), fraction: Number(row.pickup_fraction).toFixed(9), longitude: Number(row.pickup_lng), latitude: Number(row.pickup_lat), distanceMeters: Number(row.pickup_distance), plannedAt: new Date(row.pickup_at) },

@@ -1,6 +1,7 @@
 # RouteShare Backend - Agent Rules
 
 - NestJS owns assistant dialogue, Redis sessions, JWT-scoped reads and durable confirmation. FastAPI provides stateless internal Vietnamese interpretation. See the workspace AI assistant design.
+- Reminder-mode recurring publication keeps the Friday 18:00 Vietnam-time driver reminder and adds an independent reminder after the last published trip is completed if the same template has no upcoming published trip. Keep the Sunday missing-date check.
 
 - For approved recurring enrollments, passengers may request weekday changes within the driver template through the enrollment card menu. Keep one pending revision per enrollment and preserve the approved weekdays until the owner driver approves the latest revision. Rejection preserves the approved schedule. Approval applies the selected weekdays to future booking work, evaluates eligible already-published trips for newly added weekdays under the existing booking mode, and preserves bookings already created. An empty weekday selection uses the separate stop action.
 
@@ -60,6 +61,7 @@
 - Passenger-history search personalization is excluded from this release; AI-based ranking remains a proposal pending approval. Preserve explicit search constraints and interval seat checks.
 - Search in PostGIS using ST_DWithin on trip_route_legs.geometry::geography, ordered route positions, and interpolated pickup time windows. Do not filter whole trip lists in Node.js; the search radius ceiling is 5 km, with the default supplied by system settings.
 - Search returns one seat-qualified match per trip; preserve alternative passage pairs until capacity is checked.
+- Authenticated passenger search excludes owned trips and trips with an active booking for that passenger; a recurring enrollment alone is not a booking. General search must not suggest reverse-facing snapped pairs.
 - Trip transitions emit stakeholder notifications after commit, including driver expiry and driver/passenger cancellation notices with suggested alternatives.
 - Trip state and violation writes share a transaction. Lock driver profiles and deduplicate strikes by trip/type; strike three revokes driver approval until admin review.
 - At departure + 15 minutes, expire trips without CONFIRMED passengers; otherwise atomically cancel trip/bookings and record driver no-show. Persist both parties' inbox notifications with state; push after commit. Recover overdue published trips through BullMQ. Never claim an unperformed refund.
@@ -144,3 +146,18 @@
 - Scope chat hiding to the acting participant. Enforce it in participant chat access, unread counts and push delivery; retain shared message and report evidence under existing retention rules.
 
 - Chat message alerts use transient push delivery and never create notifications inbox rows. Persist push delivery intents separately from inbox records. Booking and trip lifecycle notices retain their existing inbox behavior.
+
+- Post-trip support callbacks use only the verified account phone of the reporter. Mask it in the form and restrict full access to admins handling the case.
+- Post-trip support uses a DB-seeded, admin-managed topic and issue catalog. Keep payment and other primary topics visible at the top level. Other covers unmatched issues. Configure required answers per issue and allow immediate submission for safety issues.
+- Post-trip support is booking-scoped for passengers and for driver issues involving a specific booking. The owner driver may report a trip-wide safety issue from the detail of a trip that ran. Apply the one-open-case rule per reporter, subject and issue.
+- Let reporters reopen resolved post-trip support cases with a short reason, subject to the one-open-case rule.
+- Use a shared post-trip support queue with safety priority and one assigned admin per case.
+- Post-trip support shows three case states: "Đã tiếp nhận", "Đang xử lý" and "Đã có kết quả".
+- The assigned admin may reclassify a post-trip support case with a recorded reason while preserving the original reported issue.
+- Post-trip support starts with text-only intake. Defer reporter attachments.
+- Post-trip support records admin handling and results. Contact takes place outside the case workflow. Case actions leave fare, receipt and account state intact.
+- Publishing a post-trip support result requires a reporter-visible response and allows an optional admin-only note.
+- Allow post-trip reports for eligible trips and bookings in history without a separate submission deadline.
+- Allow booking-scoped post-trip support for previously confirmed bookings with a scheduled pickup, including later cancellations and recorded absence. A verified ALIGHT makes the booking eligible for post-trip support even while the trip remains active.
+- Track both passenger and driver support cases under "Tài khoản" > "Yêu cầu hỗ trợ". Trip history and case notifications link to the relevant case there.
+- SupportModule owns incident reports, support cases and the issue catalog. ChatModule owns conversations, message retention and the internal evidence reader.
