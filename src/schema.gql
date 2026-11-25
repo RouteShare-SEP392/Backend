@@ -128,6 +128,7 @@ type AssistantBookingCardView {
 type AssistantBookingReadPage {
   items: [AssistantBookingCardView!]!
   nextId: ID
+  recurringItems: [AssistantRecurringCardView!]
   scope: String!
 }
 
@@ -143,6 +144,7 @@ type AssistantChatMessage {
 }
 
 type AssistantConversation {
+  awaitingSearchAnswer: Boolean!
   bookingReadPage: AssistantBookingReadPage
   bookingReadPrompt: AssistantBookingReadPrompt
   choiceId: ID
@@ -152,6 +154,16 @@ type AssistantConversation {
   placeChoices: [PlaceResult!]
   resultSetId: ID
   results: [AssistantTripMatch!]
+}
+
+type AssistantRecurringCardView {
+  approved: Boolean!
+  dropoffLabel: String!
+  id: ID!
+  pickupLabel: String!
+  schedule: String!
+  statusLabel: String!
+  upcoming: String!
 }
 
 type AssistantRoutePoint {

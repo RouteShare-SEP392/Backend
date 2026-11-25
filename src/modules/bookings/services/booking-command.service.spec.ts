@@ -19,7 +19,7 @@ describe("BookingCommandService.create", () => {
     seatsBooked: 1,
     acceptedPickupTime: new Date("2030-01-01T01:20:00Z"),
   };
-  function creationFixture(plannedAt = new Date("2030-01-01T01:20:00Z")) {
+  function creationFixture(plannedAt = new Date("2030-01-01T01:20:00Z"), seatsOffered = 3) {
     const save = jest.fn(async (value) => value);
     const query = jest.fn(async (sql: string) => {
       if (sql.includes("clock_timestamp"))
@@ -38,7 +38,7 @@ describe("BookingCommandService.create", () => {
                 id: "trip",
                 driverId: "driver",
                 status: "PUBLISHED",
-                totalSeatsOffered: 3,
+                totalSeatsOffered: seatsOffered,
                 isInstantBooking: false,
               }
             : null,
@@ -46,9 +46,15 @@ describe("BookingCommandService.create", () => {
         save,
       }),
     };
+    let persisted = null;
     const db = {
-      getRepository: () => ({ findOne: async () => null }),
-      transaction: async (fn) => fn(manager),
+      getRepository: () => ({ findOne: async ({ where }) =>
+        persisted?.passengerId === where.passengerId && persisted?.clientRequestId === where.clientRequestId ? persisted : null }),
+      transaction: async (fn) => {
+        const result = await fn(manager);
+        persisted = result.booking;
+        return result;
+      },
     };
     const routes = {
       resolve: jest.fn(async () => ({
@@ -77,6 +83,22 @@ describe("BookingCommandService.create", () => {
       queue,
     };
   }
+  it("returns the persisted booking when the passenger retries after losing the response", async () => {
+    const { service, save, queue } = creationFixture();
+    const first = await service.create("passenger", input as never);
+    const writes = save.mock.calls.length;
+    const replay = await service.create("passenger", input as never);
+    expect(replay).toBe(first);
+    expect(save.mock.calls).toHaveLength(writes);
+    expect(queue.enqueueCreated).toHaveBeenCalledTimes(1);
+  });
+
+  it("rejects a segment that no longer has enough seats before writing a booking", async () => {
+    const { service, save, queue } = creationFixture(undefined, 1);
+    await expect(service.create("passenger", { ...input, seatsBooked: 2 } as never)).rejects.toThrow(/ghế|chỗ/i);
+    expect(save).not.toHaveBeenCalled();
+    expect(queue.enqueueCreated).not.toHaveBeenCalled();
+  });
   it("persists notification intent inside the creation transaction and rolls back on failure", async () => {
     const { service, queue } = creationFixture();
     const persist = jest

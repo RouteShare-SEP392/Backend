@@ -4,6 +4,8 @@ import { MapsModule } from '../maps/maps.module';
 import { TripsModule } from '../trips/trips.module';
 import { BookingsModule } from '../bookings/bookings.module';
 import { UsersModule } from '../users/users.module';
+import { SettingsModule } from '../settings/settings.module';
+import { AssistantPolicyService } from './services/assistant-policy.service';
 import { AssistantAuthResolver } from './assistant-auth.resolver';
 import { AssistantConversationResolver } from './assistant-conversation.resolver';
 import { AssistantConversationService } from './services/assistant-conversation.service';
@@ -14,11 +16,11 @@ import { AssistantSearchService } from './services/assistant-search.service';
 import { AssistantBookingReadService } from './services/assistant-booking-read.service';
 
 @Module({
-  imports: [AuthModule, MapsModule, TripsModule, BookingsModule, UsersModule],
+  imports: [AuthModule, MapsModule, TripsModule, BookingsModule, UsersModule, SettingsModule],
   providers: [
     AssistantAuthResolver, AssistantTokenService, AssistantConversationResolver,
     AssistantConversationService, AssistantSessionService, AssistantInterpretationClient, AssistantSearchService,
-    AssistantBookingReadService,
+    AssistantBookingReadService, AssistantPolicyService,
   ],
 })
 export class AssistantModule {}

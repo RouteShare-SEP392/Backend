@@ -86,6 +86,6 @@ import { RepeatPassengerPreferencesService } from "./services/repeat-passenger-p
     PendingBookingExpiryService,
     BookingExpiryPoller,
   ],
-  exports: [BookingCommandService, BookingQueryService],
+  exports: [BookingCommandService, BookingQueryService, RecurringEnrollmentQueryService],
 })
 export class BookingsModule {}

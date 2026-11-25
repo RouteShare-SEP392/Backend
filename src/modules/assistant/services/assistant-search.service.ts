@@ -29,6 +29,8 @@ export interface AssistantSearchState {
   confirmed: Partial<Record<PlaceField, ConfirmedPlace>>;
   choice?: { id: string; field: PlaceField; options: PlaceResult[] };
   resultSet?: { id: string; results: AssistantSearchResult[] };
+  detailQuestion?: { resultSetId: string; pickup: boolean; time: boolean; difference: boolean };
+  lastDiscussedResult?: { resultSetId: string; number: number };
   resolvedDeparture?: { text: string; epoch: number };
 }
 interface SearchProgress {

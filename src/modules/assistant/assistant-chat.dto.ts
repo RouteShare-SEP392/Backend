@@ -77,9 +77,21 @@ class AssistantBookingCardView {
 }
 
 @ObjectType()
+class AssistantRecurringCardView {
+  @Field(() => ID) id!: string;
+  @Field() pickupLabel!: string;
+  @Field() dropoffLabel!: string;
+  @Field() schedule!: string;
+  @Field() statusLabel!: string;
+  @Field() approved!: boolean;
+  @Field() upcoming!: string;
+}
+
+@ObjectType()
 class AssistantBookingReadPage {
   @Field() scope!: string;
   @Field(() => [AssistantBookingCardView]) items!: AssistantBookingCardView[];
+  @Field(() => [AssistantRecurringCardView], { nullable: true }) recurringItems?: AssistantRecurringCardView[];
   @Field(() => ID, { nullable: true }) nextId?: string;
 }
 
@@ -94,6 +106,7 @@ export class AssistantConversation {
   @Field(() => AssistantSearchCriteria, { nullable: true }) criteria?: AssistantSearchCriteria;
   @Field(() => AssistantBookingReadPrompt, { nullable: true }) bookingReadPrompt?: AssistantBookingReadPrompt;
   @Field(() => AssistantBookingReadPage, { nullable: true }) bookingReadPage?: AssistantBookingReadPage;
+  @Field(() => Boolean) awaitingSearchAnswer!: boolean;
 }
 
 @ObjectType()

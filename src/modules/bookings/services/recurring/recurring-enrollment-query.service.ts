@@ -4,6 +4,7 @@ import { DataSource } from 'typeorm';
 import { RecurringTripEnrollment } from '../../entities/recurring-trip-enrollment.entity';
 import { RecurringTripTemplate } from '../../../trips/entities/recurring-trip-template.entity';
 import { recurringPage, recurringPageInput } from '../../../trips/utils/recurring-page';
+import type { RecurringEnrollmentView } from '../../dto/recurring-enrollment.dto';
 
 const ENROLLMENT_SELECT=`e.id,e.template_id AS "templateId",e.passenger_id AS "passengerId",e.mode,e.status,e.version,
   e.template_version AS "templateVersion",e.scope,e.pending_weekdays AS "pendingWeekdays",e.approved_scope AS "approvedScope",e.created_at AS "createdAt",e.approved_at AS "approvedAt",e.stopped_at AS "stoppedAt",
@@ -51,7 +52,7 @@ export class RecurringEnrollmentQueryService {
   }
   private async list(actorId:string,templateId:string|null,first:number,after?:string) {
     const scope=templateId?`driver:${actorId}:${templateId}`:`enrollments:${actorId}`,{cursor}=recurringPageInput(scope,first,after);
-    const rows=await this.db.query<Array<{ id: string; passengerId: string; storedPassengerAvatar?: string | null; cursor_time: string }>>(`SELECT ${ENROLLMENT_SELECT}${templateId ? ' ,u.avatar_url AS "storedPassengerAvatar"' : ''} FROM recurring_trip_enrollments e
+    const rows=await this.db.query<Array<RecurringEnrollmentView & { storedPassengerAvatar?: string | null; cursor_time: string }>>(`SELECT ${ENROLLMENT_SELECT}${templateId ? ' ,u.avatar_url AS "storedPassengerAvatar"' : ''} FROM recurring_trip_enrollments e
       JOIN recurring_trip_templates t ON t.id=e.template_id JOIN users u ON u.id=e.passenger_id
       WHERE ${templateId?'t.owner_id=$1 AND e.template_id=$3':'e.passenger_id=$1'}
       ${cursor?`AND (e.created_at,e.id)<($${templateId?4:3}::timestamptz,$${templateId?5:4}::uuid)`:''}
