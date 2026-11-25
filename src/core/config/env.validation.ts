@@ -19,4 +19,10 @@ export const environmentValidationSchema = Joi.object({
   // JWT Security
   JWT_SECRET: Joi.string().min(16).required(),
   JWT_EXPIRES_IN: Joi.string().default('7d'),
+  ASSISTANT_ENABLED: Joi.boolean().default(false),
+  ASSISTANT_PRIVATE_KEY: Joi.when('ASSISTANT_ENABLED', {
+    is: true,
+    then: Joi.string().trim().required(),
+    otherwise: Joi.string().optional(),
+  }),
 });
