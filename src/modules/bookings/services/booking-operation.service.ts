@@ -18,7 +18,7 @@ import { lifecycleNotificationId } from "../../notifications/utils/lifecycle-not
 import { segmentSummary } from "../../notifications/services/notification-content";
 import { BOOKING_EVENTS } from "../events/booking-event.constants";
 import { JourneyFareService } from "./journey-fare.service";
-import { formatPayableVnd } from "../engines/finalized-fare.engine";
+import { formatRecordedVnd } from "../engines/finalized-fare.engine";
 @Injectable()
 export class BookingOperationService {
   constructor(
@@ -174,7 +174,7 @@ export class BookingOperationService {
         settlement?.totalAmount != null
           ? Number(settlement.totalAmount) === 0
             ? "Không cần thanh toán."
-            : `Cần trả: ${formatPayableVnd(settlement.totalAmount)}.`
+            : `Cần trả: ${formatRecordedVnd(settlement.totalAmount)}.`
           : "",
       );
     });

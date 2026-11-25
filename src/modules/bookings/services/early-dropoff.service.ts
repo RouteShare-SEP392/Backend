@@ -21,7 +21,7 @@ import {
 import { lifecycleNotificationId } from "../../notifications/utils/lifecycle-notification-id";
 import { segmentSummary } from "../../notifications/services/notification-content";
 import { EarlyDropoffQuoteDto } from "../dto/booking-settlement.dto";
-import { formatPayableVnd, moneyCents, moneyText } from "../engines/finalized-fare.engine";
+import { formatRecordedVnd, moneyCents, moneyText } from "../engines/finalized-fare.engine";
 import { BOOKING_EVENTS } from "../events/booking-event.constants";
 
 @Injectable()
@@ -105,7 +105,7 @@ export class EarlyDropoffService {
           BOOKING_EVENTS.EARLY_DROPOFF_REQUESTED,
           quote.id,
           "Yêu cầu xuống sớm",
-          `Cần trả: ${formatPayableVnd(quote.total_amount)}. Xác nhận phần đường còn lại đã đặt.`,
+          `Cần trả: ${formatRecordedVnd(quote.total_amount)}. Xác nhận phần đường còn lại đã đặt.`,
         ),
       };
     });
@@ -230,7 +230,7 @@ export class EarlyDropoffService {
           ? ""
           : Number(value.totalAmount) === 0
             ? "Không cần thanh toán."
-            : `Cần trả: ${formatPayableVnd(value.totalAmount)}.`,
+            : `Cần trả: ${formatRecordedVnd(value.totalAmount)}.`,
       );
       return { value, bookingId: q.booking_id, notices };
     });
