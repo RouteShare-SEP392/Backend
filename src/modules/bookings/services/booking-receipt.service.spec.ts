@@ -9,6 +9,8 @@ function fixture(patch: Record<string, unknown> = {}) {
     status: "COMPLETED",
     total_amount: "120000.00",
     receipt_confirmed_at: null as Date | null,
+    receipt_method: null as string | null,
+    transfer_destination: true,
     no_payment_reason: null,
     alighted: true,
     pickup_label: "A",
@@ -20,14 +22,17 @@ function fixture(patch: Record<string, unknown> = {}) {
   };
   const notices: unknown[] = [];
   const manager = {
-    query: async (sql: string) => {
+    query: async (sql: string, args: string[]) => {
       if (sql.includes("FROM trips"))
         return [{ id: "t", driver_id: "d", status: "COMPLETED" }];
       if (sql.includes("UPDATE bookings SET receipt")) {
         row.receipt_confirmed_at = new Date();
+        row.receipt_method = args[2];
         row.transition_version++;
         return [row];
       }
+      if (sql.includes("FROM booking_transfer_destinations"))
+        return row.transfer_destination ? [{ booking_id: row.id }] : [];
       if (sql.includes("UPDATE bookings SET unpaid")) return [row];
       return [row];
     },
@@ -46,6 +51,29 @@ function fixture(patch: Record<string, unknown> = {}) {
   return { service, row, notices };
 }
 describe("driver receipt acknowledgment", () => {
+  it("records transfer only on owner-driver confirmation and does not duplicate receipt", async () => {
+    const f = fixture();
+    await expect(f.service.confirmTransfer("p", "b")).rejects.toThrow();
+    expect(f.row.receipt_method).toBeNull();
+    await f.service.confirmTransfer("d", "b");
+    await f.service.confirmTransfer("d", "b");
+    expect(f.row.receipt_method).toBe("BANK_TRANSFER");
+    expect(f.notices).toHaveLength(1);
+  });
+  it.each([{ transfer_destination: false }, { total_amount: "15749.99" }])(
+    "does not confirm an ineligible bank transfer: %j",
+    async (patch) => {
+      const f = fixture(patch);
+      await expect(f.service.confirmTransfer("d", "b")).rejects.toThrow();
+      expect(f.row.receipt_confirmed_at).toBeNull();
+    },
+  );
+  it("does not replace an existing cash receipt with a transfer", async () => {
+    const f = fixture();
+    await f.service.confirm("d", "b");
+    await expect(f.service.confirmTransfer("d", "b")).rejects.toThrow();
+    expect(f.row.receipt_method).toBe("CASH");
+  });
   it("uses the unchanged legacy fare in both receipt notices", async () => {
     const f = fixture({ total_amount: "15749.99" });
     const receipt = await f.service.confirm("d", "b");
