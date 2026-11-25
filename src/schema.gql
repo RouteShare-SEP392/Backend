@@ -115,6 +115,56 @@ input ArchiveRecurringTemplateInput {
   templateId: ID!
 }
 
+type AssistantChatMessage {
+  id: ID!
+  role: String!
+  text: String!
+}
+
+type AssistantConversation {
+  choiceId: ID
+  criteria: AssistantSearchCriteria
+  id: ID!
+  messages: [AssistantChatMessage!]!
+  placeChoices: [PlaceResult!]
+  resultSetId: ID
+  results: [AssistantTripMatch!]
+}
+
+type AssistantSearchCriteria {
+  departureText: String
+  destinationText: String
+  pickupText: String
+  seatsNeeded: Int
+}
+
+type AssistantSessionToken {
+  accessToken: String!
+  expiresAt: DateTime!
+}
+
+type AssistantTripMatch {
+  availableSeatsOnSegment: Int!
+  estimatedTotalAmount: String
+  plannedPickupTime: String!
+  tripId: ID!
+}
+
+input AssistantTurnInput {
+  choiceId: ID
+  conversationId: ID!
+  messageId: ID!
+  placeId: String
+  text: String
+}
+
+type AssistantTurnResult {
+  conversation: AssistantConversation
+  reply: String
+  retryAfter: Int
+  status: String!
+}
+
 type AuthResponse {
   accessToken: String
   requiresOnboarding: Boolean
@@ -635,12 +685,14 @@ type Mutation {
   hideChatForMe(conversationId: ID!): Boolean!
   interruptTripForBreakdown(explanation: String, tripId: ID!): Boolean!
 
+  issueAssistantSessionToken: AssistantSessionToken!
   """Đăng nhập với Google ID Token"""
   loginWithGoogle(idToken: String!): AuthResponse!
   markBookingChatRead(conversationId: ID!, throughMessageId: ID!): Boolean!
 
   """Đánh dấu thông báo đã đọc"""
   markNotificationRead(id: ID!): InboxNotification!
+  openAssistantConversation: AssistantConversation!
   prepareRecurringCancellation(enrollmentId: ID!): RecurringCancellationPreviewView!
   proposeEarlyDropoff(bookingId: ID!, latitude: Float!, longitude: Float!, reason: String): EarlyDropoffQuoteDto!
   publishRecurringBatch(input: PublishRecurringBatchInput!): RecurringBatchResult!
@@ -676,6 +728,7 @@ type Mutation {
   saveBookingIncidentEvidence(messageIds: [ID!]!, reportId: ID!): Int!
   saveRecurringTripTemplate(expectedVersion: Int, id: ID, input: SaveRecurringTemplateInput!): RecurringTemplateView!
   saveRepeatPassengerPreference(bookingId: ID!, discountPercent: Int!): SaveRepeatPassengerPreferenceResult!
+  sendAssistantTurn(input: AssistantTurnInput!): AssistantTurnResult!
   sendBookingChatMessage(clientRequestId: ID!, conversationId: ID!, text: String!): BookingChatMessage!
   setRecurringPublicationMode(input: RecurringPublicationModeInput!): RecurringTemplateView!
 
@@ -813,6 +866,7 @@ type Query {
   adminTripChangePolicy: TripChangePolicy!
   adminTripChanges(filter: TripAuditFilter): TripChangeAuditPage!
   appSettings: AppSettings!
+  assistantConversation(id: ID!): AssistantConversation!
   boardingCode(bookingId: ID!): String!
   booking(id: ID!): BookingDto!
   bookingChatHistory(after: String, before: String, bookingId: ID!, first: Int! = 20): BookingChatHistory!

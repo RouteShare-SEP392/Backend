@@ -121,6 +121,7 @@ import { TripLifecycleProcessor } from "./queues/trip-lifecycle.processor";
     TripLifecycleRecovery,
   ],
   exports: [
+    TripSearchService,
     RecurringPriorityService,
     RecurringWorkOutboxService,
     TripRouteCandidatesService,
