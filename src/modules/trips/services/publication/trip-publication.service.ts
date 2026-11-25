@@ -1,6 +1,7 @@
 import { TripBaselineService } from "../../../maps/services/trip-baseline.service";
 import { RouteProximityService } from "../../../maps/services/route-proximity.service";
 import { assertConductAllowed } from '../../../conduct/conduct-gate';
+import { assertDriverFeePublishingAllowed } from '../../../driver-fees/driver-fee-ledger';
 import {
   Injectable,
   BadRequestException,
@@ -220,7 +221,10 @@ export class TripPublicationService {
       undefined,
       policy,
     );
-    if (purpose === 'NEW') await assertConductAllowed(manager, driverId, 'DRIVER');
+    if (purpose === 'NEW') {
+      await assertConductAllowed(manager, driverId, 'DRIVER');
+      await assertDriverFeePublishingAllowed(manager, driverId);
+    }
     const {
       input,
       vehicle,

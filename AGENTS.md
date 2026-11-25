@@ -121,6 +121,8 @@
 - Zero covered bookings require no receipt and add no duplicate platform fee. Breakdown waives onboard bookings only; preserve previously alighted finalized debts, including uncollected amounts, without automatic fault/refund.
 - Keep app labels short. Driver fee-remittance and provider integrations are deferred; no wallet/escrow or overdue publishing restriction is included.
 - Direct VietQR is not a payment provider: snapshot the destination on first QR creation, preserve finalized fares, and accept transfer receipts only from the owner driver.
+- Driver fee balances carry forward; target VND 100,000 monthly, debit recorded fees once per confirmed receipt, and apply mode 1 only to new publication when depleted. Do not hold passenger fares.
+- Use the existing Admin platform-fee percentage and report actual receipts and ledger entries in Vietnam-time buckets.
 - Snapshot payable rounding on new bookings. Round to the nearest 100 VND after fees and discounts; keep prior settlement policy and per-kilometer rates. Apply the additive rounding migration before deploying booking writers.
 - Apply the additive settlement migration before upgraded writers; retain legacy behavior for existing versionless active trips. Native two-device acceptance remains required; do not imply the application/cloud DB was migrated.
 

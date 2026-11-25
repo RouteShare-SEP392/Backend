@@ -15,6 +15,7 @@ import {
   moneyCents,
 } from "../engines/finalized-fare.engine";
 import { BOOKING_EVENTS } from "../events/booking-event.constants";
+import { recordCollectedBookingFee } from "../../driver-fees/driver-fee-ledger";
 
 @Injectable()
 export class BookingReceiptService {
@@ -109,6 +110,7 @@ export class BookingReceiptService {
               `WITH changed AS (UPDATE bookings SET unpaid_reported_at=clock_timestamp(),unpaid_reported_by=$2,unpaid_report_note=$3,transition_version=transition_version+1 WHERE id=$1 RETURNING *) SELECT * FROM changed`,
               [bookingId, actorId, report],
             );
+      if (report === undefined) await recordCollectedBookingFee(m, actorId, bookingId);
       const type =
         report === undefined
           ? BOOKING_EVENTS.RECEIPT_CONFIRMED

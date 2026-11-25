@@ -96,6 +96,8 @@ import { AddWeeklyRecurringNotices1794441602000 } from '../src/core/database/mig
 import { CreateBookingChat1794902400000 } from '../src/core/database/migrations/1794902400000-CreateBookingChat';
 import { CreateBookingIncidentReports1794902401000 } from '../src/core/database/migrations/1794902401000-CreateBookingIncidentReports';
 import { AddEnrollmentChatSubject1794902403000 } from '../src/core/database/migrations/1794902403000-AddEnrollmentChatSubject';
+import { CreateConductDecisions1795161609000 } from '../src/core/database/migrations/1795161609000-CreateConductDecisions';
+import { CreateDriverFeeWallet1795161611000 } from '../src/core/database/migrations/1795161611000-CreateDriverFeeWallet';
 
 // Deliberately isolated fixture: never reads .env or connects to an application database.
 const schema = "recurring_test_" + randomUUID().replace(/-/g, "");
@@ -244,6 +246,13 @@ beforeAll(async () => {
     schedule,
   );
   trips = new TripsService(db, publication, schedule);
+  const policyRunner = db.createQueryRunner();
+  try {
+    await new CreateConductDecisions1795161609000().up(policyRunner);
+    await new CreateDriverFeeWallet1795161611000().up(policyRunner);
+  } finally {
+    await policyRunner.release();
+  }
   const original = await trips.createTrip(driver.id, input()),
     oldBooking = await booking(original);
   await db.query(
@@ -343,6 +352,24 @@ async function batch() {
       .map((d) => d.localDate),
   };
 }
+it('applies the depleted wallet gate to both publication paths only in mode 1', async () => {
+  const request = await batch();
+  await db.query('UPDATE driver_fee_policy SET publish_mode=1,effective_at=clock_timestamp()');
+  try {
+    await expect(trips.createTrip(driver.id, input())).rejects.toThrow('Số dư phí nền tảng đã hết');
+    await expect(recurring.publishRecurringBatch(driver.id, request)).resolves.toMatchObject({
+      state: 'BLOCKED',
+      outcomes: expect.arrayContaining([expect.objectContaining({
+        state: 'BLOCKED', reason: expect.stringContaining('Số dư phí nền tảng đã hết'),
+      })]),
+    });
+    expect(await db.getRepository(Trip).count()).toBe(0);
+    await db.query('UPDATE driver_fee_policy SET publish_mode=0');
+    await expect(recurring.publishRecurringBatch(driver.id, {...request, clientRequestId: randomUUID()})).resolves.toMatchObject({state:'PUBLISHED'});
+  } finally {
+    await db.query('UPDATE driver_fee_policy SET publish_mode=0,effective_at=NULL');
+  }
+});
 it("upgrades and round-trips the two additive migrations without losing baseline trip/booking times", async () => {
   expect(
     (

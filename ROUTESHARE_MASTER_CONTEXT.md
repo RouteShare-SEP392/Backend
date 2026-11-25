@@ -222,6 +222,10 @@ Each diagram shows selected relationships. Labeled arrows describe domain links 
    - Booking \`fare_status\` transitions from \`ESTIMATED\` $\\to$ \`FINALIZED\`.
 
 ### 5.4 Payment & Settlement Flow
+
+- Admin manages `platformFeePercent` through the existing system settings. Publication snapshots the rate for new trips; receipt collection uses the stored booking fee, not the latest setting. Reports aggregate actual recorded receipts and wallet entries in Vietnam time (hour/day/month buckets as appropriate).
+
+- **Driver platform fee balance**: Separate prepaid fee ledger, not a passenger wallet, escrow, subscription, or payout. Carry balances across Vietnam calendar months; suggest a whole-VND top-up to reach VND 100,000. Accept extra top-ups mid-month; warn at VND 20,000 or below. Admin reconciles real bank deposits by unique bank reference. Charge the exact stored booking platform fee once in the receipt transaction for cash and VietQR, only for bookings requested on or after activation. Unpaid rides and QR creation do not debit the ledger. Allow a negative balance for existing commitments. Admin mode 0 warns only; mode 1 also blocks new single and recurring publication at balance <= 0 without changing existing trips. Day/week/month/quarter reports use Vietnam time and separate confirmed fare receipts, outstanding fares by alighting date, ledger fees and deposits. Adjustments are new signed entries with an actor and reason. Refund policy and bank onboarding for real funds require operational review before enabling collection.
 - **Post-Trip Settlement**: After the trip finishes and the final fare is calculated, passengers pay via **VietQR, MoMo, or Cash**.
 - RouteShare does not implement an internal wallet or escrow. \`payments.status\` records external provider state (\`PENDING\`, \`PAID\`, \`REFUNDED\`).
 
