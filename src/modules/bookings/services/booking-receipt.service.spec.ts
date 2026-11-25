@@ -46,6 +46,25 @@ function fixture(patch: Record<string, unknown> = {}) {
   return { service, row, notices };
 }
 describe("driver receipt acknowledgment", () => {
+  it("uses the unchanged legacy fare in both receipt notices", async () => {
+    const f = fixture({ total_amount: "15749.99" });
+    const receipt = await f.service.confirm("d", "b");
+    expect(receipt.totalAmount).toBe("15749.99");
+    expect(f.notices).toEqual([
+      expect.objectContaining({
+        messages: [
+          expect.objectContaining({
+            recipientId: "d",
+            body: expect.stringContaining("15.749,99 đ"),
+          }),
+          expect.objectContaining({
+            recipientId: "p",
+            body: expect.stringContaining("15.749,99 đ"),
+          }),
+        ],
+      }),
+    ]);
+  });
   it("records receipt for an already completed trip without changing the fare and is idempotent", async () => {
     const f = fixture();
     const first = await f.service.confirm("d", "b");
