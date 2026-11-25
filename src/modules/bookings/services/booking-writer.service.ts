@@ -1,4 +1,5 @@
 import { openBookingChat } from '../../chat/services/booking-chat-lifecycle';
+import { assertConductAllowed } from '../../conduct/conduct-gate';
 import { assertPassengerScheduleAvailable } from "./passenger-schedule";
 import { assertRecurringBookingAuthority, finalizeRecurringBookingAuthority, sameRecurringSpans } from './recurring/recurring-booking-authority';
 import { BookingRejectionReason } from '../enums/booking-rejection-reason.enum';
@@ -56,6 +57,7 @@ export class BookingWriterService {
             booking: matchBookingRequest(committed, fingerprint),
             notices: [],
           };
+        await assertConductAllowed(manager, passengerId, 'PASSENGER');
         if (trip.driverId === passengerId)
           throw new BadRequestException(
             "Bạn không thể đặt chỗ trên chuyến của mình.",

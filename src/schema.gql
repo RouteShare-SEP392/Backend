@@ -761,7 +761,45 @@ enum LuggageCapacity {
   SMALL
 }
 
+enum ConductAccountRole {
+  DRIVER
+  PASSENGER
+}
+
+type ConductDecision {
+  bookingId: ID
+  code: String!
+  createdAt: DateTime!
+  delta: Int!
+  id: ID!
+  occurredAt: DateTime
+  reason: String!
+  reversedBy: ID
+  reverses: ID
+  role: ConductAccountRole!
+  title: String!
+  tripId: ID!
+}
+
+type ConductHistory {
+  balance: Int!
+  hasMore: Boolean!
+  items: [ConductDecision!]!
+}
+
+input DeductConductInput {
+  bookingId: ID
+  code: String!
+  occurredAt: DateTime
+  reason: String!
+  role: ConductAccountRole!
+  tripId: ID!
+  userId: ID!
+}
+
 type Mutation {
+  adminDeductConduct(input: DeductConductInput!): ID!
+  adminReverseConduct(decisionId: ID!, reason: String!): ID!
   acceptEarlyDropoff(quoteId: ID!, revision: String!): EarlyDropoffQuoteDto!
   acceptRecurringInvitation(input: RecurringInvitationActionInput!): RecurringEnrollmentOutcomeView!
   acknowledgeReviewInvitation(invitationId: ID!): Boolean!
@@ -973,6 +1011,8 @@ input PublishRecurringBatchInput {
 }
 
 type Query {
+  adminAccountConduct(page: Int! = 1, role: ConductAccountRole!, userId: ID!): ConductHistory!
+  myConductHistory(page: Int! = 1, role: ConductAccountRole!): ConductHistory!
   activeTrip(bookingId: ID, tripId: ID!): ActiveTripView!
   adminBookingIncidentReport(messageBefore: ID, reportId: ID!): BookingIncidentReportDetail!
   adminBookingIncidentReports(before: ID, first: Int! = 20): [BookingIncidentReport!]!
