@@ -1,0 +1,24 @@
+schemaVersion: '2.2'
+description: Deploy a reviewed RouteShare AI assistant release on EC2.
+parameters:
+  ReleaseCommit:
+    type: String
+    description: Approved AI-assistant commit SHA.
+    allowedPattern: '^[a-f0-9]{40}$'
+    interpolationType: ENV_VAR
+  ImageDigest:
+    type: String
+    description: SHA-256 image digest without the sha256 prefix.
+    allowedPattern: '^[a-f0-9]{64}$'
+    interpolationType: ENV_VAR
+mainSteps:
+  - action: aws:runShellScript
+    name: deployAssistant
+    inputs:
+      timeoutSeconds: '600'
+      runCommand:
+        - |
+          set -eu
+          : "${SSM_ReleaseCommit:?SSM Agent must support ENV_VAR interpolation}"
+          : "${SSM_ImageDigest:?SSM Agent must support ENV_VAR interpolation}"
+          exec /usr/local/sbin/routeshare-deploy-assistant "$SSM_ReleaseCommit" "$SSM_ImageDigest"

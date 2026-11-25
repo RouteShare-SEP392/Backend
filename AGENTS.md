@@ -29,6 +29,7 @@
 ## Backend architecture and security
 
 - Deploy the GHCR digest published by protected-main CI through GitHub Actions and SSM. EC2 uses host-installed Compose and Nginx configuration under /etc/routeshare and reads runtime secrets from Parameter Store using its instance role. See deploy/README.md.
+- Deploy the AI assistant by digest with a separate Compose project on the Backend network, using the shared EC2 deployment lock. Keep provider secrets in the assistant runtime parameter and restore the last healthy release after a failed update or reboot. See deploy/SETUP.md.
 
 - Keep module services and their unit tests in `src/modules/<module>/services/`; keep queue processors in `queues/`.
 - Use a NestJS/GraphQL code-first modular monolith with TypeORM/PostgreSQL/PostGIS. Keep resolvers thin; business logic belongs in services/domain engines.

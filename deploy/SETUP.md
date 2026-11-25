@@ -39,3 +39,21 @@ The unit starts on boot and restores the last healthy image using the installed 
 1. In Backend, create the production Actions environment, restrict it to main and configure EC2_INSTANCE_ID and AWS_DEPLOY_ROLE_ARN as environment variables. Protect main and require review of workflow and deploy changes. Add an environment approval rule if deployments need an additional gate.
 2. Finish host setup before merging the workflow change. A merge to main that changes build or deploy inputs publishes and deploys the resulting digest in one run. Verify backups and migration compatibility before merging.
 3. Check the public /health/ready endpoint and verify the running image. To retry a failed deployment with the same digest, rerun the failed job while its release is current. To rebuild and deploy current main after updating parameters, dispatch RouteShare Backend CI. For migration errors, inspect /var/lib/routeshare/migration.log as an administrator. Revert a bad change through a reviewed PR after confirming database compatibility.
+
+## AI assistant rollout
+
+1. Register [RouteShareDeployAssistant.yml](ssm/RouteShareDeployAssistant.yml) as a Command document named RouteShareDeployAssistant, version 1. Apply the updated policies for the GitHub deployment role and EC2 instance role. Verify the existing GHCR pull credential has read access to the AI-assistant package.
+2. Create the SecureString `/routeshare/production/assistant-runtime` using the [assistant runtime example](assistant-runtime-secret.example.json). A custom provider uses `ASSISTANT_BASE_URL` and `API_KEY` in place of `OPENAI_API_KEY`. Set the same production `ASSISTANT_INTERNAL_SECRET` in both runtime parameters. Set `ASSISTANT_INTERPRETER_URL` to `http://ai-assistant:8100` and keep `ASSISTANT_CHAT_ENABLED` set to `false` in Backend until acceptance. Use JSON strings for these values.
+3. Install the reviewed assistant files after the Backend stack is running:
+
+```bash
+sudo install -m 0644 deploy/assistant.compose.yml /etc/routeshare/assistant.compose.yml
+sudo install -m 0755 deploy/deploy-assistant.sh /usr/local/sbin/routeshare-deploy-assistant
+sudo install -m 0644 deploy/systemd/routeshare-assistant-restore.service /etc/systemd/system/
+sudo systemctl daemon-reload
+sudo systemctl enable routeshare-assistant-restore.service
+```
+
+4. In Backend Actions, select **Deploy RouteShare to EC2**, dispatch on `main` and supply the full commit SHA and `sha256:…` digest from the successful AI-assistant main CI run. The SSM command checks the revision label and waits for the image health check. The host retains the previous cached image for rollback.
+5. From the Backend network, smoke test a Vietnamese prompt that requires the real model using synthetic data. Check API readiness and host resource usage. Set `ASSISTANT_CHAT_ENABLED` to `true`, dispatch **RouteShare Backend CI** to reload runtime settings, then verify chat through GraphQL with a test account.
+6. For a chat or provider regression, set the Backend chat flag to `false` and redeploy Backend. To restore an earlier assistant release manually, dispatch the assistant deployment with its previously published commit and digest. A failed health check already attempts to restore the last healthy assistant image and returns failure to Actions. Retain the corresponding digest in GHCR and keep its image cached on EC2 for boot recovery.

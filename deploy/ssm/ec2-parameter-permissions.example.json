@@ -6,6 +6,7 @@
       "Action": "ssm:GetParameter",
       "Resource": [
         "arn:aws:ssm:ap-southeast-1:<ACCOUNT-ID>:parameter/routeshare/production/backend-runtime",
+        "arn:aws:ssm:ap-southeast-1:<ACCOUNT-ID>:parameter/routeshare/production/assistant-runtime",
         "arn:aws:ssm:ap-southeast-1:<ACCOUNT-ID>:parameter/routeshare/production/firebase",
         "arn:aws:ssm:ap-southeast-1:<ACCOUNT-ID>:parameter/routeshare/production/ghcr-pull"
       ]
@@ -20,6 +21,7 @@
       ],
       "NotResource": [
         "arn:aws:ssm:ap-southeast-1:<ACCOUNT-ID>:parameter/routeshare/production/backend-runtime",
+        "arn:aws:ssm:ap-southeast-1:<ACCOUNT-ID>:parameter/routeshare/production/assistant-runtime",
         "arn:aws:ssm:ap-southeast-1:<ACCOUNT-ID>:parameter/routeshare/production/firebase",
         "arn:aws:ssm:ap-southeast-1:<ACCOUNT-ID>:parameter/routeshare/production/ghcr-pull"
       ]
