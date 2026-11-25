@@ -280,6 +280,111 @@ input ArchiveRecurringTemplateInput {
   templateId: ID!
 }
 
+type AssistantBookingCardView {
+  bookingId: ID!
+  dropoffLabel: String!
+  isRecurringTrip: Boolean!
+  pickupLabel: String!
+  plannedPickupTime: String!
+  seatsBooked: Int!
+  status: BookingStatus!
+}
+
+type AssistantBookingReadPage {
+  items: [AssistantBookingCardView!]!
+  nextId: ID
+  recurringItems: [AssistantRecurringCardView!]
+  scope: String!
+}
+
+type AssistantBookingReadPrompt {
+  id: ID!
+  scope: String!
+}
+
+type AssistantChatMessage {
+  id: ID!
+  role: String!
+  text: String!
+}
+
+type AssistantConversation {
+  awaitingSearchAnswer: Boolean!
+  bookingReadPage: AssistantBookingReadPage
+  bookingReadPrompt: AssistantBookingReadPrompt
+  choiceId: ID
+  criteria: AssistantSearchCriteria
+  id: ID!
+  messages: [AssistantChatMessage!]!
+  placeChoices: [PlaceResult!]
+  resultSetId: ID
+  results: [AssistantTripMatch!]
+}
+
+type AssistantRecurringCardView {
+  approved: Boolean!
+  dropoffLabel: String!
+  id: ID!
+  pickupLabel: String!
+  schedule: String!
+  statusLabel: String!
+  upcoming: String!
+}
+
+type AssistantRoutePoint {
+  detail: String
+  label: String!
+  latitude: Float!
+  longitude: Float!
+}
+
+type AssistantSearchCriteria {
+  departureText: String
+  destination: AssistantRoutePoint
+  destinationText: String
+  pickup: AssistantRoutePoint
+  pickupText: String
+  seatsNeeded: Int
+}
+
+type AssistantSessionToken {
+  accessToken: String!
+  expiresAt: DateTime!
+}
+
+type AssistantTripMatch {
+  availableSeatsOnSegment: Int!
+  driverCompletedTrips: Int
+  driverName: String
+  driverRating: Float
+  estimatedTotalAmount: String
+  nearestPickupDistanceKm: Float
+  nearestPickupLabel: String
+  plannedDropoffTime: String
+  plannedPickupTime: String!
+  routeStops: [String!]
+  tripId: ID!
+  vehicleModel: String
+  vehicleType: String
+}
+
+input AssistantTurnInput {
+  action: String
+  actionId: ID
+  choiceId: ID
+  conversationId: ID!
+  messageId: ID!
+  placeId: String
+  text: String
+}
+
+type AssistantTurnResult {
+  conversation: AssistantConversation
+  reply: String
+  retryAfter: Int
+  status: String!
+}
+
 type AuthResponse {
   accessToken: String
   requiresOnboarding: Boolean
@@ -878,6 +983,7 @@ type Mutation {
   disableRepeatPassengerPreference(passengerId: ID!): RepeatPassengerPreference!
   hideChatForMe(conversationId: ID!): Boolean!
   interruptTripForBreakdown(explanation: String, tripId: ID!): Boolean!
+  issueAssistantSessionToken: AssistantSessionToken!
 
   """Đăng nhập với Google ID Token"""
   loginWithGoogle(idToken: String!): AuthResponse!
@@ -885,6 +991,7 @@ type Mutation {
 
   """Đánh dấu thông báo đã đọc"""
   markNotificationRead(id: ID!): InboxNotification!
+  openAssistantConversation: AssistantConversation!
   prepareRecurringCancellation(enrollmentId: ID!): RecurringCancellationPreviewView!
   proposeEarlyDropoff(bookingId: ID!, latitude: Float!, longitude: Float!, reason: String): EarlyDropoffQuoteDto!
   publishRecurringBatch(input: PublishRecurringBatchInput!): RecurringBatchResult!
@@ -925,6 +1032,7 @@ type Mutation {
   saveBookingIncidentEvidence(messageIds: [ID!]!, reportId: ID!): Int!
   saveRecurringTripTemplate(expectedVersion: Int, id: ID, input: SaveRecurringTemplateInput!): RecurringTemplateView!
   saveRepeatPassengerPreference(bookingId: ID!, discountPercent: Int!): SaveRepeatPassengerPreferenceResult!
+  sendAssistantTurn(input: AssistantTurnInput!): AssistantTurnResult!
   saveSupportCaseEvidence(id: ID!, messageId: ID!): Boolean!
   saveSupportIssue(input: SaveSupportIssueInput!): AdminSupportIssue!
   saveSupportTopic(input: SaveSupportTopicInput!): AdminSupportTopic!
@@ -1081,6 +1189,7 @@ type Query {
   adminUser(id: ID!): User!
   adminUsers(input: AdminUsersInput): AdminUserPage!
   appSettings: AppSettings!
+  assistantConversation(id: ID!): AssistantConversation!
   boardingCode(bookingId: ID!): String!
   booking(id: ID!): BookingDto!
   bookingChatHistory(after: String, before: String, bookingId: ID!, first: Int! = 20): BookingChatHistory!

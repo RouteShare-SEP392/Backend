@@ -12,6 +12,8 @@ The backend exposes one typed configuration API rather than one endpoint per key
 
 Clients use GraphQL fields only. Database keys are internal and administrators cannot create arbitrary keys. A missing row uses the registry default. An invalid stored value or a database/query error fails visibly; it must not silently fall back.
 
+The passenger assistant reads the effective platform fee, default and maximum search radius, maximum rest wait and minimum departure lead through SettingsService. Its read-only replies explain the scope of each value and preserve policy snapshots on published trips.
+
 ## Implemented settings
 
 | GraphQL field | Internal DB key | Default | Validation | Current consumers |

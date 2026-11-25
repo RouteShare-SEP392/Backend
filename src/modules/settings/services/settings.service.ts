@@ -20,16 +20,22 @@ export class SettingsService {
     private readonly dataSource: DataSource,
   ) {}
   async getAppSettings(manager?: EntityManager) {
+    return (await this.getAppSettingsSnapshot(manager)).values;
+  }
+
+  async getAppSettingsSnapshot(manager?: EntityManager) {
     try {
-      return resolveSettings(
-        await (
+      const rows = await (
           manager ? manager.getRepository(SystemSetting) : this.repository
         ).find({
           where: {
             settingKey: In(SETTING_FIELDS.map((f) => SETTINGS_REGISTRY[f].key)),
           },
-        }),
-      );
+        });
+      return {
+        values: resolveSettings(rows),
+        updatedAt: new Map(rows.map(row => [row.settingKey, row.updatedAt])),
+      };
     } catch {
       throw new ServiceUnavailableException(
         "Không thể tải cấu hình hệ thống. Vui lòng thử lại sau.",
