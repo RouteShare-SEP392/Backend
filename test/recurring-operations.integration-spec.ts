@@ -370,6 +370,35 @@ it('applies the depleted wallet gate to both publication paths only in mode 1', 
     await db.query('UPDATE driver_fee_policy SET publish_mode=0,effective_at=NULL');
   }
 });
+
+it('snapshots the changed platform fee only on newly published single and recurring trips', async () => {
+  const settings = new SettingsService(db.getRepository(SystemSetting), db);
+  const before = await settings.getAppSettings();
+  const existing = await trips.createTrip(driver.id, input());
+  const admin = await db.getRepository(User).save({
+    phone: '0900000078', passwordHash: 'test-only', fullName: 'Admin phí local', role: UserRole.ADMIN,
+  });
+  try {
+    await settings.updateSettings(admin.id, { platformFeePercent: 12.25 });
+    const next = await trips.createTrip(driver.id, {
+      ...input(), departureTime: new Date(departure().getTime() + 4 * 3600000),
+    });
+    const request = await batch();
+    const published = await recurring.publishRecurringBatch(driver.id, request);
+    expect(published.state).toBe('PUBLISHED');
+    expect(published.tripIds.length).toBeGreaterThan(0);
+
+    const repo = db.getRepository(Trip);
+    expect((await repo.findOneByOrFail({ id: existing.id })).platformFeePercentSnapshot)
+      .toBe(before.platformFeePercent.toFixed(2));
+    for (const id of [next.id, ...published.tripIds]) {
+      expect((await repo.findOneByOrFail({ id })).platformFeePercentSnapshot).toBe('12.25');
+    }
+  } finally {
+    await settings.updateSettings(admin.id, { platformFeePercent: before.platformFeePercent });
+    await db.getRepository(User).delete(admin.id);
+  }
+});
 it("upgrades and round-trips the two additive migrations without losing baseline trip/booking times", async () => {
   expect(
     (

@@ -5,6 +5,8 @@ import { CreateDriverFeeWallet1795161611000 } from '../../core/database/migratio
 import { assertDriverFeePublishingAllowed, recordCollectedBookingFee } from './driver-fee-ledger';
 import { DriverFeesService } from './driver-fees.service';
 import { FeePeriod } from './driver-fees.dto';
+import { BookingReceiptService } from '../bookings/services/booking-receipt.service';
+import { NotificationDeliveryService } from '../notifications/services/notification-delivery.service';
 
 const port = process.env.TRANSFER_TEST_LOCAL_PORT;
 (port ? it : it.skip)('reconciles top-ups once, charges both receipt methods, and preserves old bookings', async () => {
@@ -16,17 +18,25 @@ const port = process.env.TRANSFER_TEST_LOCAL_PORT;
     await r.query(`CREATE SCHEMA ${schema}; SET LOCAL search_path TO ${schema};
       CREATE TABLE users(id uuid PRIMARY KEY);
       CREATE TABLE driver_profiles(user_id uuid, verification_status text);
-      CREATE TABLE trips(id uuid PRIMARY KEY, driver_id uuid);
+      CREATE TABLE trips(id uuid PRIMARY KEY, driver_id uuid, status text DEFAULT 'COMPLETED');
       CREATE TABLE bookings(id uuid PRIMARY KEY, trip_id uuid, platform_fee numeric(12,2), requested_at timestamptz,
         receipt_confirmed_at timestamptz, receipt_confirmed_by uuid, receipt_confirmed_amount numeric(12,2),
-        receipt_method text, fare_status text, no_payment_reason text, total_amount numeric(12,2));
+        receipt_method text, fare_status text, no_payment_reason text, total_amount numeric(12,2),
+        transition_version int DEFAULT 0, passenger_id uuid, pickup_label text DEFAULT 'A', dropoff_label text DEFAULT 'B',
+        planned_pickup_time timestamptz DEFAULT clock_timestamp(), seats_booked int DEFAULT 1,
+        unpaid_reported_at timestamptz, unpaid_reported_by uuid, unpaid_report_note text);
+      CREATE TABLE booking_transfer_destinations(booking_id uuid PRIMARY KEY);
       CREATE TABLE booking_stop_events(booking_id uuid,event_type text,occurred_at timestamptz);`);
     await new CreateDriverFeeWallet1795161611000().up(r);
     const driver = randomUUID(), admin = randomUUID(), trip = randomUUID();
     await r.query('INSERT INTO users VALUES ($1),($2)', [driver,admin]);
     await r.query("INSERT INTO driver_profiles VALUES($1,'APPROVED')", [driver]);
     await r.query('INSERT INTO trips VALUES($1,$2)', [trip,driver]);
-    const fees = new DriverFeesService({manager:r.manager,query:r.query.bind(r),transaction:fn=>fn(r.manager)} as DataSource,
+    const fixture = {manager:r.manager,query:r.query.bind(r),transaction:fn=>fn(r.manager)} as DataSource;
+    const receipt = new BookingReceiptService(fixture, {
+      persist: jest.fn().mockResolvedValue([]), enqueueCreated: jest.fn().mockResolvedValue(undefined),
+    } as unknown as NotificationDeliveryService);
+    const fees = new DriverFeesService(fixture,
       new ConfigService({DRIVER_FEE_ALLOW_ACTIVATION:'true',DRIVER_FEE_BANK_NAME:'Test Bank',DRIVER_FEE_ACCOUNT_HOLDER:'Test Account',DRIVER_FEE_ACCOUNT_NUMBER:'00000001'}));
     const dormant = new DriverFeesService({manager:r.manager,query:r.query.bind(r)} as DataSource, new ConfigService({}));
     await expect(dormant.readPolicy()).resolves.toEqual({publishMode:0,effectiveAt:null});
@@ -54,10 +64,22 @@ const port = process.env.TRANSFER_TEST_LOCAL_PORT;
     await expect(assertDriverFeePublishingAllowed(r.manager,driver)).resolves.toBeUndefined();
     for (const [method, old] of [['CASH',false],['BANK_TRANSFER',false],['CASH',true]] as const) {
       const id = randomUUID();
-      await r.query(`INSERT INTO bookings VALUES($1,$2,2000,clock_timestamp()-CASE WHEN $5 THEN interval '1 year' ELSE interval '0' END,
-        clock_timestamp(),$3,20000,$4,'FINALIZED',NULL,20000)`, [id,trip,driver,method,old]);
-      await recordCollectedBookingFee(r.manager,driver,id);
-      await recordCollectedBookingFee(r.manager,driver,id);
+      await r.query(`INSERT INTO bookings(id,trip_id,platform_fee,requested_at,fare_status,total_amount,passenger_id)
+        VALUES($1,$2,2000,clock_timestamp()-CASE WHEN $3 THEN interval '1 year' ELSE interval '0' END,'FINALIZED',20000,$4)`, [id,trip,old,admin]);
+      await r.query(`INSERT INTO booking_stop_events VALUES($1,'ALIGHT',clock_timestamp())`, [id]);
+      if (method === 'BANK_TRANSFER') {
+        await expect(receipt.confirmTransfer(driver,id)).rejects.toThrow();
+        await r.query('INSERT INTO booking_transfer_destinations VALUES($1)', [id]);
+        await receipt.confirmTransfer(driver,id);
+        await receipt.confirmTransfer(driver,id);
+      } else {
+        await receipt.confirm(driver,id);
+        await receipt.confirm(driver,id);
+      }
+      expect(await r.query('SELECT receipt_method, receipt_confirmed_amount, total_amount, transition_version FROM bookings WHERE id=$1', [id]))
+        .toEqual([{receipt_method:method,receipt_confirmed_amount:'20000.00',total_amount:'20000.00',transition_version:1}]);
+      expect(await r.query('SELECT amount FROM driver_fee_ledger WHERE booking_id=$1', [id]))
+        .toEqual(old ? [] : [{amount:'-2000.00'}]);
     }
     await expect(fees.wallet(driver,1)).resolves.toMatchObject({balance:'96000.00',suggestedTopup:'4000',publishMode:1});
     await expect(fees.report(FeePeriod.quarter,new Date(),driver)).resolves.toMatchObject({topups:'100000.00',fees:'4000.00',cash:'40000.00',transfer:'20000.00',net:'56000.00'});
