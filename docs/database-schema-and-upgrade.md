@@ -2,7 +2,7 @@
 
 Use [database-schema.dbml](./database-schema.dbml) to diagram the verified application model. The file records its Backend commit and migration baseline. Use `src/core/database/migrations/` and the current entities to verify the application schema. Use the migration chain to upgrade existing databases and preserve integrity triggers and constraints.
 
-The support-case portion of the ERD and the support verification queries below require the migrations from Backend PR #47.
+The diagram covers source migrations through AddDirectBankTransfers1795161610000. The previously checked database snapshot ended at CreateSupportCaseEvidence1795161607000. The support requeue constraint, conduct ledger and bank-transfer additions were checked against the migration source. Verify the target database independently.
 
 ## Upgrade an existing database or restored backup
 
@@ -45,6 +45,13 @@ The recurring/trip-change writer requires migrations `1793836800000-AddRecurring
 - Stop upgraded writers until both migrations are applied. Do not test these features against old tables or use schema synchronization/exported DBML to force an upgrade. Local migration/rollback, real concurrency and native/admin acceptance are separate release checks.
 
 
+## Support, conduct and direct transfer additions
+
+- `1795161608000-AllowSupportCaseRequeueEvent` adds REQUEUED to the event-kind check. Its down migration refuses removal to preserve handling history.
+- `1795161609000-CreateConductDecisions` adds the append-only role ledger. Its partial unique index limits each user/role/trip to one deduction. A unique nullable self-reference links a reversal to its deduction.
+- `1795161610000-AddDirectBankTransfers` adds one optional receiving account per driver and one optional destination snapshot per booking. Both have owner-as-primary-key foreign keys with cascade deletion. The destination reference is unique, and `bookings.receipt_method` accepts CASH or BANK_TRANSFER when present. There is no foreign key from a destination snapshot to the driver's editable account.
+- Durable records live in PostgreSQL. Assistant session state, boarding codes and BullMQ jobs live in Redis; include them in component or sequence diagrams. See the [feature and diagram guide](feature-and-diagram-guide.md) for ERD slices and boundaries.
+
 ## Read-only verification
 
 Run after a successful upgrade; these queries do not modify records.
@@ -73,7 +80,9 @@ FROM pg_constraint
 WHERE conrelid IN (
   to_regclass('public.bookings'), to_regclass('public.booking_segments'),
   to_regclass('public.trip_legs'), to_regclass('public.notifications'),
-  to_regclass('public.driver_violations'), to_regclass('public.support_cases'))
+  to_regclass('public.driver_violations'), to_regclass('public.support_cases'),
+  to_regclass('public.support_case_events'), to_regclass('public.conduct_decisions'),
+  to_regclass('public.driver_receiving_accounts'), to_regclass('public.booking_transfer_destinations'))
 ORDER BY conrelid::regclass::text, conname;
 
 SELECT indexname, indexdef
