@@ -657,6 +657,25 @@ input CompleteGoogleOnboardingInput {
   tempToken: String!
 }
 
+type ComputedTripRoute {
+  """Tổng quãng đường (km)"""
+  distanceKm: Float!
+
+  """Tổng quãng đường (mét)"""
+  distanceMeters: Int!
+
+  """Thời gian dự kiến (phút)"""
+  durationMinutes: Int!
+
+  """Thời gian dự kiến (giây)"""
+  durationSeconds: Int!
+  legs: [RouteLegData!]!
+  points: [RoutePoint!]!
+
+  """Chuỗi polyline mã hoá tọa độ lộ trình"""
+  polyline: String!
+}
+
 type ComputedRoute {
   """Tổng quãng đường (km)"""
   distanceKm: Float!
