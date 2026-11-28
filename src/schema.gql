@@ -74,51 +74,51 @@ type AdminConductPage {
 }
 
 type AdminConductRecord {
-  affectedPassengersCount: Int!
-  createdAt: DateTime!
+  id: ID!
   driverId: ID!
   driverName: String!
-  forgivenReason: String
-  id: ID!
-  isForgiven: Boolean!
-  penaltyAction: String!
-  penaltyUntil: DateTime
   tripId: ID!
   violationType: String!
+  penaltyAction: String!
+  affectedPassengersCount: Int!
+  penaltyUntil: DateTime
+  isForgiven: Boolean!
+  forgivenReason: String
+  createdAt: DateTime!
 }
 
 type AdminDailyCount {
-  count: Int!
   date: String!
+  count: Int!
 }
 
 type AdminDashboardStats {
-  activeTrips: Int!
-  approvedDrivers: Int!
+  totalUsers: Int!
   newUsersLast7Days: Int!
-  openViolations: Int!
+  approvedDrivers: Int!
   pendingDriverVerifications: Int!
   pendingVehicleVerifications: Int!
-  signupsByDay: [AdminDailyCount!]!
-  totalUsers: Int!
+  activeTrips: Int!
+  openViolations: Int!
   tripsByStatus: [AdminTripStatusCount!]!
+  signupsByDay: [AdminDailyCount!]!
 }
 
 type AdminOperationalPage {
   items: [AdminOperationalRecord!]!
+  total: Int!
   page: Int!
   pageSize: Int!
-  total: Int!
 }
 
 type AdminOperationalRecord {
-  amount: String
-  createdAt: DateTime!
-  detail: String
   id: ID!
   reference: String!
-  status: String!
   subject: String!
+  status: String!
+  amount: String
+  detail: String
+  createdAt: DateTime!
 }
 
 input AdminPageInput {
@@ -211,14 +211,14 @@ type AdminSupportTopic {
 
 type AdminTripPage {
   items: [Trip!]!
+  total: Int!
   page: Int!
   pageSize: Int!
-  total: Int!
 }
 
 type AdminTripStatusCount {
-  count: Int!
   status: TripStatus!
+  count: Int!
 }
 
 input AdminTripsInput {
@@ -230,16 +230,16 @@ input AdminTripsInput {
 
 type AdminUserPage {
   items: [User!]!
+  total: Int!
   page: Int!
   pageSize: Int!
-  total: Int!
 }
 
 input AdminUsersInput {
   page: Int! = 1
   pageSize: Int! = 10
-  role: UserRole
   search: String
+  role: UserRole
   status: UserStatus
 }
 
@@ -253,11 +253,11 @@ type AppSettings {
   activeStationarySeconds: Int!
   activeUploadSeconds: Int!
   activeViewerPollSeconds: Int!
-  bestMatchRadiusMeters: Int!
   bookingChatSendGraceMinutes: Int!
   chatMessageRetentionDays: Int!
   defaultSearchRadiusMeters: Int!
   defaultSearchTimeWindowMinutes: Int!
+  bestMatchRadiusMeters: Int!
   maxCostPerKm: Float!
   maxSearchRadiusMeters: Int!
   maxStopWaitMinutes: Int!
@@ -605,20 +605,6 @@ enum BookingStatus {
   REJECTED
 }
 
-type BookingTransferDto {
-  accountHolder: String!
-  accountNumber: String!
-  amount: String!
-  bankName: String!
-  qrPayload: String!
-  reference: String!
-}
-
-type BookingTransferStatusDto {
-  available: Boolean!
-  reference: String
-}
-
 input CancelDriverTripInput {
   clientRequestId: ID!
   expectedRevision: Int!
@@ -691,51 +677,6 @@ type ComputedRoute {
   polyline: String!
 }
 
-type ComputedTripRoute {
-  """Tổng quãng đường (km)"""
-  distanceKm: Float!
-
-  """Tổng quãng đường (mét)"""
-  distanceMeters: Int!
-
-  """Thời gian dự kiến (phút)"""
-  durationMinutes: Int!
-
-  """Thời gian dự kiến (giây)"""
-  durationSeconds: Int!
-  legs: [RouteLegData!]!
-  points: [RoutePoint!]!
-
-  """Chuỗi polyline mã hoá tọa độ lộ trình"""
-  polyline: String!
-}
-
-enum ConductAccountRole {
-  DRIVER
-  PASSENGER
-}
-
-type ConductDecision {
-  bookingId: ID
-  code: String!
-  createdAt: DateTime!
-  delta: Int!
-  id: ID!
-  occurredAt: DateTime
-  reason: String!
-  reversedBy: ID
-  reverses: ID
-  role: ConductAccountRole!
-  title: String!
-  tripId: ID!
-}
-
-type ConductHistory {
-  balance: Int!
-  hasMore: Boolean!
-  items: [ConductDecision!]!
-}
-
 input CreateBookingInput {
   acceptedPickupTime: DateTime!
   acceptedRepeatPassengerDiscountPercent: Int
@@ -784,16 +725,6 @@ input CreateVehicleInput {
 A date-time string at UTC, such as 2019-12-03T09:54:33Z, compliant with the date-time format.
 """
 scalar DateTime
-
-input DeductConductInput {
-  bookingId: ID
-  code: String!
-  occurredAt: DateTime
-  reason: String!
-  role: ConductAccountRole!
-  tripId: ID!
-  userId: ID!
-}
 
 type DriverMapBooking {
   dropoffLabel: String!
@@ -968,12 +899,84 @@ enum LuggageCapacity {
   SMALL
 }
 
+enum ConductAccountRole {
+  DRIVER
+  PASSENGER
+}
+
+type ConductDecision {
+  bookingId: ID
+  code: String!
+  createdAt: DateTime!
+  delta: Int!
+  id: ID!
+  occurredAt: DateTime
+  reason: String!
+  reversedBy: ID
+  reverses: ID
+  role: ConductAccountRole!
+  title: String!
+  tripId: ID!
+}
+
+type ConductHistory {
+  balance: Int!
+  hasMore: Boolean!
+  items: [ConductDecision!]!
+}
+
+input DeductConductInput {
+  bookingId: ID
+  code: String!
+  occurredAt: DateTime
+  reason: String!
+  role: ConductAccountRole!
+  tripId: ID!
+  userId: ID!
+}
+
+type BookingTransferDto {
+  accountHolder: String!
+  accountNumber: String!
+  amount: String!
+  bankName: String!
+  qrPayload: String!
+  reference: String!
+}
+
+type BookingTransferStatusDto {
+  available: Boolean!
+  reference: String
+}
+
+type ReceivingBankDto {
+  bin: String!
+  name: String!
+}
+
+type ReceivingAccountDto {
+  accountHolder: String!
+  accountNumber: String!
+  bankBin: String!
+  enabled: Boolean!
+}
+
+input ReceivingAccountInput {
+  accountHolder: String!
+  accountNumber: String!
+  bankBin: String!
+  enabled: Boolean!
+}
+
 type Mutation {
+  adminDeductConduct(input: DeductConductInput!): ID!
+  adminReverseConduct(decisionId: ID!, reason: String!): ID!
+  confirmBookingTransfer(bookingId: ID!): BookingSettlementDto!
+  openBookingTransfer(bookingId: ID!): BookingTransferDto!
+  saveReceivingAccount(input: ReceivingAccountInput!): ReceivingAccountDto!
   acceptEarlyDropoff(quoteId: ID!, revision: String!): EarlyDropoffQuoteDto!
   acceptRecurringInvitation(input: RecurringInvitationActionInput!): RecurringEnrollmentOutcomeView!
   acknowledgeReviewInvitation(invitationId: ID!): Boolean!
-  adminDeductConduct(input: DeductConductInput!): ID!
-  adminReverseConduct(decisionId: ID!, reason: String!): ID!
 
   """Dành cho Admin: Phê duyệt hoặc từ chối giấy tờ xác thực tài xế"""
   adminReviewDriverVerification(input: AdminReviewDriverVerificationInput!): DriverVerification!
@@ -1001,7 +1004,6 @@ type Mutation {
   confirmAssistantPublication(id: ID!): ID!
   confirmBooking(id: ID!): BookingDto!
   confirmBookingReceipt(bookingId: ID!): BookingSettlementDto!
-  confirmBookingTransfer(bookingId: ID!): BookingSettlementDto!
   createBooking(input: CreateBookingInput!): BookingDto!
 
   """Tạo và đăng chuyến đi mới (Yêu cầu tài xế đã duyệt KYC)"""
@@ -1023,13 +1025,13 @@ type Mutation {
   """Đánh dấu thông báo đã đọc"""
   markNotificationRead(id: ID!): InboxNotification!
   openAssistantConversation: AssistantConversation!
-  openBookingTransfer(bookingId: ID!): BookingTransferDto!
   prepareRecurringCancellation(enrollmentId: ID!): RecurringCancellationPreviewView!
   previewAssistantPublication(input: CreateTripInput!): AssistantPublicationPreview!
   proposeEarlyDropoff(bookingId: ID!, latitude: Float!, longitude: Float!, reason: String): EarlyDropoffQuoteDto!
   publishRecurringBatch(input: PublishRecurringBatchInput!): RecurringBatchResult!
   publishSupportCaseResult(id: ID!, internalNote: String, response: String!): AdminSupportCase!
   reassignSupportCase(adminId: ID!, id: ID!): AdminSupportCase!
+  requeueSupportCase(id: ID!, reason: String!): AdminSupportCase!
   reclassifySupportCase(id: ID!, issue: String!, reason: String!): AdminSupportCase!
 
   """Đăng ký hoặc cập nhật hồ sơ tài xế ban đầu"""
@@ -1058,18 +1060,16 @@ type Mutation {
 
   """Yêu cầu gửi mã OTP xác thực email khi đăng ký tài khoản"""
   requestRegisterOtp(email: String!, phone: String): GenericResponse!
-  requeueSupportCase(id: ID!, reason: String!): AdminSupportCase!
 
   """Xác thực và đặt lại mật khẩu mới"""
   resetPassword(input: ResetPasswordInput!): GenericResponse!
   saveBookingIncidentEvidence(messageIds: [ID!]!, reportId: ID!): Int!
-  saveReceivingAccount(input: ReceivingAccountInput!): ReceivingAccountDto!
   saveRecurringTripTemplate(expectedVersion: Int, id: ID, input: SaveRecurringTemplateInput!): RecurringTemplateView!
   saveRepeatPassengerPreference(bookingId: ID!, discountPercent: Int!): SaveRepeatPassengerPreferenceResult!
+  sendAssistantTurn(input: AssistantTurnInput!): AssistantTurnResult!
   saveSupportCaseEvidence(id: ID!, messageId: ID!): Boolean!
   saveSupportIssue(input: SaveSupportIssueInput!): AdminSupportIssue!
   saveSupportTopic(input: SaveSupportTopicInput!): AdminSupportTopic!
-  sendAssistantTurn(input: AssistantTurnInput!): AssistantTurnResult!
   sendBookingChatMessage(clientRequestId: ID!, conversationId: ID!, text: String!): BookingChatMessage!
   setRecurringPublicationMode(input: RecurringPublicationModeInput!): RecurringTemplateView!
 
@@ -1190,15 +1190,19 @@ input PublishRecurringBatchInput {
 }
 
 type Query {
-  activeTrip(bookingId: ID, tripId: ID!): ActiveTripView!
   adminAccountConduct(page: Int! = 1, role: ConductAccountRole!, userId: ID!): ConductHistory!
+  myConductHistory(page: Int! = 1, role: ConductAccountRole!): ConductHistory!
+  bookingTransferStatus(bookingId: ID!): BookingTransferStatusDto!
+  myReceivingAccount: ReceivingAccountDto
+  receivingBanks: [ReceivingBankDto!]!
+  activeTrip(bookingId: ID, tripId: ID!): ActiveTripView!
   adminBookingIncidentReport(messageBefore: ID, reportId: ID!): BookingIncidentReportDetail!
   adminBookingIncidentReports(before: ID, first: Int! = 20): [BookingIncidentReport!]!
-  adminConductHistory(page: Int! = 1): AdminConductPage!
-  adminDashboardStats: AdminDashboardStats!
-  adminOperationalRecords(input: AdminPageInput, section: String!): AdminOperationalPage!
 
   """Dành cho Admin: Lấy danh sách giấy tờ tài xế đang chờ duyệt"""
+  adminConductHistory(page: Int! = 1): AdminConductPage!
+  adminDashboardStats: AdminDashboardStats!
+  adminOperationalRecords(section: String!, input: AdminPageInput): AdminOperationalPage!
   adminPendingDriverVerifications: [DriverVerification!]!
 
   """Dành cho Admin: Lấy danh sách giấy tờ xe đang chờ duyệt"""
@@ -1225,7 +1229,6 @@ type Query {
   bookingChatHistory(after: String, before: String, bookingId: ID!, first: Int! = 20): BookingChatHistory!
   bookingPreview(input: BookingPreviewInput!): BookingPreviewDto!
   bookingReviewState(bookingId: ID!): ReviewOpportunity!
-  bookingTransferStatus(bookingId: ID!): BookingTransferStatusDto!
 
   """Tính tuyến đường lái xe qua Goong Maps (Direction API)"""
   computeRoute(destination: LatLngInput!, origin: LatLngInput!): ComputedRoute!
@@ -1246,7 +1249,6 @@ type Query {
   myActiveTrips: [ActiveTripView!]!
   myBookings(after: String, first: Int! = 20, scope: BookingListScope! = ALL): BookingPage!
   myChatInbox(offset: Int! = 0): [ChatInboxItem!]!
-  myConductHistory(page: Int! = 1, role: ConductAccountRole!): ConductHistory!
 
   """Lấy thông tin hồ sơ tài xế của người dùng hiện tại"""
   myDriverProfile: DriverProfile
@@ -1256,7 +1258,6 @@ type Query {
 
   """Danh sách chuyến đi của tài xế hiện tại"""
   myPublishedTrips(status: TripStatus): [Trip!]!
-  myReceivingAccount: ReceivingAccountDto
   myRecurringEnrollments(after: String, first: Int! = 20): RecurringEnrollmentPage!
   myRecurringTripTemplates: [RecurringTemplateView!]!
   myReviewInvitations(bookingId: ID): [ReviewOpportunity!]!
@@ -1281,7 +1282,6 @@ type Query {
 
   """Xem tuyến và lịch dự kiến qua các điểm dừng nghỉ"""
   previewTripRoute(input: PreviewTripRouteInput!): TripRoutePreview!
-  receivingBanks: [ReceivingBankDto!]!
   recurringEnrollment(enrollmentId: ID!): RecurringEnrollmentView!
   recurringEnrollmentExceptions(enrollmentId: ID!): [RecurringEnrollmentExceptionView!]!
   recurringEnrollmentOccurrences(after: String, enrollmentId: ID!, first: Int! = 20): RecurringEnrollmentDatePage!
@@ -1308,25 +1308,6 @@ type Query {
   tripDetail(id: ID!): Trip!
   tripReviewCandidates(tripId: ID!): [ReviewOpportunity!]!
   tripScheduleConflict(arrivalTime: DateTime!, departureTime: DateTime!, vehicleId: ID!): String
-}
-
-type ReceivingAccountDto {
-  accountHolder: String!
-  accountNumber: String!
-  bankBin: String!
-  enabled: Boolean!
-}
-
-input ReceivingAccountInput {
-  accountHolder: String!
-  accountNumber: String!
-  bankBin: String!
-  enabled: Boolean!
-}
-
-type ReceivingBankDto {
-  bin: String!
-  name: String!
 }
 
 type RecentRepeatPassenger {
@@ -2293,11 +2274,11 @@ input UpdateSystemSettingsInput {
   activeStationarySeconds: Int
   activeUploadSeconds: Int
   activeViewerPollSeconds: Int
-  bestMatchRadiusMeters: Int
   bookingChatSendGraceMinutes: Int
   chatMessageRetentionDays: Int
   defaultSearchRadiusMeters: Int
   defaultSearchTimeWindowMinutes: Int
+  bestMatchRadiusMeters: Int
   maxCostPerKm: Float
   maxStopWaitMinutes: Int
   maxWaypointDistanceMeters: Int
