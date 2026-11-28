@@ -11,6 +11,6 @@ it('reads the current fee and formats the update time of that setting in Vietnam
     });
   const service = new AssistantPolicyService({ getAppSettingsSnapshot: snapshot } as never);
   expect(await service.answerTopic('PLATFORM_FEE')).toContain('cấu hình mặc định');
-  expect(await service.answerTopic('PLATFORM_FEE')).toMatch(/12%.*14:30, 26 Th11 2026/);
+  expect(await service.answer('còn phí nền tảng ?')).toMatch(/12%.*14:30, 26 Th11 2026/);
   expect(snapshot).toHaveBeenCalledTimes(2);
 });

@@ -14,13 +14,16 @@ import { AssistantTokenService } from './services/assistant-token.service';
 import { AssistantInterpretationClient } from './services/assistant-interpretation.client';
 import { AssistantSearchService } from './services/assistant-search.service';
 import { AssistantBookingReadService } from './services/assistant-booking-read.service';
+import { DriversModule } from '../drivers/drivers.module';
+import { AssistantDriverReadService } from './services/assistant-driver-read.service';
+import { AssistantPublicationService } from './services/assistant-publication.service';
 
 @Module({
-  imports: [AuthModule, MapsModule, TripsModule, BookingsModule, UsersModule, SettingsModule],
+  imports: [AuthModule, MapsModule, TripsModule, BookingsModule, UsersModule, SettingsModule, DriversModule],
   providers: [
     AssistantAuthResolver, AssistantTokenService, AssistantConversationResolver,
     AssistantConversationService, AssistantSessionService, AssistantInterpretationClient, AssistantSearchService,
-    AssistantBookingReadService, AssistantPolicyService,
+    AssistantBookingReadService, AssistantPolicyService, AssistantDriverReadService, AssistantPublicationService,
   ],
 })
 export class AssistantModule {}

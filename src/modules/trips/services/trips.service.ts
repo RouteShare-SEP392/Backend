@@ -10,13 +10,13 @@ import {
   HttpException,
   ServiceUnavailableException,
 } from "@nestjs/common";
-import { DataSource, EntityManager } from "typeorm";
+import { DataSource, EntityManager, In, LessThan, MoreThan } from "typeorm";
 import { CreateTripInput } from "../dto/create-trip.input";
 import { Vehicle } from "../../vehicles/entities/vehicle.entity";
 import { Trip } from "../entities/trip.entity";
 import { TripStatus } from "../enums/trip-status.enum";
 
-import { TripPublicationService } from "./publication/trip-publication.service";
+import { PreparedTrip, TripPublicationService } from "./publication/trip-publication.service";
 import { TripScheduleService } from "./publication/trip-schedule.service";
 export { SCHEDULE_CONFLICT_BUFFER_MINUTES } from "./publication/trip-schedule.service";
 @Injectable()
@@ -43,6 +43,29 @@ export class TripsService {
     }
     await this.lifecycle?.scheduleTripLifecycleJobs(trip, driverId);
     return trip;
+  }
+  async prepareTripForConfirmation(driverId: string, input: CreateTripInput) {
+    const prepared = await this.publication.prepare(driverId, input);
+    await this.dataSource.transaction((manager) =>
+      this.publication.assertReady(manager, driverId, prepared),
+    );
+    return prepared;
+  }
+
+  findConfirmedTrip(driverId: string, tripId: string) {
+    return this.dataSource.getRepository(Trip).findOneBy({ id: tripId, driverId });
+  }
+
+  async confirmPreparedTrip(driverId: string, tripId: string, prepared: PreparedTrip) {
+    const result = await this.dataSource.transaction(async (manager) => {
+      await manager.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [`assistant-trip:${tripId}`]);
+      const existing = await manager.findOneBy(Trip, { id: tripId, driverId });
+      if (existing) return { trip: existing, created: false };
+      const trip = await this.publication.write(manager, driverId, prepared, undefined, 'NEW', tripId);
+      return { trip, created: true };
+    });
+    if (result.created) await this.lifecycle?.scheduleTripLifecycleJobs(result.trip, driverId);
+    return result.trip;
   }
   async previewScheduleConflict(driverId: string, vehicleId: string, departure: Date, arrival: Date): Promise<string | null> {
     if (arrival <= departure) throw new BadRequestException("Giờ đến dự kiến phải sau giờ xuất phát.");
@@ -72,6 +95,51 @@ export class TripsService {
       estimatedArrivalTime,
     });
   }
+  async driverTripHistory(
+    driverId: string,
+    after: { departureTime: string; id: string } | undefined,
+    take: number,
+  ): Promise<Trip[]> {
+    const scope = { driverId, status: In([TripStatus.COMPLETED, TripStatus.CANCELLED, TripStatus.EXPIRED]) };
+    const departure = after && new Date(after.departureTime);
+    const trips = await this.dataSource.getRepository(Trip).find({
+      where: after && departure
+        ? [
+            { ...scope, departureTime: LessThan(departure) },
+            { ...scope, departureTime: departure, id: LessThan(after.id) },
+          ]
+        : scope,
+      relations: ["stops"],
+      order: { departureTime: "DESC", id: "DESC" },
+      take,
+    });
+    await attachRecurringTripTags(this.dataSource, trips);
+    return trips;
+  }
+
+  async upcomingPublishedTrips(
+    driverId: string,
+    after: { departureTime: string; id: string } | undefined,
+    take: number,
+  ): Promise<Trip[]> {
+    const now = new Date();
+    const scope = { driverId, status: TripStatus.PUBLISHED };
+    const departure = after ? new Date(after.departureTime) : now;
+    const trips = await this.dataSource.getRepository(Trip).find({
+      where: after && departure > now
+        ? [
+            { ...scope, departureTime: MoreThan(departure) },
+            { ...scope, departureTime: departure, id: MoreThan(after.id) },
+          ]
+        : { ...scope, departureTime: MoreThan(now) },
+      relations: ["stops"],
+      order: { departureTime: "ASC", id: "ASC" },
+      take,
+    });
+    await attachRecurringTripTags(this.dataSource, trips);
+    return trips;
+  }
+
   async findMyTrips(driverId: string, status?: TripStatus): Promise<Trip[]> {
     const where: any = { driverId };
     if (status) {

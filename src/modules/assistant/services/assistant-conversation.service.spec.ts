@@ -4,7 +4,10 @@ import { AssistantInterpretationClient } from './assistant-interpretation.client
 import { AssistantSessionService } from './assistant-session.service';
 import { AssistantSearchService } from './assistant-search.service';
 import { AssistantBookingReadService } from './assistant-booking-read.service';
+
+jest.mock('../../trips/services/trips.service', () => ({ TripsService: class {} }));
 import { AssistantPolicyService } from './assistant-policy.service';
+import { AssistantDriverReadService } from './assistant-driver-read.service';
 
 describe('AssistantConversationService', () => {
   it('reads bookings only after accepting the current scope prompt', async () => {
@@ -24,6 +27,7 @@ describe('AssistantConversationService', () => {
       {} as AssistantSearchService,
       reads as unknown as AssistantBookingReadService,
       { answer: jest.fn() } as unknown as AssistantPolicyService,
+      { answer: jest.fn().mockResolvedValue({ reply: 'Bạn có thể đăng chuyến.', destination: 'PUBLISH' }) } as unknown as AssistantDriverReadService,
     );
     const send = (input: Parameters<typeof service.send>[1]['action'], actionId?: string) =>
       service.send('owner', { conversationId: session.id, messageId: 'message', action: input, actionId });
@@ -36,10 +40,32 @@ describe('AssistantConversationService', () => {
     await send('NEXT_BOOKINGS', accepted.conversation.bookingReadPage.nextId);
     expect(reads.page).toHaveBeenLastCalledWith('owner', 'HISTORY', 'owner-cursor');
 
+    const driverOnly = await service.send('owner', {
+      conversationId: session.id, messageId: 'role', text: 'Chỉ tài xế thôi',
+    });
+    expect(driverOnly.conversation.bookingReadPrompt.scope).toBe('HISTORY');
+    await send('ACCEPT_BOOKING_READ', driverOnly.conversation.bookingReadPrompt.id);
+    expect(reads.page).toHaveBeenLastCalledWith('owner', 'HISTORY', undefined, 'DRIVER');
+
+    const passengerOnly = await service.send('owner', {
+      conversationId: session.id, messageId: 'upcoming-passenger', text: 'Xem chuyến đi sắp tới, chỉ khách thôi',
+    });
+    const passengerPage = await send('ACCEPT_BOOKING_READ', passengerOnly.conversation.bookingReadPrompt.id);
+    expect(reads.page).toHaveBeenLastCalledWith('owner', 'UPCOMING', undefined, 'PASSENGER');
+
     const introduction = await service.send('owner', {
       conversationId: session.id, messageId: 'intro', text: 'Routeshare này là app gì vậy',
     });
     expect(introduction.reply).toContain('chia sẻ chi phí');
+    expect(introduction.conversation.bookingReadPage).toBeUndefined();
+    const correction = await service.send('owner', {
+      conversationId: session.id, messageId: 'publish', text: 'tôi đăng chuyến chứ không phải tìm chuyến',
+    });
+    expect(correction.reply).toContain('đăng chuyến');
+    expect(correction.conversation.destination).toBe('PUBLISH');
+    expect(correction.conversation.awaitingSearchAnswer).toBe(false);
+    await send('NEXT_BOOKINGS', passengerPage.conversation.bookingReadPage.nextId);
+    expect(reads.page).toHaveBeenCalledTimes(4);
     const request = await service.send('owner', {
       conversationId: session.id, messageId: 'recurring', text: 'Tôi có những chuyến đi định kỳ nào',
     });
@@ -59,6 +85,7 @@ describe('AssistantConversationService', () => {
         status: 'INTERPRETED', intent: 'SEARCH_TRIPS', patch: { destinationText: 'Biên Hòa', seatsNeeded: 2 },
       }),
     };
+    const account = jest.fn().mockResolvedValue('Tên hiển thị: Nguyễn An.');
     const service = new AssistantConversationService(
       new ConfigService({ ASSISTANT_CHAT_ENABLED: true }),
       sessions as unknown as AssistantSessionService,
@@ -66,13 +93,41 @@ describe('AssistantConversationService', () => {
       new AssistantSearchService({} as never, {} as never, { createLoader: jest.fn() } as never),
       {} as AssistantBookingReadService,
       { answer: jest.fn() } as unknown as AssistantPolicyService,
+      { account, answer: jest.fn().mockResolvedValue({ reply: 'Bạn có thể đăng chuyến.', destination: 'PUBLISH' }) } as unknown as AssistantDriverReadService,
     );
     const result = await service.send('user', {
       conversationId: session.id, messageId: 'message', text: 'Tìm hai ghế đi Biên Hòa',
     });
-    expect(result).toMatchObject({ status: 'OK', reply: 'Bạn muốn đón ở đâu?' });
+    expect(result).toMatchObject({
+      status: 'OK',
+      reply: 'Để tìm chuyến, bạn cho mình biết điểm đón, ngày và giờ đi nhé.',
+    });
     expect(sessions.finish).toHaveBeenCalledWith('user', expect.objectContaining({
       pendingField: 'PICKUP', draft: { destinationText: 'Biên Hòa', seatsNeeded: 2 },
     }), 'lease');
+    const correction = await service.send('user', {
+      conversationId: session.id, messageId: 'correction', text: 'tôi đăng 1 chuyến đi chứ ko phải tìm chuyến',
+    });
+    expect(correction.conversation).toMatchObject({ destination: 'PUBLISH', awaitingSearchAnswer: false });
+    expect(interpreter.interpret).toHaveBeenCalledTimes(1);
+    const ambiguous = await service.send('user', {
+      conversationId: session.id, messageId: 'ambiguous', text: 'Đăng chuyến hay tìm chuyến?',
+    });
+    expect(ambiguous.conversation).toMatchObject({ chooseTripRole: true, awaitingSearchAnswer: false });
+    const selected = await service.send('user', {
+      conversationId: session.id, messageId: 'selection', text: 'hành khách',
+    });
+    expect(selected.reply).toBe('Để tìm chuyến, bạn cho mình biết điểm đón, điểm đến, ngày và giờ đi, số ghế nhé.');
+    const ambiguousProfile = await service.send('user', {
+      conversationId: session.id, messageId: 'profile', text: 'Cho tôi xem hồ sơ của tôi',
+    });
+    expect(ambiguousProfile.reply).toBe('Bạn muốn xem hồ sơ tài khoản hay hồ sơ tài xế của mình?');
+    expect(ambiguousProfile.conversation.awaitingSearchAnswer).toBe(false);
+    const profile = await service.send('user', {
+      conversationId: session.id, messageId: 'profile-choice', text: 'Hồ sơ tài khoản',
+    });
+    expect(profile.reply).toBe('Tên hiển thị: Nguyễn An.');
+    expect(account).toHaveBeenCalledWith('user', true, false);
+    expect(interpreter.interpret).toHaveBeenCalledTimes(1);
   });
 });

@@ -4,6 +4,9 @@ import { RedisService } from '../../../core/redis/redis.service';
 import type { AssistantDraftPatch, AssistantField, AssistantIntent } from './assistant-interpretation.client';
 import type { AssistantSearchState } from './assistant-search.service';
 import type { AssistantBookingReadState } from './assistant-booking-read.service';
+import type { AssistantDestination } from './assistant-driver-read.service';
+import type { PublicationDraft } from './assistant-publication.service';
+import type { AssistantPublicationPreview } from '../assistant-chat.dto';
 
 const ttl = 1800;
 const claimTurn = `
@@ -58,6 +61,10 @@ export interface AssistantMessage {
 }
 
 export interface AssistantSession {
+  publicationDraft?: PublicationDraft;
+  publicationPreview?: AssistantPublicationPreview;
+  destination?: AssistantDestination;
+  chooseTripRole?: boolean;
   id: string;
   messages: AssistantMessage[];
   draft: AssistantDraftPatch;
@@ -124,6 +131,15 @@ export class AssistantSessionService {
   }
 
   private normalize(session: AssistantSession): AssistantSession {
+    const preview = session.publicationPreview;
+    if (preview) {
+      preview.departureTime = new Date(preview.departureTime);
+      preview.estimatedArrivalTime = new Date(preview.estimatedArrivalTime);
+      preview.stops = preview.stops.map((stop) => ({
+        ...stop, plannedArrivalTime: new Date(stop.plannedArrivalTime),
+        plannedDepartureTime: new Date(stop.plannedDepartureTime),
+      }));
+    }
     return {
       id: session.id,
       messages: Array.isArray(session.messages) ? session.messages : [],
@@ -133,6 +149,10 @@ export class AssistantSessionService {
       processed: session.processed,
       search: session.search,
       bookingRead: session.bookingRead,
+      destination: session.destination,
+      publicationDraft: session.publicationDraft,
+      publicationPreview: session.publicationPreview,
+      chooseTripRole: session.chooseTripRole,
     };
   }
 }

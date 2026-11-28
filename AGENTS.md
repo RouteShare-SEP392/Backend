@@ -1,5 +1,10 @@
 # RouteShare Backend - Agent Rules
 
+- Assistant account reads reuse existing owner authorization. Return ordinary data in chat and sensitive summaries with links to protected screens.
+- In-chat driver publication is limited to single trips. Confirm a complete route preview explicitly and reconcile retries to the same persisted trip.
+
+- Assistant history and upcoming reads require explicit consent and default to both owned driver trips and passenger bookings. A requested role limits the query and cards to that role.
+
 - NestJS owns assistant dialogue, Redis sessions, JWT-scoped reads and durable confirmation. FastAPI provides stateless internal Vietnamese interpretation. See the workspace AI assistant design.
 - Reminder-mode recurring publication keeps the Friday 18:00 Vietnam-time driver reminder and adds an independent reminder after the last published trip is completed if the same template has no upcoming published trip. Keep the Sunday missing-date check.
 

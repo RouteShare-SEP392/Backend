@@ -1,7 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 
-const intents = ['SEARCH_TRIPS', 'VIEW_UPCOMING', 'VIEW_HISTORY', 'VIEW_RECURRING', 'APP_HELP', 'RESULT_DETAILS'] as const;
+const intents = ['SEARCH_TRIPS', 'VIEW_UPCOMING', 'VIEW_HISTORY', 'VIEW_RECURRING', 'APP_HELP', 'RESULT_DETAILS', 'PUBLISH_TRIP', 'DRIVER_SUMMARY'] as const;
 const resultFields = ['PICKUP', 'TIME', 'DIFFERENCE'] as const;
 export type AssistantResultQuestion = { number?: number; fields: (typeof resultFields[number])[] };
 const helpTopics = ['OVERVIEW', 'BOOKING', 'APPROVAL', 'RECURRING', 'COST_SHARING', 'PLATFORM_FEE',

@@ -1,0 +1,71 @@
+import { ConfigService } from '@nestjs/config';
+import { AssistantPublicationService } from './assistant-publication.service';
+
+jest.mock('../../trips/services/trips.service', () => ({ TripsService: class {} }));
+
+it('requires an owner-bound preview for confirmation and recovers the persisted trip after expiry', async () => {
+  const date = new Date('2026-11-30T01:00:00Z');
+  const input = {
+    origin: { stopName: 'Điểm đi' }, destination: { stopName: 'Điểm đến' },
+    totalSeatsOffered: 2, costPerKm: 1000,
+  };
+  const prepared = {
+    departureDate: date, arrivalDate: date, route: { polyline: 'route' },
+    vehicle: { model: 'Xe 4 chỗ' },
+    schedule: { stops: [{ plannedArrivalTime: date, plannedDepartureTime: date }] },
+  };
+  const previews = new Map<string, string>();
+  const redis = {
+    setJsonStrict: jest.fn(async (key, value) => { previews.set(key, JSON.stringify(value)); }),
+    getJsonStrict: jest.fn(async (key) => JSON.parse(previews.get(key) ?? 'null')),
+  };
+  const trips = {
+    prepareTripForConfirmation: jest.fn().mockResolvedValue(prepared),
+    findConfirmedTrip: jest.fn().mockResolvedValue(null),
+    confirmPreparedTrip: jest.fn().mockImplementation(async (_, id) => ({ id })),
+  };
+  const service = new AssistantPublicationService(
+    new ConfigService({ ASSISTANT_CHAT_ENABLED: true }), redis as never, trips as never, {} as never, {} as never,
+  );
+  const preview = await service.preview('owner', input as never);
+  expect(preview).toMatchObject({ route: { polyline: 'route' }, vehicle: 'Xe 4 chỗ', seats: 2 });
+  await expect(service.confirm('different-user', preview.id)).rejects.toThrow('hết hạn');
+  expect(trips.confirmPreparedTrip).not.toHaveBeenCalled();
+  const trip = await service.confirm('owner', preview.id);
+  expect(trips.confirmPreparedTrip).toHaveBeenCalledWith('owner', trip.id, prepared);
+  previews.clear();
+  trips.findConfirmedTrip.mockResolvedValueOnce(trip);
+  await expect(service.confirm('owner', preview.id)).resolves.toEqual(trip);
+  expect(trips.findConfirmedTrip).toHaveBeenLastCalledWith('owner', trip.id);
+  expect(trips.confirmPreparedTrip).toHaveBeenCalledTimes(1);
+});
+
+it('collects a single-trip draft in one message and requires selection of both real places', async () => {
+  const place = (label: string) => ({ label, placeId: label, latitude: 10.8, longitude: 106.7 });
+  const searchPlaces = jest.fn(async (label) => [place(label)]);
+  const prepareTripForConfirmation = jest.fn().mockResolvedValue({
+    departureDate: new Date(), arrivalDate: new Date(), route: { polyline: 'route' },
+    vehicle: { model: 'Xe A' }, schedule: { stops: [] },
+  });
+  const service = new AssistantPublicationService(
+    new ConfigService({ ASSISTANT_CHAT_ENABLED: true }),
+    { setJsonStrict: jest.fn() } as never,
+    { prepareTripForConfirmation } as never,
+    { getProfileByUserId: async () => ({
+      vehicles: [{ id: 'owned-vehicle', model: 'Xe A', plateNumber: '123', isActive: true, verificationStatus: 'APPROVED' }],
+    }) } as never,
+    { searchPlaces } as never,
+  );
+  const draft = { values: {} };
+  const first = await service.collect('owner', draft,
+    'Điểm đi: FPT; Điểm đến: Biên Hòa; Giờ: 30/11/2026 07:30; Xe: Xe A; Ghế: 2; Giá: 1000; Duyệt: thủ công');
+  expect(first.reply).toContain('Chọn điểm đi');
+  expect((await service.collect('owner', draft, '1')).reply).toContain('Chọn điểm đến');
+  expect(prepareTripForConfirmation).not.toHaveBeenCalled();
+  expect((await service.collect('owner', draft, '1')).preview.id).toBeDefined();
+  expect(prepareTripForConfirmation).toHaveBeenCalledWith('owner', expect.objectContaining({
+    vehicleId: 'owned-vehicle', totalSeatsOffered: 2, departureTime: new Date('2026-11-30T00:30:00Z'),
+    origin: expect.objectContaining({ stopName: 'FPT' }),
+    destination: expect.objectContaining({ stopName: 'Biên Hòa' }),
+  }));
+});

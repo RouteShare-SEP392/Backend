@@ -2,6 +2,9 @@ import { Field, Float, ID, InputType, Int, ObjectType } from '@nestjs/graphql';
 import { IsIn, IsOptional, IsString, IsUUID, MaxLength } from 'class-validator';
 import { PlaceResult } from '../maps/dto/place-result.dto';
 import { BookingStatus } from '../bookings/enums/booking-status.enum';
+import { ComputedTripRoute, RoutePoint as ComputedRoutePoint } from '../maps/dto/route-result.dto';
+import { ScheduledTripStop } from '../trips/dto/trip-route-preview.dto';
+import { LuggageCapacity } from '../trips/enums/luggage-capacity.enum';
 
 const bookingActions = ['VIEW_UPCOMING', 'VIEW_HISTORY', 'ACCEPT_BOOKING_READ', 'DISMISS_BOOKING_READ', 'NEXT_BOOKINGS'] as const;
 export type AssistantBookingAction = typeof bookingActions[number];
@@ -88,15 +91,49 @@ class AssistantRecurringCardView {
 }
 
 @ObjectType()
+class AssistantDriverTripCardView {
+  @Field(() => ID) tripId!: string;
+  @Field() originLabel!: string;
+  @Field() destinationLabel!: string;
+  @Field() departureTime!: string;
+  @Field(() => Int) seatsOffered!: number;
+  @Field({ nullable: true }) status?: string;
+  @Field() isRecurringTrip!: boolean;
+}
+
+@ObjectType()
 class AssistantBookingReadPage {
   @Field() scope!: string;
   @Field(() => [AssistantBookingCardView]) items!: AssistantBookingCardView[];
+  @Field(() => [AssistantDriverTripCardView], { nullable: true }) driverItems?: AssistantDriverTripCardView[];
   @Field(() => [AssistantRecurringCardView], { nullable: true }) recurringItems?: AssistantRecurringCardView[];
   @Field(() => ID, { nullable: true }) nextId?: string;
 }
 
 @ObjectType()
+export class AssistantPublicationPreview {
+  @Field(() => ID) id!: string;
+  @Field(() => ComputedTripRoute) route!: ComputedTripRoute;
+  @Field(() => Date) departureTime!: Date;
+  @Field(() => Date) estimatedArrivalTime!: Date;
+  @Field(() => [ScheduledTripStop]) stops!: ScheduledTripStop[];
+  @Field() origin!: string;
+  @Field() destination!: string;
+  @Field(() => ComputedRoutePoint) originPoint!: ComputedRoutePoint;
+  @Field(() => ComputedRoutePoint) destinationPoint!: ComputedRoutePoint;
+  @Field(() => String, { nullable: true }) notes?: string;
+  @Field(() => LuggageCapacity) luggage!: LuggageCapacity;
+  @Field() vehicle!: string;
+  @Field(() => Int) seats!: number;
+  @Field(() => Float) costPerKm!: number;
+  @Field(() => Boolean) instantBooking!: boolean;
+}
+
+@ObjectType()
 export class AssistantConversation {
+  @Field(() => AssistantPublicationPreview, { nullable: true }) publicationPreview?: AssistantPublicationPreview;
+  @Field(() => String, { nullable: true }) destination?: string;
+  @Field(() => Boolean, { nullable: true }) chooseTripRole?: boolean;
   @Field(() => ID) id!: string;
   @Field(() => [AssistantChatMessage]) messages!: AssistantChatMessage[];
   @Field(() => ID, { nullable: true }) choiceId?: string;

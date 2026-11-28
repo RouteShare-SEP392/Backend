@@ -212,6 +212,7 @@ export class TripPublicationService {
     prepared: PreparedTrip,
     policy?: AppSettings,
     purpose: 'NEW' | 'REPLACEMENT' = 'NEW',
+    tripId?: string,
   ): Promise<Trip> {
     const settings = await this.assertReady(
       manager,
@@ -233,6 +234,7 @@ export class TripPublicationService {
     const routeCoordinates = route.points.map((p) => [p.longitude, p.latitude]);
 
     const trip = manager.create(Trip, {
+      id: tripId,
       platformFeePercentSnapshot: settings.platformFeePercent.toFixed(2),
       driverId,
       vehicleId: input.vehicleId,
