@@ -3,12 +3,13 @@ import { AssistantDriverReadService } from './assistant-driver-read.service';
 it('reads only the signed-in owner and distinguishes approved vehicles from publishing eligibility', async () => {
   const getProfileByUserId = jest.fn().mockResolvedValue({
     verificationStatus: 'APPROVED',
-    vehicles: [{ verificationStatus: 'APPROVED', isActive: false }],
+    vehicles: [{ model: 'Vios', verificationStatus: 'APPROVED', isActive: false }],
   });
   const service = new AssistantDriverReadService({ getProfileByUserId } as never, {} as never, {} as never);
   expect((await service.answer('owner', 'SUMMARY')).reply).toContain('1 xe đã được duyệt');
   expect(await service.answer('owner', 'PUBLISH')).toMatchObject({ destination: 'DRIVER_PROFILE' });
   expect(getProfileByUserId.mock.calls).toEqual([['owner'], ['owner']]);
+  expect((await service.answer('owner', 'VEHICLES')).reply).toContain('Vios — không hoạt động');
   getProfileByUserId.mockResolvedValueOnce(null);
   expect((await service.answer('owner', 'SUMMARY')).reply).toContain('0 xe đã được duyệt');
   getProfileByUserId.mockRejectedValueOnce(new Error('offline'));

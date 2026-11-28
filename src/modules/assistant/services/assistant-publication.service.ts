@@ -11,6 +11,7 @@ import { GeocodingService } from '../../maps/services/geocoding.service';
 import type { PlaceResult } from '../../maps/dto/place-result.dto';
 import { LuggageCapacity } from '../../trips/enums/luggage-capacity.enum';
 import { VehicleType } from '../../vehicles/enums/vehicle-type.enum';
+import type { PublicationPatch } from './assistant-interpretation.client';
 
 const fields = {
   'diem di': 'Điểm đi', 'diem den': 'Điểm đến', gio: 'Giờ', xe: 'Xe',
@@ -24,7 +25,7 @@ type Field = keyof typeof fields;
 type PlaceField = 'diem di' | 'diem den';
 export interface PublicationDraft {
   values: Partial<Record<Field, string>>;
-  choices?: { field: PlaceField; options: PlaceResult[] };
+  choices?: { id: string; field: PlaceField; options: PlaceResult[] };
   places?: Partial<Record<PlaceField, PlaceResult>>;
 }
 const normalize = (text: string) => text.toLowerCase().normalize('NFD')
@@ -40,34 +41,23 @@ export class AssistantPublicationService {
     private readonly geocoding: GeocodingService,
   ) {}
 
-  async collect(owner: string, draft: PublicationDraft, text: string) {
-    if (draft.choices && /^\d+$/.test(text)) {
-      const { field, options } = draft.choices;
-      const selected = options[Number(text) - 1];
-      if (selected) {
-        draft.places = { ...draft.places, [field]: selected };
-        delete draft.choices;
-      }
-    }
-    const unrecognized: string[] = [];
-    for (const part of text.split(/[;\n]+/)) {
-      const match = /^([^:]+):\s*(.+)$/.exec(part.trim());
-      if (!match) continue;
-      const field = normalize(match[1]) as Field;
-      if (!Object.prototype.hasOwnProperty.call(fields, field)) {
-        unrecognized.push(match[1].trim());
-        continue;
-      }
-      const value = match[2].trim();
+  async collect(owner: string, draft: PublicationDraft, interpreted: PublicationPatch) {
+    const updates: PublicationDraft['values'] = {
+      'diem di': interpreted.origin, 'diem den': interpreted.destination,
+      gio: interpreted.departure, xe: interpreted.vehicle,
+      ghe: interpreted.seats?.toString(), gia: interpreted.rate?.toString(),
+      duyet: interpreted.approval === 'MANUAL' ? 'thu cong' : interpreted.approval === 'AUTOMATIC' ? 'tu dong' : undefined,
+      'hanh ly': interpreted.luggage && { NONE: 'khong', SMALL: 'nho', MEDIUM: 'vua', LARGE: 'lon' }[interpreted.luggage],
+      'ghi chu': interpreted.notes,
+    };
+    for (const [field, value] of Object.entries(updates) as [Field, string][]) {
+      if (!value) continue;
       if (draft.values[field] === value) continue;
       draft.values[field] = value;
       if (field === 'diem di' || field === 'diem den') {
         delete draft.places?.[field];
         if (draft.choices?.field === field) delete draft.choices;
       }
-    }
-    if (unrecognized.length) {
-      return { reply: `Mình chưa xử lý được mục ${unrecognized.join(', ')}. Vui lòng dùng các nhãn trong hướng dẫn.` };
     }
     const vehicles = ((await this.drivers.getProfileByUserId(owner))?.vehicles ?? [])
       .filter((vehicle) => vehicle.isActive && vehicle.verificationStatus === VerificationStatus.APPROVED);
@@ -81,7 +71,8 @@ export class AssistantPublicationService {
     const vehicleName = normalize(values.xe ?? '');
     const matchedVehicles = vehicles.filter((vehicle) => normalize(vehicle.model) === vehicleName ||
       normalize(vehicle.plateNumber ?? '') === vehicleName ||
-      normalize(`${vehicle.model} (${vehicle.plateNumber})`) === vehicleName);
+      normalize(`${vehicle.model} (${vehicle.plateNumber})`) === vehicleName ||
+      (vehicleName && normalize(vehicle.model) && ` ${vehicleName} `.includes(` ${normalize(vehicle.model)} `)));
     const vehicle = matchedVehicles.length === 1 ? matchedVehicles[0] : undefined;
     const seats = Number(values.ghe);
     const rate = Number(values.gia);
@@ -90,22 +81,22 @@ export class AssistantPublicationService {
     const missing = [
       !values['diem di'] && 'Điểm đi: địa chỉ',
       !values['diem den'] && 'Điểm đến: địa chỉ',
-      !validTime && 'Giờ: DD/MM/YYYY HH:mm',
+      !validTime && 'Ngày và giờ khởi hành',
       !vehicle && `Xe: ${vehicles.map((v) => `${v.model} (${v.plateNumber})`).join(' / ')}`,
       !(Number.isInteger(seats) && seats >= 1 && seats <= 8) && 'Ghế: số ghế trống',
       !(Number.isFinite(rate) && rate > 0) && 'Giá: số đồng/km',
       !['tu dong', 'thu cong'].includes(mode) && 'Duyệt: tự động hoặc thủ công',
       values['hanh ly'] && !luggage && 'Hành lý: không, nhỏ, vừa hoặc lớn',
     ].filter(Boolean);
-    if (missing.length) return { reply: `Bạn có thể nhập các mục sau trong một tin nhắn, cách nhau bằng dấu chấm phẩy.\n${missing.join('; ')}.\nBạn có thể thêm Hành lý và Ghi chú nếu cần.` };
+    if (missing.length) return { reply: `Bạn cho mình biết thêm các mục sau nhé. Bạn có thể trả lời bằng một tin nhắn.\n${missing.join('\n')}` };
 
     for (const field of ['diem di', 'diem den'] as const) {
       if (draft.places?.[field]) continue;
       const options = draft.choices?.field === field ? draft.choices.options
         : await this.geocoding.searchPlaces(values[field], 5);
       if (!options.length) return { reply: `Mình chưa tìm được địa chỉ. Hãy nhập lại “${fields[field]}: địa chỉ cụ thể”.` };
-      draft.choices = { field, options };
-      return { reply: `Chọn ${fields[field].toLowerCase()} bằng số thứ tự, hoặc nhập địa chỉ khác.\n${options.map((p, i) => `${i + 1}. ${p.label}`).join('\n')}` };
+      draft.choices = { id: draft.choices?.id ?? randomUUID(), field, options };
+      return { reply: `Bạn chọn ${fields[field].toLowerCase()} bên dưới hoặc nhắn địa chỉ khác nhé.` };
     }
     const resolve = async (place: PlaceResult) => {
       const detail = Number.isFinite(place.latitude) && Number.isFinite(place.longitude)

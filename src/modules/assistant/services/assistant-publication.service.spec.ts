@@ -1,5 +1,5 @@
 import { ConfigService } from '@nestjs/config';
-import { AssistantPublicationService } from './assistant-publication.service';
+import { AssistantPublicationService, PublicationDraft } from './assistant-publication.service';
 
 jest.mock('../../trips/services/trips.service', () => ({ TripsService: class {} }));
 
@@ -56,15 +56,24 @@ it('collects a single-trip draft in one message and requires selection of both r
     }) } as never,
     { searchPlaces } as never,
   );
-  const draft = { values: {} };
-  const first = await service.collect('owner', draft,
-    'Điểm đi: FPT; Điểm đến: Biên Hòa; Giờ: 30/11/2026 07:30; Xe: Xe A; Ghế: 2; Giá: 1000; Duyệt: thủ công');
-  expect(first.reply).toContain('Chọn điểm đi');
-  expect((await service.collect('owner', draft, '1')).reply).toContain('Chọn điểm đến');
+  const draft: PublicationDraft = { values: {} };
+  const first = await service.collect('owner', draft, {
+    origin: 'FPT', destination: 'Biên Hòa', departure: '30/11/2026 07:00',
+    vehicle: 'Xe A', seats: 2, rate: 1000, approval: 'MANUAL', luggage: 'SMALL',
+    notes: 'Nhờ khách đến điểm hẹn trước 10 phút nhé',
+  });
+  expect(first.reply).toContain('chọn điểm đi');
+  draft.places = { 'diem di': draft.choices.options[0] };
+  delete draft.choices;
+  expect((await service.collect('owner', draft, {})).reply).toContain('chọn điểm đến');
   expect(prepareTripForConfirmation).not.toHaveBeenCalled();
-  expect((await service.collect('owner', draft, '1')).preview.id).toBeDefined();
+  draft.places['diem den'] = draft.choices.options[0];
+  delete draft.choices;
+  expect((await service.collect('owner', draft, {})).preview.id).toBeDefined();
   expect(prepareTripForConfirmation).toHaveBeenCalledWith('owner', expect.objectContaining({
-    vehicleId: 'owned-vehicle', totalSeatsOffered: 2, departureTime: new Date('2026-11-30T00:30:00Z'),
+    vehicleId: 'owned-vehicle', totalSeatsOffered: 2, departureTime: new Date('2026-11-30T00:00:00Z'),
+    costPerKm: 1000, isInstantBooking: false, luggageAllowed: 'SMALL',
+    driverNotes: 'Nhờ khách đến điểm hẹn trước 10 phút nhé',
     origin: expect.objectContaining({ stopName: 'FPT' }),
     destination: expect.objectContaining({ stopName: 'Biên Hòa' }),
   }));

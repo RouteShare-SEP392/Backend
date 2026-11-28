@@ -2,7 +2,7 @@ import { BadRequestException, Injectable, ServiceUnavailableException } from '@n
 import { ConfigService } from '@nestjs/config';
 import { randomUUID } from 'node:crypto';
 import type { AssistantConversation, AssistantTurnInput, AssistantTurnResult } from '../assistant-chat.dto';
-import { AssistantInterpretationClient, AssistantField, InterpretationResult } from './assistant-interpretation.client';
+import { AssistantInterpretationClient, AssistantField, InterpretationResult, PublicationPatch } from './assistant-interpretation.client';
 import { AssistantSession, AssistantSessionService } from './assistant-session.service';
 import { AssistantSearchService } from './assistant-search.service';
 import { AssistantBookingReadService, AssistantTripRole, BookingReadScope } from './assistant-booking-read.service';
@@ -69,7 +69,7 @@ function routePoint(search: AssistantSearchState | undefined, field: 'PICKUP' | 
   return { label, detail, latitude: place.latitude, longitude: place.longitude };
 }
 
-function publicConversation({ id, messages, draft, search, bookingRead, pendingField, destination, chooseTripRole, publicationPreview }: AssistantSession): AssistantConversation {
+function publicConversation({ id, messages, draft, search, bookingRead, pendingField, destination, chooseTripRole, publicationPreview, publicationDraft }: AssistantSession): AssistantConversation {
   const page = bookingRead?.page;
   // Redis Lua cjson can re-encode an empty array as an object.
   const matches = search?.resultSet?.results;
@@ -78,7 +78,8 @@ function publicConversation({ id, messages, draft, search, bookingRead, pendingF
     publicationPreview,
     chooseTripRole,
     id, messages, criteria: { ...draft, pickup: routePoint(search, 'PICKUP'), destination: routePoint(search, 'DESTINATION') },
-    choiceId: search?.choice?.id, placeChoices: search?.choice?.options,
+    choiceId: publicationDraft?.choices?.id ?? search?.choice?.id,
+    placeChoices: publicationDraft?.choices?.options ?? search?.choice?.options,
     resultSetId: search?.resultSet?.id,
     results: search?.resultSet
       ? (Array.isArray(matches) ? matches : []).map(match => ({
@@ -158,6 +159,7 @@ export class AssistantConversationService {
         && !/\b(?:khong|chang|chua)(?: muon)?(?: phai)? dang (?:mot |1 )?chuyen\b/.test(normalized)
         && !/\b(?:cach|huong dan) dang chuyen\b/.test(normalized));
       const driverSummary = /\b(?:ho so tai xe|(?:xe|phuong tien) (?:da |duoc |da duoc )?duyet)\b/.test(normalized);
+      const vehicleRead = /\b(?:bao nhieu|may|nhung|cac|liet ke|danh sach) (?:chiec )?(?:xe|phuong tien)\b|\b(?:xe|phuong tien) nao\b/.test(normalized);
       const ownAccount = /\b(?:cua (?:toi|minh)|(?:toi|minh) (?:co|da|duoc|dang|la))\b/.test(normalized);
       const accountProfile = /^(?:ho so tai khoan|ho so ca nhan)$/.test(normalized) ||
         (ownAccount && /\b(?:ho so tai khoan|ho so ca nhan|thong tin (?:tai khoan|ca nhan)|xac minh danh tinh)\b/.test(normalized));
@@ -170,9 +172,12 @@ export class AssistantConversationService {
       const requestedScope = personalTripQuestion(text) ??
         (roleOnly && previousScope !== 'RECURRING' ? previousScope : undefined);
       if (text) delete session.bookingRead;
-      const help = publication || driverSummary || accountProfile || accountRatings || unclearProfile ? undefined
+      const help = publication || driverSummary || vehicleRead || accountProfile || accountRatings || unclearProfile ? undefined
         : appHelp(text) ?? (text ? await this.policy.answer(text) : undefined);
-      if (publication && /\bdinh ky\b/.test(normalized)) {
+      if (vehicleRead) {
+        this.clearSearch(session);
+        reply = (await this.driverRead.answer(owner, 'VEHICLES')).reply;
+      } else if (publication && /\bdinh ky\b/.test(normalized)) {
         delete session.publicationDraft;
         this.clearSearch(session);
         session.destination = 'PUBLISH';
@@ -210,8 +215,17 @@ export class AssistantConversationService {
         userText = outcome.label;
         reply = outcome.reply;
       } else if (hasSelection) {
+        const publicationChoice = session.publicationDraft?.choices;
+        const publicationPlace = publicationChoice?.id === input.choiceId &&
+          publicationChoice.options.find(option => option.placeId === input.placeId);
         const selected = session.search.choice?.options.find(option => option.placeId === input.placeId);
-        if (await this.search.select(session.search, input.choiceId, input.placeId)) {
+        if (publicationPlace && this.publication) {
+          const draft = session.publicationDraft;
+          draft.places = { ...draft.places, [publicationChoice.field]: publicationPlace };
+          delete draft.choices;
+          userText = publicationPlace.label;
+          reply = await this.collectPublication(owner, session, '', {});
+        } else if (await this.search.select(session.search, input.choiceId, input.placeId)) {
           userText = selected?.label ?? userText;
           reply = await this.progress(owner, session);
         } else {
@@ -273,20 +287,52 @@ export class AssistantConversationService {
     return { status: 'OK', conversation: publicConversation(session), reply };
   }
 
-  private async answerDriverRequest(owner: string, session: AssistantSession, request: 'PUBLISH' | 'SUMMARY', text = '') {
+  private async answerDriverRequest(owner: string, session: AssistantSession, request: 'PUBLISH' | 'SUMMARY', text = '', patch?: PublicationPatch) {
     this.clearSearch(session);
     delete session.bookingRead;
     const result = await this.driverRead.answer(owner, request);
     if (request === 'PUBLISH' && result.destination === 'PUBLISH' && this.publication) {
       session.publicationDraft ??= { values: {} };
-      return this.collectPublication(owner, session, text);
+      return this.collectPublication(owner, session, text, patch);
     }
     session.destination = result.destination;
     return result.reply;
   }
 
-  private async collectPublication(owner: string, session: AssistantSession, text: string) {
-    const result = await this.publication.collect(owner, session.publicationDraft, text);
+  private async collectPublication(owner: string, session: AssistantSession, text: string, patch?: PublicationPatch) {
+    if (text && !patch) {
+      const values = session.publicationDraft.values;
+      const interpreted = await this.interpreter.interpret({
+        text,
+        activeIntent: 'PUBLISH_TRIP',
+        publicationDraft: {
+          origin: values['diem di'], destination: values['diem den'],
+          departure: values.gio, vehicle: values.xe,
+          seats: values.ghe ? Number(values.ghe) : undefined,
+          rate: values.gia ? Number(values.gia) : undefined,
+        },
+        vietnamNow: new Date(Date.now() + 7 * 3600000).toISOString().replace('Z', '+07:00'),
+      });
+      if (interpreted.status === 'UNAVAILABLE') return 'Mình chưa kết nối được bộ hiểu tiếng Việt. Bản nháp vẫn còn, bạn thử gửi lại nhé.';
+      if (interpreted.status === 'OUT_OF_SCOPE') return 'Mình hỗ trợ các câu hỏi về RouteShare. Bản nháp đăng chuyến vẫn còn.';
+      if (interpreted.status === 'AMBIGUOUS') {
+        return interpreted.reason === 'AMBIGUOUS_PICKUP' ? 'Bạn muốn xuất phát từ địa chỉ nào?'
+          : interpreted.reason === 'AMBIGUOUS_DESTINATION' ? 'Bạn muốn đến địa chỉ nào?'
+          : interpreted.reason === 'AMBIGUOUS_TIME' ? 'Bạn muốn khởi hành vào ngày nào, lúc mấy giờ?'
+          : 'Bạn đang muốn sửa bản nháp đăng chuyến hay hỏi về một việc khác?';
+      }
+      if (interpreted.intent !== 'PUBLISH_TRIP') {
+        if (interpreted.intent === 'SEARCH_TRIPS') delete session.publicationDraft;
+        return this.followUp(owner, session, interpreted);
+      }
+      patch = interpreted.publicationPatch ?? {};
+      const unchangedTime = patch.departure === values.gio && Object.keys(patch).length === 1;
+      if ((Object.keys(patch).length === 0 || unchangedTime) && values.gio && values['diem di'] &&
+          values['diem den'] && values.xe && values.ghe && values.gia && values.duyet) {
+        return `Mình chưa xác định được thay đổi bạn muốn. Giờ hiện tại trong bản nháp là ${values.gio}. Nếu muốn đổi giờ, bạn cho mình biết giờ mới là sáng hay tối nhé.`;
+      }
+    }
+    const result = await this.publication.collect(owner, session.publicationDraft, patch ?? {});
     session.publicationPreview = result.preview;
     return result.reply;
   }
@@ -345,7 +391,7 @@ export class AssistantConversationService {
     }
     if (result.intent === 'APP_HELP') return this.policy.answerTopic(result.helpTopic);
     if (result.intent === 'PUBLISH_TRIP' || result.intent === 'DRIVER_SUMMARY') {
-      return this.answerDriverRequest(owner, session, result.intent === 'PUBLISH_TRIP' ? 'PUBLISH' : 'SUMMARY');
+      return this.answerDriverRequest(owner, session, result.intent === 'PUBLISH_TRIP' ? 'PUBLISH' : 'SUMMARY', '', result.publicationPatch);
     }
     if (result.intent === 'RESULT_DETAILS') return 'Bạn muốn hỏi chuyến số mấy?';
     if (result.intent !== 'SEARCH_TRIPS') {

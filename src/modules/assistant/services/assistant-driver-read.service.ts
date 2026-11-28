@@ -44,7 +44,7 @@ export class AssistantDriverReadService {
     return replies.join('\n');
   }
 
-  async answer(owner: string, request: 'PUBLISH' | 'SUMMARY'): Promise<{ reply: string; destination?: AssistantDestination }> {
+  async answer(owner: string, request: 'PUBLISH' | 'SUMMARY' | 'VEHICLES'): Promise<{ reply: string; destination?: AssistantDestination }> {
     try {
       const profile = await this.drivers.getProfileByUserId(owner);
       const approved = (profile?.vehicles ?? []).filter(
@@ -53,6 +53,14 @@ export class AssistantDriverReadService {
       const status = profile
         ? `Hồ sơ tài xế của bạn ${profileLabels[profile.verificationStatus]}.`
         : 'Bạn chưa có hồ sơ tài xế.';
+      if (request === 'VEHICLES') {
+        if (!approved.length) return { reply: 'Bạn chưa có xe nào được duyệt.' };
+        const eligible = profile.verificationStatus === VerificationStatus.APPROVED &&
+          !(profile.suspendedUntil && new Date(profile.suspendedUntil) > new Date());
+        const active = eligible ? approved.filter(vehicle => vehicle.isActive).length : 0;
+        const list = approved.map(vehicle => `• ${vehicle.model} — ${vehicle.isActive ? 'đang hoạt động' : 'không hoạt động'}`);
+        return { reply: `Bạn có ${approved.length} xe đã được duyệt, trong đó ${active} xe đủ điều kiện đăng chuyến hiện tại.\n${list.join('\n')}` };
+      }
       if (request === 'SUMMARY') {
         return { reply: `${status} Bạn có ${approved.length} xe đã được duyệt.` };
       }

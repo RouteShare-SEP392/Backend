@@ -25,13 +25,26 @@ export interface InterpretationInput {
   activeIntent?: AssistantIntent;
   pendingField?: AssistantField;
   draft?: AssistantDraftPatch;
+  publicationDraft?: PublicationPatch;
   currentResults?: { number: number; pickupTime: string; driverName?: string }[];
   recentUserTurns?: string[];
   lastDiscussedResult?: number;
 }
 
+export interface PublicationPatch {
+  origin?: string;
+  destination?: string;
+  departure?: string;
+  vehicle?: string;
+  seats?: number;
+  rate?: number;
+  approval?: 'MANUAL' | 'AUTOMATIC';
+  luggage?: 'NONE' | 'SMALL' | 'MEDIUM' | 'LARGE';
+  notes?: string;
+}
+
 export type InterpretationResult =
-  | { status: 'INTERPRETED'; intent: Exclude<AssistantIntent, 'APP_HELP' | 'RESULT_DETAILS'>; patch: AssistantDraftPatch }
+  | { status: 'INTERPRETED'; intent: Exclude<AssistantIntent, 'APP_HELP' | 'RESULT_DETAILS'>; patch: AssistantDraftPatch; publicationPatch?: PublicationPatch }
   | { status: 'INTERPRETED'; intent: 'RESULT_DETAILS'; resultQuestion: AssistantResultQuestion }
   | { status: 'INTERPRETED'; intent: 'APP_HELP'; helpTopic: AssistantHelpTopic }
   | { status: 'AMBIGUOUS'; reason: typeof reasons[number]; patch?: AssistantDraftPatch }
@@ -59,6 +72,24 @@ function readResult(value: unknown): InterpretationResult {
   if (!object(value)) return unavailable;
   const patch = value.patch ?? {};
   if (!object(patch)) return unavailable;
+  const publicationPatch = value.publicationPatch;
+  if (publicationPatch !== undefined && publicationPatch !== null) {
+    const publicationChecks: Record<keyof PublicationPatch, (field: unknown) => boolean> = {
+      origin: field => boundedText(field, 120),
+      destination: field => boundedText(field, 120),
+      departure: field => typeof field === 'string' && /^\d{2}\/\d{2}\/\d{4} \d{2}:\d{2}$/.test(field),
+      vehicle: field => boundedText(field, 120),
+      seats: field => integer(field, 1, 8),
+      rate: field => integer(field, 1, 1000000),
+      approval: field => field === 'MANUAL' || field === 'AUTOMATIC',
+      luggage: field => ['NONE', 'SMALL', 'MEDIUM', 'LARGE'].some(choice => field === choice),
+      notes: field => boundedText(field, 500),
+    };
+    if (value.status !== 'INTERPRETED' || value.intent !== 'PUBLISH_TRIP' || !object(publicationPatch) ||
+        !Object.entries(publicationPatch).every(([key, field]) => field === null ||
+          (Object.prototype.hasOwnProperty.call(publicationChecks, key) &&
+          publicationChecks[key as keyof PublicationPatch](field)))) return unavailable;
+  }
   if (!Object.entries(patch).every(([key, field]) =>
     Object.prototype.hasOwnProperty.call(checks, key) &&
     checks[key as keyof AssistantDraftPatch](field))) return unavailable;
@@ -82,7 +113,7 @@ function readResult(value: unknown): InterpretationResult {
     }
     if (value.helpTopic !== undefined) return unavailable;
     if (intent && (intent === 'SEARCH_TRIPS' || Object.keys(patch).length === 0)) {
-      return { status: 'INTERPRETED', intent, patch };
+      return { status: 'INTERPRETED', intent, patch, publicationPatch: publicationPatch as PublicationPatch | undefined };
     }
   }
   if (value.intent !== undefined || value.helpTopic !== undefined || value.resultQuestion !== undefined) return unavailable;
@@ -110,7 +141,7 @@ export class AssistantInterpretationClient {
       const response = await fetch(endpoint.href, {
         method: 'POST',
         redirect: 'error',
-        signal: AbortSignal.timeout(8000),
+        signal: AbortSignal.timeout(12000),
         headers: { 'content-type': 'application/json', 'x-assistant-service-key': secret },
         body: JSON.stringify(input),
       });
