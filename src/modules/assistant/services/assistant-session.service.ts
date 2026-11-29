@@ -36,7 +36,7 @@ if not redis.call('ZSCORE', KEYS[2], rateId) then
   redis.call('EXPIRE', KEYS[2], 60)
 end
 if s.claim and s.claim.id == ARGV[2] and s.claim.fingerprint ~= ARGV[3] then return {'CONFLICT'} end
-s.claim = {id = ARGV[2], fingerprint = ARGV[3], token = ARGV[4], deadline = now + 30000}
+s.claim = {id = ARGV[2], fingerprint = ARGV[3], token = ARGV[4], deadline = now + 45000}
 local updated = cjson.encode(s)
 redis.call('SET', KEYS[1], updated, 'EX', ARGV[5])
 return {'CLAIMED', updated}
@@ -61,6 +61,7 @@ export interface AssistantMessage {
 }
 
 export interface AssistantSession {
+  lastSubstantiveReply?: string;
   publicationDraft?: PublicationDraft;
   publicationPreview?: AssistantPublicationPreview;
   destination?: AssistantDestination;
@@ -133,6 +134,7 @@ export class AssistantSessionService {
   private normalize(session: AssistantSession): AssistantSession {
     const preview = session.publicationPreview;
     if (preview) {
+      if (!Array.isArray(preview.waypoints)) preview.waypoints = [];
       preview.departureTime = new Date(preview.departureTime);
       preview.estimatedArrivalTime = new Date(preview.estimatedArrivalTime);
       preview.stops = preview.stops.map((stop) => ({
@@ -143,6 +145,7 @@ export class AssistantSessionService {
     return {
       id: session.id,
       messages: Array.isArray(session.messages) ? session.messages : [],
+      lastSubstantiveReply: session.lastSubstantiveReply,
       draft: session.draft,
       intent: session.intent,
       pendingField: session.pendingField,

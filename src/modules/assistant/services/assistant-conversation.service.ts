@@ -26,6 +26,25 @@ function normalizeQuestion(text?: string) {
     .replace(/đ/g, 'd').replace(/[^a-z0-9]+/g, ' ').trim() ?? '';
 }
 
+function clarificationReply(text: string | undefined, session: AssistantSession): string | undefined {
+  const question = normalizeQuestion(text);
+  const repeat = /^(?:ha|gi co|(?:ban )?(?:noi|hoi) lai(?: di| voi| nhe)?|(?:ban )?(?:noi|hoi) gi (?:the|vay)|y ban la sao|thieu gi)$/.test(question);
+  const explain = /^(?:(?:ban )?giai thich(?: cho (?:minh|toi))?(?: ro hon| them)?(?: di| voi| nhe| duoc khong)?|sao lai trung lich|tai sao (?:lai )?trung lich)$/.test(question);
+  if (!repeat && !explain) return;
+  const previous = session.lastSubstantiveReply ??
+    [...session.messages].reverse().find(message => message.role === 'assistant')?.text;
+  if (!previous) return;
+  if (previous.includes('Ngày và giờ khởi hành') || previous.includes('Bạn muốn khởi hành vào ngày nào')) {
+    return `${previous}\n\nBạn cho mình cả ngày đi và giờ xuất phát để kiểm tra lịch của tài xế và xe. Ví dụ: “7 giờ tối ngày mai”. Mình sẽ giữ lại những thông tin bạn đã cung cấp.`;
+  }
+  const conflict = /^Trùng lịch: tài xế hoặc phương tiện bận từ (.+?) đến (.+?), cần khoảng đệm (\d+) phút/.exec(previous);
+  if (conflict) {
+    const [, start, end, buffer] = conflict;
+    return `Tài xế hoặc xe đã có chuyến từ ${start} đến ${end}. RouteShare cần cách ít nhất ${buffer} phút giữa lúc kết thúc chuyến trước và lúc bắt đầu chuyến sau. Nếu muốn đi sau chuyến này, hãy chọn giờ cách ${end} ít nhất ${buffer} phút. Bạn chỉ cần nhắn giờ hoặc ngày mới. Mình sẽ giữ các thông tin còn lại và kiểm tra lại lịch trước khi mở bản xem trước.`;
+  }
+  return explain ? `${previous}\n\nBạn muốn mình giải thích kỹ phần nào trong câu trên?` : previous;
+}
+
 function personalTripQuestion(text?: string): BookingReadScope | undefined {
   const value = normalizeQuestion(text);
   if (/\blich su (?:chuyen|dat cho)\b|^(?:xem )?lich su$/.test(value)) return 'HISTORY';
@@ -130,14 +149,16 @@ export class AssistantConversationService {
     this.assertEnabled();
     const text = input.text?.trim();
     const hasSelection = Boolean(input.choiceId && input.placeId);
+    const addsStop = Boolean(input.publicationStop && input.publicationPreviewId);
     const opensRead = input.action === 'VIEW_UPCOMING' || input.action === 'VIEW_HISTORY';
-    if (Number(Boolean(text)) + Number(hasSelection) + Number(Boolean(input.action)) !== 1 ||
+    if (Number(Boolean(text)) + Number(hasSelection) + Number(Boolean(input.action)) + Number(addsStop) !== 1 ||
+        (!addsStop && (input.publicationStop || input.publicationPreviewId)) ||
         (!hasSelection && (input.choiceId || input.placeId)) ||
         (input.action ? (opensRead === Boolean(input.actionId)) : Boolean(input.actionId))) {
       throw new BadRequestException('Vui lòng nhập tin nhắn hoặc chọn một địa điểm.');
     }
     const claim = await this.sessions.claim(owner, input.conversationId, input.messageId,
-      JSON.stringify(input.action ? [input.action, input.actionId] : hasSelection ? [input.choiceId, input.placeId] : [text]));
+      JSON.stringify(addsStop ? [input.publicationPreviewId, input.publicationStop] : input.action ? [input.action, input.actionId] : hasSelection ? [input.choiceId, input.placeId] : [text]));
     if (claim.kind === 'REPLAY') {
       return { status: 'OK', conversation: publicConversation(claim.session), reply: claim.reply };
     }
@@ -148,9 +169,11 @@ export class AssistantConversationService {
     session.search ??= { confirmed: {} };
     let userText = text ?? 'Chọn địa điểm';
     let reply: string;
-    try {
+    const clarification = clarificationReply(text, session);
+    if (clarification) {
+      reply = clarification;
+    } else try {
       delete session.destination;
-      delete session.publicationPreview;
       const choosingTripRole = session.chooseTripRole;
       delete session.chooseTripRole;
       const normalized = normalizeQuestion(text);
@@ -174,11 +197,35 @@ export class AssistantConversationService {
       if (text) delete session.bookingRead;
       const help = publication || driverSummary || vehicleRead || accountProfile || accountRatings || unclearProfile ? undefined
         : appHelp(text) ?? (text ? await this.policy.answer(text) : undefined);
-      if (vehicleRead) {
+      const reopenDraft = /\b(?:xem|mo|hien thi)\b.*\b(?:nhap|xem truoc)\b/.test(normalized);
+      if (addsStop) {
+        userText = `Thêm điểm nghỉ: ${input.publicationStop.stopName}`;
+        const draft = session.publicationDraft;
+        if (!draft || session.publicationPreview?.id !== input.publicationPreviewId) {
+          reply = 'Bản xem trước đã thay đổi. Bạn mở lại bản nháp trước khi thêm điểm nghỉ nhé.';
+        } else if ((draft.waypoints?.length ?? 0) >= 5) {
+          reply = 'Mỗi chuyến có tối đa 5 điểm nghỉ.';
+        } else {
+          const updated = { ...draft, waypoints: [...(draft.waypoints ?? []), input.publicationStop] };
+          const result = await this.publication.collect(owner, updated, {});
+          if (result.preview) {
+            session.publicationDraft = updated;
+            session.publicationPreview = result.preview;
+          }
+          reply = result.reply;
+        }
+      } else if (reopenDraft && session.publicationDraft && this.publication) {
+        reply = await this.collectPublication(owner, session, '', {});
+      } else if (session.publicationDraft && /\b(?:them|chen|doi|tao|co) (?:mot )?(?:diem|tram|cho) (?:dung(?: nghi)?|nghi)\b/.test(normalized) &&
+          !/\bkhong (?:muon |can |co |du dinh )?(?:them|chen|doi|tao|(?:diem|tram|cho) (?:dung|nghi))\b/.test(normalized)) {
+        if (this.publication) reply = await this.collectPublication(owner, session, '', {});
+        else reply = 'Bạn có thể mở lại bản xem trước để chọn điểm nghỉ.';
+      } else if (vehicleRead) {
         this.clearSearch(session);
         reply = (await this.driverRead.answer(owner, 'VEHICLES')).reply;
       } else if (publication && /\bdinh ky\b/.test(normalized)) {
         delete session.publicationDraft;
+        delete session.publicationPreview;
         this.clearSearch(session);
         session.destination = 'PUBLISH';
         reply = 'Chat hỗ trợ chuyến lẻ. Bạn có thể đăng chuyến định kỳ trong màn hình Đăng chuyến.';
@@ -202,6 +249,7 @@ export class AssistantConversationService {
         reply = this.askBookingConsent(session, requestedScope, role);
       } else if (session.publicationDraft && text && /^(?:huy dang chuyen|dung dang chuyen|tim chuyen)$/.test(normalized)) {
         delete session.publicationDraft;
+        delete session.publicationPreview;
         if (normalized === 'tim chuyen') {
           session.intent = 'SEARCH_TRIPS';
           reply = await this.progress(owner, session);
@@ -276,6 +324,7 @@ export class AssistantConversationService {
     } catch {
       reply = 'Chưa thể tra cứu ngay. Bạn có thể thử lại hoặc mở Tìm chuyến.';
     }
+    if (!clarification) session.lastSubstantiveReply = reply;
     session.messages = [...session.messages,
       { id: input.messageId, role: 'user' as const, text: userText },
       { id: `${input.messageId}-reply`, role: 'assistant' as const, text: reply },
@@ -322,7 +371,10 @@ export class AssistantConversationService {
           : 'Bạn đang muốn sửa bản nháp đăng chuyến hay hỏi về một việc khác?';
       }
       if (interpreted.intent !== 'PUBLISH_TRIP') {
-        if (interpreted.intent === 'SEARCH_TRIPS') delete session.publicationDraft;
+        if (interpreted.intent === 'SEARCH_TRIPS') {
+          delete session.publicationDraft;
+          delete session.publicationPreview;
+        }
         return this.followUp(owner, session, interpreted);
       }
       patch = interpreted.publicationPatch ?? {};

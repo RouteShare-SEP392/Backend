@@ -12,6 +12,8 @@ import type { PlaceResult } from '../../maps/dto/place-result.dto';
 import { LuggageCapacity } from '../../trips/enums/luggage-capacity.enum';
 import { VehicleType } from '../../vehicles/enums/vehicle-type.enum';
 import type { PublicationPatch } from './assistant-interpretation.client';
+import { TripBaselineService } from '../../maps/services/trip-baseline.service';
+import type { TripStopInput } from '../../trips/dto/trip-stop.input';
 
 const fields = {
   'diem di': 'Điểm đi', 'diem den': 'Điểm đến', gio: 'Giờ', xe: 'Xe',
@@ -24,6 +26,7 @@ const luggageChoices = new Map([
 type Field = keyof typeof fields;
 type PlaceField = 'diem di' | 'diem den';
 export interface PublicationDraft {
+  waypoints?: TripStopInput[];
   values: Partial<Record<Field, string>>;
   choices?: { id: string; field: PlaceField; options: PlaceResult[] };
   places?: Partial<Record<PlaceField, PlaceResult>>;
@@ -39,6 +42,7 @@ export class AssistantPublicationService {
     private readonly trips: TripsService,
     private readonly drivers: DriversService,
     private readonly geocoding: GeocodingService,
+    private readonly baseline?: TripBaselineService,
   ) {}
 
   async collect(owner: string, draft: PublicationDraft, interpreted: PublicationPatch) {
@@ -55,6 +59,7 @@ export class AssistantPublicationService {
       if (draft.values[field] === value) continue;
       draft.values[field] = value;
       if (field === 'diem di' || field === 'diem den') {
+        delete draft.waypoints;
         delete draft.places?.[field];
         if (draft.choices?.field === field) delete draft.choices;
       }
@@ -111,10 +116,15 @@ export class AssistantPublicationService {
     if (!destination) delete draft.places['diem den'];
     if (!origin || !destination) return { reply: 'Mình chưa lấy được tọa độ. Hãy chọn lại địa chỉ.' };
     try {
+      const waypoints = Array.isArray(draft.waypoints) && draft.waypoints.length ? draft.waypoints : undefined;
+      const baselineRouteId = waypoints && (await this.baseline.prepare(owner, {
+        origin: { latitude: origin.latitude, longitude: origin.longitude },
+        destination: { latitude: destination.latitude, longitude: destination.longitude },
+      })).baselineRouteId;
       const preview = await this.preview(owner, {
         origin, destination, vehicleId: vehicle.id, departureTime: departure,
         totalSeatsOffered: seats, costPerKm: rate, isInstantBooking: mode === 'tu dong',
-        driverNotes: values['ghi chu'], luggageAllowed: luggage,
+        driverNotes: values['ghi chu'], luggageAllowed: luggage, baselineRouteId, waypoints,
       });
       return { reply: 'Mình đã chuẩn bị bản xem trước. Bạn kiểm tra lộ trình trước khi xác nhận nhé.', preview };
     } catch (error) {
@@ -143,6 +153,8 @@ export class AssistantPublicationService {
       origin: input.origin.stopName, destination: input.destination.stopName,
       originPoint: input.origin, destinationPoint: input.destination,
       vehicle: prepared.vehicle.model, seats: input.totalSeatsOffered,
+      vehicleId: input.vehicleId,
+      waypoints: (input.waypoints ?? []).map(stop => ({ label: stop.stopName, latitude: stop.latitude, longitude: stop.longitude })),
       costPerKm: input.costPerKm, instantBooking: input.isInstantBooking ?? false,
       notes: input.driverNotes,
       luggage: input.luggageAllowed ?? (prepared.vehicle.vehicleType === VehicleType.MOTORBIKE

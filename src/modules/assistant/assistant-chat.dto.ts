@@ -1,5 +1,7 @@
 import { Field, Float, ID, InputType, Int, ObjectType } from '@nestjs/graphql';
-import { IsIn, IsOptional, IsString, IsUUID, MaxLength } from 'class-validator';
+import { IsIn, IsOptional, IsString, IsUUID, MaxLength, ValidateNested } from 'class-validator';
+import { Type } from 'class-transformer';
+import { TripStopInput } from '../trips/dto/trip-stop.input';
 import { PlaceResult } from '../maps/dto/place-result.dto';
 import { BookingStatus } from '../bookings/enums/booking-status.enum';
 import { ComputedTripRoute, RoutePoint as ComputedRoutePoint } from '../maps/dto/route-result.dto';
@@ -11,6 +13,11 @@ export type AssistantBookingAction = typeof bookingActions[number];
 
 @InputType()
 export class AssistantTurnInput {
+  @Field(() => TripStopInput, { nullable: true })
+  @IsOptional() @ValidateNested() @Type(() => TripStopInput)
+  publicationStop?: TripStopInput;
+  @Field(() => ID, { nullable: true }) @IsOptional() @IsUUID()
+  publicationPreviewId?: string;
   @Field(() => ID) @IsUUID() conversationId!: string;
   @Field(() => ID) @IsUUID() messageId!: string;
   @Field({ nullable: true }) @IsOptional() @IsString() @MaxLength(2000) text?: string;
@@ -111,7 +118,13 @@ class AssistantBookingReadPage {
 }
 
 @ObjectType()
+class AssistantPublicationStop extends ComputedRoutePoint {
+  @Field() label!: string;
+}
+
+@ObjectType()
 export class AssistantPublicationPreview {
+  @Field(() => [AssistantPublicationStop], { nullable: true }) waypoints?: AssistantPublicationStop[];
   @Field(() => ID) id!: string;
   @Field(() => ComputedTripRoute) route!: ComputedTripRoute;
   @Field(() => Date) departureTime!: Date;
@@ -124,6 +137,7 @@ export class AssistantPublicationPreview {
   @Field(() => String, { nullable: true }) notes?: string;
   @Field(() => LuggageCapacity) luggage!: LuggageCapacity;
   @Field() vehicle!: string;
+  @Field(() => ID, { nullable: true }) vehicleId?: string;
   @Field(() => Int) seats!: number;
   @Field(() => Float) costPerKm!: number;
   @Field(() => Boolean) instantBooking!: boolean;

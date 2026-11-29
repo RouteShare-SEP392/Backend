@@ -351,6 +351,14 @@ type AssistantPublicationPreview {
   seats: Int!
   stops: [ScheduledTripStop!]!
   vehicle: String!
+  vehicleId: ID
+  waypoints: [AssistantPublicationStop!]
+}
+
+type AssistantPublicationStop {
+  label: String!
+  latitude: Float!
+  longitude: Float!
 }
 
 type AssistantRecurringCardView {
@@ -407,6 +415,8 @@ input AssistantTurnInput {
   conversationId: ID!
   messageId: ID!
   placeId: String
+  publicationPreviewId: ID
+  publicationStop: TripStopInput
   text: String
 }
 

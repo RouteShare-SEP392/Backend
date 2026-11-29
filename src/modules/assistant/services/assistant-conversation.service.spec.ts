@@ -118,6 +118,26 @@ describe('AssistantConversationService', () => {
       conversationId: session.id, messageId: 'selection', text: 'hành khách',
     });
     expect(selected.reply).toBe('Để tìm chuyến, bạn cho mình biết điểm đón, điểm đến, ngày và giờ đi, số ghế nhé.');
+    const repeated = await service.send('user', {
+      conversationId: session.id, messageId: 'repeat', text: 'Bạn hỏi lại đi',
+    });
+    expect(repeated.reply).toBe(selected.reply);
+    expect(repeated.conversation.awaitingSearchAnswer).toBe(true);
+    Object.assign(session, {
+      lastSubstantiveReply: 'Trùng lịch: tài xế hoặc phương tiện bận từ 06:35 01/12/2026 đến 07:16 01/12/2026, cần khoảng đệm 30 phút giữa các chuyến.',
+    });
+    const explanation = await service.send('user', {
+      conversationId: session.id, messageId: 'explain', text: 'Sao lại trùng lịch?',
+    });
+    expect(explanation.reply).toContain('07:16 01/12/2026 ít nhất 30 phút');
+    expect(explanation.reply).toContain('giữ các thông tin còn lại');
+    const publicationDraft = { values: { 'diem di': 'Công viên Gia Định' } };
+    Object.assign(session, { publicationDraft });
+    const restStop = await service.send('user', {
+      conversationId: session.id, messageId: 'rest-stop', text: 'Tôi muốn thêm điểm nghỉ',
+    });
+    expect(restStop.reply).toContain('bản xem trước để chọn điểm nghỉ');
+    expect(session).toMatchObject({ publicationDraft });
     const ambiguousProfile = await service.send('user', {
       conversationId: session.id, messageId: 'profile', text: 'Cho tôi xem hồ sơ của tôi',
     });

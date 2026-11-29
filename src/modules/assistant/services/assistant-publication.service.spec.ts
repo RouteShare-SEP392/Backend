@@ -43,6 +43,7 @@ it('requires an owner-bound preview for confirmation and recovers the persisted 
 it('collects a single-trip draft in one message and requires selection of both real places', async () => {
   const place = (label: string) => ({ label, placeId: label, latitude: 10.8, longitude: 106.7 });
   const searchPlaces = jest.fn(async (label) => [place(label)]);
+  const prepare = jest.fn().mockResolvedValue({ baselineRouteId: 'owner-baseline' });
   const prepareTripForConfirmation = jest.fn().mockResolvedValue({
     departureDate: new Date(), arrivalDate: new Date(), route: { polyline: 'route' },
     vehicle: { model: 'Xe A' }, schedule: { stops: [] },
@@ -55,6 +56,7 @@ it('collects a single-trip draft in one message and requires selection of both r
       vehicles: [{ id: 'owned-vehicle', model: 'Xe A', plateNumber: '123', isActive: true, verificationStatus: 'APPROVED' }],
     }) } as never,
     { searchPlaces } as never,
+    { prepare } as never,
   );
   const draft: PublicationDraft = { values: {} };
   const first = await service.collect('owner', draft, {
@@ -77,4 +79,11 @@ it('collects a single-trip draft in one message and requires selection of both r
     origin: expect.objectContaining({ stopName: 'FPT' }),
     destination: expect.objectContaining({ stopName: 'Biên Hòa' }),
   }));
+  draft.waypoints = [{ stopName: 'Điểm nghỉ', stopAddress: 'Điểm nghỉ', latitude: 10.9, longitude: 106.8 }];
+  const updated = await service.collect('owner', draft, {});
+  expect(prepare).toHaveBeenCalledWith('owner', expect.objectContaining({ origin: { latitude: 10.8, longitude: 106.7 } }));
+  expect(prepareTripForConfirmation).toHaveBeenLastCalledWith('owner', expect.objectContaining({
+    baselineRouteId: 'owner-baseline', waypoints: draft.waypoints,
+  }));
+  expect(updated.preview.waypoints).toEqual([{ label: 'Điểm nghỉ', latitude: 10.9, longitude: 106.8 }]);
 });
