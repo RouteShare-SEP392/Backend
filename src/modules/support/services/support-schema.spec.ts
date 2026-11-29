@@ -29,6 +29,8 @@ it("builds the support schema alongside existing incident-report queries", async
     expect(sdl).toContain("postTripSupportCatalog(");
     expect(sdl).toContain("publishSupportCaseResult(");
     expect(sdl).toContain("input SaveSupportIssueInput {");
+    expect(sdl).toContain("photoKeys: [String!]");
+    expect(sdl).toContain("photoUrls: [String!]");
     expect(schema.getType("SupportCase")?.toString()).toBe("SupportCase");
     expect(sdl.split("type SupportCase {")[1].split("}")[0]).not.toContain(
       "internalNote",

@@ -50,4 +50,13 @@ describe("StorageService", () => {
       }),
     ).rejects.toThrow("Chức năng tải ảnh chưa khả dụng.");
   });
+
+  it("rejects a support photo uploaded by another reporter", async () => {
+    await expect(
+      service.validateSupportPhoto(
+        "uploads/another-user/support_photo/evidence.jpg",
+        "uuid-user-1",
+      ),
+    ).rejects.toThrow();
+  });
 });

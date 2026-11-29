@@ -163,7 +163,7 @@
 - Use a shared post-trip support queue with safety priority and one assigned admin per case.
 - Post-trip support shows three case states: "Đã tiếp nhận", "Đang xử lý" and "Đã có kết quả".
 - The assigned admin may reclassify a post-trip support case with a recorded reason while preserving the original reported issue.
-- Post-trip support starts with text-only intake. Defer reporter attachments.
+- Post-trip support intake accepts a description and up to three optional private photos. Keep submitted photos with the case and restrict reads to the reporter and assigned admin.
 - Post-trip support records admin handling and results. Contact takes place outside the case workflow. Case actions leave fare, receipt and account state intact.
 - Publishing a post-trip support result requires a reporter-visible response and allows an optional admin-only note.
 - Allow post-trip reports for eligible trips and bookings in history without a separate submission deadline.
