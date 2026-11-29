@@ -1,5 +1,6 @@
 import {
   BadRequestException,
+  ConflictException,
   Injectable,
   ServiceUnavailableException,
 } from "@nestjs/common";
@@ -42,7 +43,7 @@ export class SettingsService {
       );
     }
   }
-  async updateSettings(adminId: string, input: UpdateSystemSettingsInput) {
+  async updateSettings(adminId: string, input: UpdateSystemSettingsInput, expected?: UpdateSystemSettingsInput) {
     if (!input || typeof input !== "object" || Array.isArray(input))
       throw new BadRequestException("Cấu hình cập nhật không hợp lệ.");
     const fields = SETTING_FIELDS.filter((f) => input[f] !== undefined);
@@ -73,7 +74,14 @@ export class SettingsService {
             settingKey: In(SETTING_FIELDS.map((f) => SETTINGS_REGISTRY[f].key)),
           },
         });
-        const merged = new Map(rows.map((r) => [r.settingKey, r.settingValue]));
+        if (expected) {
+          const current = resolveSettings(rows);
+          if (fields.some((field) => expected[field] !== current[field])) {
+            throw new ConflictException("Cấu hình đã thay đổi. Vui lòng tải lại và xem xét giá trị mới.");
+          }
+        }
+        const stored = new Map(rows.map((r) => [r.settingKey, r.settingValue]));
+        const merged = new Map(stored);
         for (const field of fields)
           merged.set(SETTINGS_REGISTRY[field].key, String(input[field]));
         const result = resolveSettings(
@@ -82,21 +90,32 @@ export class SettingsService {
             settingValue,
           })),
         );
-        for (const field of fields)
+        for (const field of fields) {
+          const { key, defaultValue } = SETTINGS_REGISTRY[field];
+          const previous = stored.get(key) ?? String(defaultValue);
+          const next = String(input[field]);
+          if (previous === next && stored.has(key)) continue;
           await repo.upsert(
             {
-              settingKey: SETTINGS_REGISTRY[field].key,
-              settingValue: String(input[field]),
+              settingKey: key,
+              settingValue: next,
               description: field,
               updatedById: adminId,
               updatedAt: new Date(),
             },
             ["settingKey"],
           );
+          if (previous !== next) {
+            await manager.query(
+              "INSERT INTO admin_setting_changes(actor_id, setting_key, previous_value, next_value) VALUES ($1, $2, $3, $4)",
+              [adminId, key, /^[0-9eE+.:\-]+$/.test(previous) ? previous : null, next],
+            );
+          }
+        }
         return result;
       });
     } catch (error) {
-      if (error instanceof BadRequestException) throw error;
+      if (error instanceof BadRequestException || error instanceof ConflictException) throw error;
       throw new ServiceUnavailableException(
         "Không thể cập nhật cấu hình hệ thống. Vui lòng thử lại sau.",
       );

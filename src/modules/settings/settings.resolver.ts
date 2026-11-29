@@ -28,7 +28,8 @@ export class SettingsResolver {
   updateSystemSettings(
     @CurrentUser("id") adminId: string,
     @Args("input") input: UpdateSystemSettingsInput,
+    @Args("expected", { nullable: true }) expected?: UpdateSystemSettingsInput,
   ) {
-    return this.settings.updateSettings(adminId, input);
+    return this.settings.updateSettings(adminId, input, expected);
   }
 }
