@@ -143,31 +143,34 @@ export class VehiclesService {
     adminId: string,
     input: AdminReviewVehicleVerificationInput,
   ): Promise<VehicleVerification> {
-    const verification = await this.vehicleVerificationRepo.findOne({
-      where: { id: input.verificationId },
-      relations: ['vehicle', 'vehicle.driverProfile'],
-    });
-
-    if (!verification) {
-      throw new NotFoundException('Không tìm thấy tài liệu đăng ký phương tiện.');
+    if (input.status !== VerificationStatus.APPROVED && input.status !== VerificationStatus.REJECTED) {
+      throw new BadRequestException('Trạng thái xét duyệt không hợp lệ.');
+    }
+    const rejectionReason = input.rejectionReason?.trim();
+    if (input.status === VerificationStatus.REJECTED && !rejectionReason) {
+      throw new BadRequestException('Vui lòng cung cấp lý do từ chối hồ sơ.');
     }
 
-    if (input.status === VerificationStatus.REJECTED && !input.rejectionReason) {
-      throw new BadRequestException('Vui lòng cung cấp lý do từ chối hồ sơ phương tiện.');
-    }
+    return this.vehicleVerificationRepo.manager.transaction(async (manager) => {
+      const documents = manager.getRepository(VehicleVerification);
+      const verification = await documents.findOne({
+        where: { id: input.verificationId },
+        lock: { mode: 'pessimistic_write' },
+      });
+      if (!verification) throw new NotFoundException('Không tìm thấy tài liệu đăng ký phương tiện.');
+      if (verification.status !== VerificationStatus.PENDING) {
+        throw new ConflictException('Hồ sơ đã được xử lý. Vui lòng tải lại hàng chờ.');
+      }
 
-    const vehicle = verification.vehicle;
-    verification.status = input.status;
-    verification.rejectReason = input.status === VerificationStatus.REJECTED ? input.rejectionReason : null;
-    verification.reviewedById = adminId;
-    verification.reviewedAt = new Date();
-
-    const saved = await this.vehicleVerificationRepo.save(verification);
-
-    if (input.status === VerificationStatus.APPROVED) {
-      // 2-Layer License Compatibility Check
-      const isCompatible = await this.driversService.checkLicenseCompatibility(vehicle.driverProfileId, vehicle.vehicleType);
-      if (!isCompatible) {
+      const parents = manager.getRepository(Vehicle);
+      const vehicle = await parents.findOne({
+        where: { id: verification.vehicleId },
+        lock: { mode: 'pessimistic_write' },
+      });
+      if (!vehicle) throw new NotFoundException('Không tìm thấy hồ sơ liên quan.');
+      verification.vehicle = vehicle;
+      if (input.status === VerificationStatus.APPROVED &&
+          !await this.driversService.checkLicenseCompatibility(vehicle.driverProfileId, vehicle.vehicleType)) {
         throw new BadRequestException(
           vehicle.vehicleType === VehicleType.MOTORBIKE
             ? 'Tài xế chưa có Giấy phép lái xe máy (A1/A2/A) được duyệt để phê duyệt phương tiện này.'
@@ -175,19 +178,18 @@ export class VehiclesService {
         );
       }
 
-      vehicle.verificationStatus = VerificationStatus.APPROVED;
-      vehicle.verifiedAt = new Date();
-      vehicle.rejectReason = null;
-      await this.vehicleRepo.save(vehicle);
+      verification.status = input.status;
+      verification.rejectReason = input.status === VerificationStatus.REJECTED ? rejectionReason : null;
+      verification.reviewedById = adminId;
+      verification.reviewedAt = new Date();
+      const saved = await documents.save(verification);
 
-    } else if (input.status === VerificationStatus.REJECTED) {
-      vehicle.verificationStatus = VerificationStatus.REJECTED;
-      vehicle.rejectReason = input.rejectionReason;
-      await this.vehicleRepo.save(vehicle);
-
-    }
-
-    return saved;
+      vehicle.verificationStatus = input.status;
+      vehicle.rejectReason = input.status === VerificationStatus.REJECTED ? rejectionReason : null;
+      if (input.status === VerificationStatus.APPROVED) vehicle.verifiedAt = verification.reviewedAt;
+      await parents.save(vehicle);
+      return saved;
+    });
   }
 
   async validateVehicleDriverCompatibility(driverProfileId: string, vehicleId: string): Promise<Vehicle> {

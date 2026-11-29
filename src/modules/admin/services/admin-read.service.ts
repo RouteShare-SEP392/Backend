@@ -1,20 +1,55 @@
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
-import { DataSource } from 'typeorm';
+import { DataSource, ObjectLiteral, SelectQueryBuilder } from 'typeorm';
 import { User } from '../../users/entities/user.entity';
 import { Trip } from '../../trips/entities/trip.entity';
-import { AdminPageInput, AdminTripsInput, AdminUsersInput } from '../dto/admin.dto';
+import { DriverVerification } from '../../drivers/entities/driver-verification.entity';
+import { VehicleVerification } from '../../vehicles/entities/vehicle-verification.entity';
+import { VerificationStatus } from '../../../common/enums/verification-status.enum';
+import { AdminDriverVerificationInput, AdminOperationalFilter, AdminPageInput, AdminTripsInput, AdminUsersInput } from '../dto/admin.dto';
 
 // Fixed server-owned projections: never accept client SQL/table/column names.
 const RECORD_SOURCES = {
   bookings: `SELECT b.id,b.booking_code AS reference,u.full_name AS subject,b.status,
-    b.total_amount::text AS amount,concat(b.pickup_label,' → ',b.dropoff_label,' · ',b.fare_status) AS detail,b.requested_at AS "createdAt"
+    CASE WHEN b.fare_status='FINALIZED' THEN b.total_amount::text END AS amount,concat(b.pickup_label,' → ',b.dropoff_label) AS detail,b.requested_at AS "createdAt",b.trip_id AS "tripId"
     FROM bookings b JOIN users u ON u.id=b.passenger_id`,
+  payments: `SELECT b.id,b.booking_code AS reference,u.full_name AS subject,
+    CASE WHEN b.no_payment_reason IS NOT NULL OR b.total_amount=0 THEN 'NOT_REQUIRED'
+         WHEN b.receipt_confirmed_at IS NOT NULL THEN 'RECEIVED'
+         ELSE 'UNCONFIRMED' END AS status,
+    b.total_amount::text AS amount,NULL::text AS detail,
+    coalesce(b.completed_at,b.requested_at) AS "createdAt",
+    b.platform_fee::text AS "platformFee",b.receipt_confirmed_amount::text AS "receiptAmount",
+    b.receipt_confirmed_at AS "receiptAt",b.receipt_method AS "receiptMethod",b.trip_id AS "tripId"
+    FROM bookings b JOIN users u ON u.id=b.passenger_id WHERE b.fare_status='FINALIZED'`,
+  audit: `SELECT concat('driver:', d.id) AS id,d.id::text AS reference,
+    coalesce(a.full_name,'') AS subject,'DRIVER_VERIFICATION'::text AS status,
+    NULL::text AS amount,d.status::text AS detail,d.reviewed_at AS "createdAt"
+    FROM driver_verifications d LEFT JOIN users a ON a.id=d.reviewed_by WHERE d.reviewed_at IS NOT NULL
+    UNION ALL
+    SELECT concat('vehicle:', v.id),v.id::text,coalesce(a.full_name,''),'VEHICLE_VERIFICATION',
+    NULL::text,v.status::text,v.reviewed_at
+    FROM vehicle_verifications v LEFT JOIN users a ON a.id=v.reviewed_by WHERE v.reviewed_at IS NOT NULL
+    UNION ALL
+    SELECT concat('support:', e.id),e.case_id::text,coalesce(a.full_name,''),'SUPPORT_CASE',
+    NULL::text,e.kind,e.created_at
+    FROM support_case_events e JOIN users a ON a.id=e.actor_id WHERE a.role='ADMIN'
+    UNION ALL
+    SELECT concat('setting:', c.id),c.setting_key,coalesce(a.full_name,''),'SYSTEM_SETTING',
+    NULL::text,concat(coalesce(c.previous_value,'—'),' → ',c.next_value),c.created_at
+    FROM admin_setting_changes c LEFT JOIN users a ON a.id=c.actor_id
+    UNION ALL
+    SELECT concat('conduct:', c.id),c.id::text,coalesce(a.full_name,''),'CONDUCT_DECISION',
+    NULL::text,CASE WHEN c.reverses IS NULL THEN 'RECORDED' ELSE 'REVERSED' END,c.created_at
+    FROM conduct_decisions c LEFT JOIN users a ON a.id=c.admin_id`,
   reviews: `SELECT r.id,b.booking_code AS reference,u.full_name AS subject,r.role::text AS status,
-    NULL::text AS amount,concat(r.rating,'/5 · ',coalesce(r.comment,'')) AS detail,r.created_at AS "createdAt"
+    NULL::text AS amount,concat(r.rating,'/5 · ',coalesce(r.comment,'')) AS detail,r.created_at AS "createdAt",b.trip_id AS "tripId"
     FROM reviews r JOIN bookings b ON b.id=r.booking_id JOIN users u ON u.id=r.reviewer_id`,
   notifications: `SELECT n.id,coalesce(n.booking_id::text,n.trip_id::text,n.id::text) AS reference,u.full_name AS subject,
     CASE WHEN n.read_at IS NULL THEN 'UNREAD' ELSE 'READ' END AS status,NULL::text AS amount,
-    n.title AS detail,n.created_at AS "createdAt" FROM notifications n JOIN users u ON u.id=n.recipient_id`,
+    n.title AS detail,n.created_at AS "createdAt",n.trip_id AS "tripId",
+    p.state AS "pushState",p.updated_at AS "pushUpdatedAt"
+    FROM notifications n JOIN users u ON u.id=n.recipient_id
+    LEFT JOIN notification_push_outbox p ON p.notification_id=n.id`,
 } as const;
 
 @Injectable()
@@ -37,6 +72,78 @@ export class AdminReadService {
         LEFT JOIN users u ON (u.created_at AT TIME ZONE 'Asia/Ho_Chi_Minh')::date=d.day::date GROUP BY d.day ORDER BY d.day`);
       return { ...stats, tripsByStatus, signupsByDay };
     });
+  }
+
+  async verificationCounts() {
+    const [counts] = await this.db.query(`SELECT
+      (SELECT count(*)::int FROM driver_verifications WHERE status = 'PENDING') AS drivers,
+      (SELECT count(*)::int FROM vehicle_verifications WHERE status = 'PENDING') AS vehicles`);
+    return counts;
+  }
+
+  private driverVerificationQuery() {
+    return this.db.getRepository(DriverVerification).createQueryBuilder('doc')
+      .innerJoinAndSelect('doc.driverProfile', 'profile')
+      .innerJoinAndSelect('profile.user', 'owner');
+  }
+
+  private vehicleVerificationQuery() {
+    return this.db.getRepository(VehicleVerification).createQueryBuilder('doc')
+      .innerJoinAndSelect('doc.vehicle', 'vehicle')
+      .innerJoinAndSelect('vehicle.driverProfile', 'profile')
+      .innerJoinAndSelect('profile.user', 'owner');
+  }
+
+  async driverVerificationQueue(input: AdminDriverVerificationInput) {
+    const query = this.driverVerificationQuery().select([
+      'doc.id', 'doc.type', 'doc.createdAt', 'profile.id', 'owner.id', 'owner.fullName',
+    ]);
+    if (input.type) query.andWhere('doc.type = :type', { type: input.type });
+    const page = await this.verificationPage(query, input,
+      ['owner.fullName', 'owner.email', 'owner.phone', 'doc.documentNumber']);
+    return { ...page, items: page.items.map(({ id, type, createdAt, driverProfile }) => ({
+      id, type, createdAt, ownerName: driverProfile.user.fullName,
+    })) };
+  }
+
+  async vehicleVerificationQueue(input: AdminPageInput) {
+    const query = this.vehicleVerificationQuery().select([
+      'doc.id', 'doc.createdAt', 'vehicle.id', 'vehicle.plateNumber', 'vehicle.make', 'vehicle.model',
+      'profile.id', 'owner.id', 'owner.fullName',
+    ]);
+    const page = await this.verificationPage(query, input,
+      ['owner.fullName', 'vehicle.plateNumber', 'vehicle.make', 'vehicle.model', 'doc.documentNumber']);
+    return { ...page, items: page.items.map(({ id, createdAt, vehicle }) => ({
+      id, createdAt, plateNumber: vehicle.plateNumber, make: vehicle.make, model: vehicle.model,
+      ownerName: vehicle.driverProfile.user.fullName,
+    })) };
+  }
+
+  private async verificationPage<T extends ObjectLiteral>(
+    query: SelectQueryBuilder<T>, input: AdminPageInput, fields: string[],
+  ) {
+    const { page, pageSize, offset } = this.paging(input);
+    query.andWhere('doc.status = :pending', { pending: VerificationStatus.PENDING });
+    const term = input.search?.trim();
+    if (term) {
+      query.andWhere(`(${fields.map(field => `strpos(lower(${field}), lower(:term)) > 0`).join(' OR ')})`, { term });
+    }
+    const [items, total] = await query
+      .orderBy('doc.createdAt', 'ASC').addOrderBy('doc.id', 'ASC')
+      .skip(offset).take(pageSize).getManyAndCount();
+    return { items, total, page, pageSize };
+  }
+
+  async driverVerification(id: string) {
+    const document = await this.driverVerificationQuery().where('doc.id = :id', { id }).getOne();
+    if (!document) throw new NotFoundException('Không tìm thấy hồ sơ tài xế.');
+    return document;
+  }
+
+  async vehicleVerification(id: string) {
+    const document = await this.vehicleVerificationQuery().where('doc.id = :id', { id }).getOne();
+    if (!document) throw new NotFoundException('Không tìm thấy hồ sơ phương tiện.');
+    return document;
   }
 
   private paging(input: AdminPageInput) {
@@ -80,16 +187,62 @@ export class AdminReadService {
     return trip;
   }
 
-  async records(section: string, input: AdminPageInput) {
+  async journeyBookings(tripId: string, input: AdminPageInput) {
+    const { page, pageSize, offset } = this.paging(input);
+    return this.db.transaction('REPEATABLE READ', async (manager) => {
+      if (!await manager.getRepository(Trip).existsBy({ id: tripId })) {
+        throw new NotFoundException('Không tìm thấy chuyến đi.');
+      }
+      const [count] = await manager.query(
+        'SELECT count(*)::int AS total FROM bookings WHERE trip_id = $1', [tripId],
+      );
+      const items = await manager.query(`SELECT b.id, b.booking_code AS "bookingCode",
+        u.full_name AS "passengerName", b.status, b.seats_booked AS seats,
+        b.pickup_label AS "pickupLabel", b.dropoff_label AS "dropoffLabel",
+        b.planned_pickup_time AS "plannedPickupAt", b.planned_dropoff_time AS "plannedDropoffAt",
+        b.arrived_at AS "arrivedAt", events."boardedAt", events."alightedAt",
+        coalesce(b.cancellation_reason_code, b.rejection_reason_code) AS "reasonCode",
+        coalesce(b.cancellation_explanation, b.driver_rejection_explanation) AS explanation,
+        CASE WHEN b.fare_status='FINALIZED' THEN b.total_amount::text END AS "finalizedAmount",
+        b.receipt_confirmed_amount::text AS "receiptAmount", b.receipt_confirmed_at AS "receiptAt",
+        b.no_payment_reason AS "exemptionReason"
+        FROM (
+          SELECT * FROM bookings WHERE trip_id = $1
+          ORDER BY planned_pickup_time, id LIMIT $2 OFFSET $3
+        ) b JOIN users u ON u.id=b.passenger_id
+        LEFT JOIN LATERAL (
+          SELECT min(occurred_at) FILTER (WHERE event_type='BOARD') AS "boardedAt",
+                 min(occurred_at) FILTER (WHERE event_type='ALIGHT') AS "alightedAt"
+          FROM booking_stop_events WHERE booking_id=b.id
+        ) events ON true ORDER BY b.planned_pickup_time,b.id`, [tripId, pageSize, offset]);
+      return { items, total: count.total, page, pageSize };
+    });
+  }
+
+  async records(section: string, input: AdminPageInput, filter: AdminOperationalFilter = {}) {
     const { page, pageSize, offset } = this.paging(input);
     if (!Object.prototype.hasOwnProperty.call(RECORD_SOURCES, section)) throw new BadRequestException('Phân hệ chưa hỗ trợ tra cứu.');
+    if (filter.fromDate && filter.throughDate && filter.fromDate > filter.throughDate)
+      throw new BadRequestException('Ngày kết thúc không được trước ngày bắt đầu.');
     const source = RECORD_SOURCES[section as keyof typeof RECORD_SOURCES];
-    const term = `%${input.search?.trim() ?? ''}%`;
-    // REPEATABLE READ keeps count and rows on a consistent snapshot.
+    const params: (string | number)[] = [];
+    const where: string[] = [];
+    const bind = (value: string) => `$${params.push(value)}`;
+    const term = input.search?.trim();
+    if (term) {
+      const param = bind(term);
+      where.push(`(strpos(lower(reference),lower(${param})) > 0 OR strpos(lower(subject),lower(${param})) > 0 OR strpos(lower(detail),lower(${param})) > 0)`);
+    }
+    if (filter.status) where.push(`status = ${bind(filter.status)}`);
+    if (filter.fromDate) where.push(`"createdAt" >= (${bind(filter.fromDate)}::date::timestamp AT TIME ZONE 'Asia/Ho_Chi_Minh')`);
+    if (filter.throughDate) where.push(`"createdAt" < ((${bind(filter.throughDate)}::date + 1)::timestamp AT TIME ZONE 'Asia/Ho_Chi_Minh')`);
+    const from = `FROM (${source}) record${where.length ? ' WHERE ' + where.join(' AND ') : ''}`;
     return this.db.transaction('REPEATABLE READ', async (manager) => {
-      const from = `FROM (${source}) record WHERE (reference ILIKE $1 OR subject ILIKE $1 OR coalesce(detail,'') ILIKE $1)`;
-      const [count] = await manager.query(`SELECT count(*)::int AS total ${from}`, [term]);
-      const items = await manager.query(`SELECT * ${from} ORDER BY "createdAt" DESC,id DESC LIMIT $2 OFFSET $3`, [term, pageSize, offset]);
+      const [count] = await manager.query(`SELECT count(*)::int AS total ${from}`, params);
+      const items = await manager.query(
+        `SELECT * ${from} ORDER BY "createdAt" DESC,id DESC LIMIT $${params.length + 1} OFFSET $${params.length + 2}`,
+        [...params, pageSize, offset],
+      );
       return { items, total: count.total, page, pageSize };
     });
   }

@@ -106,3 +106,24 @@ it("reads policy on the caller transaction connection instead of opening another
   expect(transactionRepo.find).toHaveBeenCalledTimes(1);
   expect(repo.find).not.toHaveBeenCalled();
 });
+
+
+it("records the previous and next settings with the authenticated reviewer", async () => {
+  const { service, manager } = setup();
+  await service.updateSettings("verified-admin", { maxStopWaitMinutes: 45 });
+  expect(manager.query).toHaveBeenCalledWith(
+    expect.stringContaining("INSERT INTO admin_setting_changes"),
+    ["verified-admin", "trip.max_stop_wait_minutes", "30", "45"],
+  );
+});
+
+
+it("rejects a stale settings preview before writes and audit", async () => {
+  const { service, repo, manager } = setup([
+    { settingKey: "trip.max_stop_wait_minutes", settingValue: "40" },
+  ]);
+  await expect(service.updateSettings("admin", { maxStopWaitMinutes: 45 }, { maxStopWaitMinutes: 30 }))
+    .rejects.toThrow("Cấu hình đã thay đổi");
+  expect(repo.upsert).not.toHaveBeenCalled();
+  expect(manager.query).toHaveBeenCalledTimes(1);
+});

@@ -68,6 +68,12 @@ describe('VehiclesService', () => {
       checkLicenseCompatibility: jest.fn().mockResolvedValue(false),
     };
 
+    vehicleVerificationRepo.manager = {
+      transaction: async (run: (manager: unknown) => Promise<unknown>) => run({
+        getRepository: (entity: unknown) => entity === VehicleVerification ? vehicleVerificationRepo : vehicleRepo,
+      }),
+    };
+
     configService = {
       get: jest.fn((key: string, defaultValue?: any) => defaultValue || 'development'),
     };
@@ -184,6 +190,18 @@ describe('VehiclesService', () => {
   });
 
   describe('adminReviewVerification', () => {
+    beforeEach(() => vehicleRepo.findOne.mockImplementation(async () => ({ ...mockVehicle })));
+
+    it('preserves a decision already made by another admin', async () => {
+      vehicleVerificationRepo.findOne.mockResolvedValue({ ...mockVerification, status: VerificationStatus.APPROVED });
+      await expect(service.adminReviewVerification('admin-uuid', {
+        verificationId: 'resolved-document',
+        status: VerificationStatus.REJECTED,
+        rejectionReason: 'Kiểm tra lại',
+      })).rejects.toThrow('Hồ sơ đã được xử lý');
+      expect(vehicleVerificationRepo.save).not.toHaveBeenCalled();
+    });
+
     it('should reject vehicle approval if driver lacks compatible license', async () => {
       vehicleVerificationRepo.findOne.mockResolvedValue({
         ...mockVerification,
@@ -198,6 +216,7 @@ describe('VehiclesService', () => {
           status: VerificationStatus.APPROVED,
         }),
       ).rejects.toThrow(BadRequestException);
+      expect(vehicleVerificationRepo.save).not.toHaveBeenCalled();
     });
 
     it('should approve vehicle if driver has compatible license', async () => {
