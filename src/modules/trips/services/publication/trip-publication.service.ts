@@ -234,7 +234,7 @@ export class TripPublicationService {
     const routeCoordinates = route.points.map((p) => [p.longitude, p.latitude]);
 
     const trip = manager.create(Trip, {
-      id: tripId,
+      ...(tripId ? { id: tripId } : {}),
       platformFeePercentSnapshot: settings.platformFeePercent.toFixed(2),
       driverId,
       vehicleId: input.vehicleId,
