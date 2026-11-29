@@ -209,6 +209,7 @@ type AdminSupportCase {
   handlingIssueKey: String!
   id: ID!
   issueLabel: String!
+  photoUrls: [String!]
   priority: Int!
   prompt: String!
   reporterId: ID!
@@ -231,6 +232,7 @@ type AdminSupportCaseDetail {
   issueLabel: String!
   journeyEvents: [SupportJourneyEvent!]!
   messages: [SupportEvidenceMessage!]!
+  photoUrls: [String!]
   priority: Int!
   prompt: String!
   receiptConfirmedAt: DateTime
@@ -2052,6 +2054,7 @@ input SubmitSupportCaseInput {
   bookingId: ID
   clientRequestId: ID!
   issueKey: String!
+  photoKeys: [String!]
   tripId: ID
 }
 
@@ -2079,6 +2082,7 @@ type SupportCase {
   createdAt: DateTime!
   id: ID!
   issueLabel: String!
+  photoUrls: [String!]
   prompt: String!
   responses: [SupportResponse!]!
   status: String!
