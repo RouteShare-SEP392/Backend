@@ -2,13 +2,15 @@ import { BadRequestException, Injectable, ServiceUnavailableException } from '@n
 import { ConfigService } from '@nestjs/config';
 import { randomUUID } from 'node:crypto';
 import type { AssistantConversation, AssistantTurnInput, AssistantTurnResult } from '../assistant-chat.dto';
-import { AssistantInterpretationClient, AssistantField, InterpretationResult } from './assistant-interpretation.client';
+import { AssistantInterpretationClient, AssistantField, InterpretationResult, PublicationPatch } from './assistant-interpretation.client';
 import { AssistantSession, AssistantSessionService } from './assistant-session.service';
 import { AssistantSearchService } from './assistant-search.service';
-import { AssistantBookingReadService, BookingReadScope } from './assistant-booking-read.service';
+import { AssistantBookingReadService, AssistantTripRole, BookingReadScope } from './assistant-booking-read.service';
 import type { AssistantSearchState } from './assistant-search.service';
 import { answerAssistantResultQuestion } from './assistant-result-details';
 import { AssistantPolicyService } from './assistant-policy.service';
+import { AssistantDriverReadService } from './assistant-driver-read.service';
+import { AssistantPublicationService } from './assistant-publication.service';
 
 const questions: Record<AssistantField, string> = {
   PICKUP: 'Bạn muốn đón ở đâu?',
@@ -24,8 +26,29 @@ function normalizeQuestion(text?: string) {
     .replace(/đ/g, 'd').replace(/[^a-z0-9]+/g, ' ').trim() ?? '';
 }
 
+function clarificationReply(text: string | undefined, session: AssistantSession): string | undefined {
+  const question = normalizeQuestion(text);
+  const repeat = /^(?:ha|gi co|(?:ban )?(?:noi|hoi) lai(?: di| voi| nhe)?|(?:ban )?(?:noi|hoi) gi (?:the|vay)|y ban la sao|thieu gi)$/.test(question);
+  const explain = /^(?:(?:ban )?giai thich(?: cho (?:minh|toi))?(?: ro hon| them)?(?: di| voi| nhe| duoc khong)?|sao lai trung lich|tai sao (?:lai )?trung lich)$/.test(question);
+  if (!repeat && !explain) return;
+  const previous = session.lastSubstantiveReply ??
+    [...session.messages].reverse().find(message => message.role === 'assistant')?.text;
+  if (!previous) return;
+  if (previous.includes('Ngày và giờ khởi hành') || previous.includes('Bạn muốn khởi hành vào ngày nào')) {
+    return `${previous}\n\nBạn cho mình cả ngày đi và giờ xuất phát để kiểm tra lịch của tài xế và xe. Ví dụ: “7 giờ tối ngày mai”. Mình sẽ giữ lại những thông tin bạn đã cung cấp.`;
+  }
+  const conflict = /^Trùng lịch: tài xế hoặc phương tiện bận từ (.+?) đến (.+?), cần khoảng đệm (\d+) phút/.exec(previous);
+  if (conflict) {
+    const [, start, end, buffer] = conflict;
+    return `Tài xế hoặc xe đã có chuyến từ ${start} đến ${end}. RouteShare cần cách ít nhất ${buffer} phút giữa lúc kết thúc chuyến trước và lúc bắt đầu chuyến sau. Nếu muốn đi sau chuyến này, hãy chọn giờ cách ${end} ít nhất ${buffer} phút. Bạn chỉ cần nhắn giờ hoặc ngày mới. Mình sẽ giữ các thông tin còn lại và kiểm tra lại lịch trước khi mở bản xem trước.`;
+  }
+  return explain ? `${previous}\n\nBạn muốn mình giải thích kỹ phần nào trong câu trên?` : previous;
+}
+
 function personalTripQuestion(text?: string): BookingReadScope | undefined {
   const value = normalizeQuestion(text);
+  if (/\blich su (?:chuyen|dat cho)\b|^(?:xem )?lich su$/.test(value)) return 'HISTORY';
+  if (/\bchuyen (?:di )?sap toi\b/.test(value) && !/^tim\b/.test(value)) return 'UPCOMING';
   if (/\b(chuyen|lich|dang ky)\b.*\bdinh ky\b/.test(value) &&
       (/\b(sap toi|cua toi|cua minh|da dang ky)\b/.test(value) ||
         /^(?:toi|minh|xem|cho toi xem|cho minh xem)\b/.test(value))) return 'RECURRING';
@@ -33,6 +56,12 @@ function personalTripQuestion(text?: string): BookingReadScope | undefined {
       /^sap toi (?:toi|minh) co .*chuyen/.test(value)) return 'UPCOMING';
 }
 
+function requestedTripRole(text?: string): AssistantTripRole | undefined {
+  const value = normalizeQuestion(text);
+  const passenger = /\b(?:hanh khach|khach)\b/.test(value);
+  const driver = /\btai xe\b|\bchuyen (?:toi |minh |da )?dang\b/.test(value);
+  return passenger === driver ? undefined : passenger ? 'PASSENGER' : 'DRIVER';
+}
 function appHelp(text?: string): string | undefined {
   const value = text?.toLocaleLowerCase('vi').trim().replace(/[.!?]+$/, '').trim();
   if (!value) return;
@@ -59,13 +88,17 @@ function routePoint(search: AssistantSearchState | undefined, field: 'PICKUP' | 
   return { label, detail, latitude: place.latitude, longitude: place.longitude };
 }
 
-function publicConversation({ id, messages, draft, search, bookingRead, pendingField }: AssistantSession): AssistantConversation {
+function publicConversation({ id, messages, draft, search, bookingRead, pendingField, destination, chooseTripRole, publicationPreview, publicationDraft }: AssistantSession): AssistantConversation {
   const page = bookingRead?.page;
   // Redis Lua cjson can re-encode an empty array as an object.
   const matches = search?.resultSet?.results;
   return {
+    destination,
+    publicationPreview,
+    chooseTripRole,
     id, messages, criteria: { ...draft, pickup: routePoint(search, 'PICKUP'), destination: routePoint(search, 'DESTINATION') },
-    choiceId: search?.choice?.id, placeChoices: search?.choice?.options,
+    choiceId: publicationDraft?.choices?.id ?? search?.choice?.id,
+    placeChoices: publicationDraft?.choices?.options ?? search?.choice?.options,
     resultSetId: search?.resultSet?.id,
     results: search?.resultSet
       ? (Array.isArray(matches) ? matches : []).map(match => ({
@@ -77,6 +110,7 @@ function publicConversation({ id, messages, draft, search, bookingRead, pendingF
       : undefined,
     bookingReadPrompt: bookingRead?.prompt,
     bookingReadPage: page && { scope: page.scope, items: Array.isArray(page.items) ? page.items : [],
+      driverItems: page.driverItems,
       recurringItems: Array.isArray(page.recurringItems) ? page.recurringItems : undefined, nextId: page.next?.id },
     awaitingSearchAnswer: Boolean(!bookingRead && (search?.choice || pendingField)),
   };
@@ -91,6 +125,8 @@ export class AssistantConversationService {
     private readonly search: AssistantSearchService,
     private readonly bookingReads: AssistantBookingReadService,
     private readonly policy: AssistantPolicyService,
+    private readonly driverRead: AssistantDriverReadService,
+    private readonly publication?: AssistantPublicationService,
   ) {}
 
   private assertEnabled() {
@@ -113,14 +149,16 @@ export class AssistantConversationService {
     this.assertEnabled();
     const text = input.text?.trim();
     const hasSelection = Boolean(input.choiceId && input.placeId);
+    const addsStop = Boolean(input.publicationStop && input.publicationPreviewId);
     const opensRead = input.action === 'VIEW_UPCOMING' || input.action === 'VIEW_HISTORY';
-    if (Number(Boolean(text)) + Number(hasSelection) + Number(Boolean(input.action)) !== 1 ||
+    if (Number(Boolean(text)) + Number(hasSelection) + Number(Boolean(input.action)) + Number(addsStop) !== 1 ||
+        (!addsStop && (input.publicationStop || input.publicationPreviewId)) ||
         (!hasSelection && (input.choiceId || input.placeId)) ||
         (input.action ? (opensRead === Boolean(input.actionId)) : Boolean(input.actionId))) {
       throw new BadRequestException('Vui lòng nhập tin nhắn hoặc chọn một địa điểm.');
     }
     const claim = await this.sessions.claim(owner, input.conversationId, input.messageId,
-      JSON.stringify(input.action ? [input.action, input.actionId] : hasSelection ? [input.choiceId, input.placeId] : [text]));
+      JSON.stringify(addsStop ? [input.publicationPreviewId, input.publicationStop] : input.action ? [input.action, input.actionId] : hasSelection ? [input.choiceId, input.placeId] : [text]));
     if (claim.kind === 'REPLAY') {
       return { status: 'OK', conversation: publicConversation(claim.session), reply: claim.reply };
     }
@@ -131,20 +169,111 @@ export class AssistantConversationService {
     session.search ??= { confirmed: {} };
     let userText = text ?? 'Chọn địa điểm';
     let reply: string;
-    try {
-      const help = appHelp(text) ?? (text ? await this.policy.answer(text) : undefined);
-      const requestedScope = personalTripQuestion(text);
-      if (help) {
+    const clarification = clarificationReply(text, session);
+    if (clarification) {
+      reply = clarification;
+    } else try {
+      delete session.destination;
+      const choosingTripRole = session.chooseTripRole;
+      delete session.chooseTripRole;
+      const normalized = normalizeQuestion(text);
+      const ambiguousTripRole = /\b(?:dang chuyen hay (?:dat|tim) chuyen|(?:dat|tim) chuyen hay dang chuyen)\b/.test(normalized);
+      const publication = (choosingTripRole && /^(?:tai xe|voi vai tro tai xe)$/.test(normalized)) || (/\bdang (?:mot |1 )?chuyen\b/.test(normalized)
+        && !/\b(?:khong|chang|chua)(?: muon)?(?: phai)? dang (?:mot |1 )?chuyen\b/.test(normalized)
+        && !/\b(?:cach|huong dan) dang chuyen\b/.test(normalized));
+      const driverSummary = /\b(?:ho so tai xe|(?:xe|phuong tien) (?:da |duoc |da duoc )?duyet)\b/.test(normalized);
+      const vehicleRead = /\b(?:bao nhieu|may|nhung|cac|liet ke|danh sach) (?:chiec )?(?:xe|phuong tien)\b|\b(?:xe|phuong tien) nao\b/.test(normalized);
+      const ownAccount = /\b(?:cua (?:toi|minh)|(?:toi|minh) (?:co|da|duoc|dang|la))\b/.test(normalized);
+      const accountProfile = /^(?:ho so tai khoan|ho so ca nhan)$/.test(normalized) ||
+        (ownAccount && /\b(?:ho so tai khoan|ho so ca nhan|thong tin (?:tai khoan|ca nhan)|xac minh danh tinh)\b/.test(normalized));
+      const accountRatings = ownAccount && /\b(?:diem danh gia|duoc danh gia|danh gia cua|bao nhieu sao|may sao)\b/.test(normalized);
+      const unclearProfile = ownAccount && /\bho so\b/.test(normalized) &&
+        !driverSummary && !accountProfile && !accountRatings;
+      const role = requestedTripRole(text);
+      const previousScope = session.bookingRead?.prompt?.scope ?? session.bookingRead?.page?.scope;
+      const roleOnly = role && /^(?:(?:lay|xem) )?(?:(?:chi|moi) )?(?:hanh khach|khach|tai xe)(?: thoi)?$/.test(normalizeQuestion(text));
+      const requestedScope = personalTripQuestion(text) ??
+        (roleOnly && previousScope !== 'RECURRING' ? previousScope : undefined);
+      if (text) delete session.bookingRead;
+      const help = publication || driverSummary || vehicleRead || accountProfile || accountRatings || unclearProfile ? undefined
+        : appHelp(text) ?? (text ? await this.policy.answer(text) : undefined);
+      const reopenDraft = /\b(?:xem|mo|hien thi)\b.*\b(?:nhap|xem truoc)\b/.test(normalized);
+      if (addsStop) {
+        userText = `Thêm điểm nghỉ: ${input.publicationStop.stopName}`;
+        const draft = session.publicationDraft;
+        if (!draft || session.publicationPreview?.id !== input.publicationPreviewId) {
+          reply = 'Bản xem trước đã thay đổi. Bạn mở lại bản nháp trước khi thêm điểm nghỉ nhé.';
+        } else if ((draft.waypoints?.length ?? 0) >= 5) {
+          reply = 'Mỗi chuyến có tối đa 5 điểm nghỉ.';
+        } else {
+          const updated = { ...draft, waypoints: [...(draft.waypoints ?? []), input.publicationStop] };
+          const result = await this.publication.collect(owner, updated, {});
+          if (result.preview) {
+            session.publicationDraft = updated;
+            session.publicationPreview = result.preview;
+          }
+          reply = result.reply;
+        }
+      } else if (reopenDraft && session.publicationDraft && this.publication) {
+        reply = await this.collectPublication(owner, session, '', {});
+      } else if (session.publicationDraft && /\b(?:them|chen|doi|tao|co) (?:mot )?(?:diem|tram|cho) (?:dung(?: nghi)?|nghi)\b/.test(normalized) &&
+          !/\bkhong (?:muon |can |co |du dinh )?(?:them|chen|doi|tao|(?:diem|tram|cho) (?:dung|nghi))\b/.test(normalized)) {
+        if (this.publication) reply = await this.collectPublication(owner, session, '', {});
+        else reply = 'Bạn có thể mở lại bản xem trước để chọn điểm nghỉ.';
+      } else if (vehicleRead) {
+        this.clearSearch(session);
+        reply = (await this.driverRead.answer(owner, 'VEHICLES')).reply;
+      } else if (publication && /\bdinh ky\b/.test(normalized)) {
+        delete session.publicationDraft;
+        delete session.publicationPreview;
+        this.clearSearch(session);
+        session.destination = 'PUBLISH';
+        reply = 'Chat hỗ trợ chuyến lẻ. Bạn có thể đăng chuyến định kỳ trong màn hình Đăng chuyến.';
+      } else if (ambiguousTripRole) {
+        reply = this.askTripRole(session);
+      } else if (choosingTripRole && /^(?:tim chuyen|tim chuyen di chung|hanh khach)$/.test(normalized)) {
+        session.intent = 'SEARCH_TRIPS';
+        reply = await this.progress(owner, session);
+      } else if (!publication && (accountProfile || accountRatings)) {
+        const account = await this.driverRead.account(owner, accountProfile, accountRatings);
+        this.clearSearch(session);
+        reply = driverSummary ? `${account}\n${(await this.driverRead.answer(owner, 'SUMMARY')).reply}` : account;
+      } else if (publication || driverSummary) {
+        reply = await this.answerDriverRequest(owner, session, publication ? 'PUBLISH' : 'SUMMARY', text);
+      } else if (unclearProfile) {
+        this.clearSearch(session);
+        reply = 'Bạn muốn xem hồ sơ tài khoản hay hồ sơ tài xế của mình?';
+      } else if (help) {
         reply = help;
       } else if (requestedScope) {
-        reply = this.askBookingConsent(session, requestedScope);
+        reply = this.askBookingConsent(session, requestedScope, role);
+      } else if (session.publicationDraft && text && /^(?:huy dang chuyen|dung dang chuyen|tim chuyen)$/.test(normalized)) {
+        delete session.publicationDraft;
+        delete session.publicationPreview;
+        if (normalized === 'tim chuyen') {
+          session.intent = 'SEARCH_TRIPS';
+          reply = await this.progress(owner, session);
+        } else {
+          reply = 'Mình đã bỏ bản nháp đăng chuyến.';
+        }
+      } else if (session.publicationDraft && text && this.publication) {
+        reply = await this.collectPublication(owner, session, text);
       } else if (input.action) {
         const outcome = await this.readBookingTurn(owner, session, input);
         userText = outcome.label;
         reply = outcome.reply;
       } else if (hasSelection) {
+        const publicationChoice = session.publicationDraft?.choices;
+        const publicationPlace = publicationChoice?.id === input.choiceId &&
+          publicationChoice.options.find(option => option.placeId === input.placeId);
         const selected = session.search.choice?.options.find(option => option.placeId === input.placeId);
-        if (await this.search.select(session.search, input.choiceId, input.placeId)) {
+        if (publicationPlace && this.publication) {
+          const draft = session.publicationDraft;
+          draft.places = { ...draft.places, [publicationChoice.field]: publicationPlace };
+          delete draft.choices;
+          userText = publicationPlace.label;
+          reply = await this.collectPublication(owner, session, '', {});
+        } else if (await this.search.select(session.search, input.choiceId, input.placeId)) {
           userText = selected?.label ?? userText;
           reply = await this.progress(owner, session);
         } else {
@@ -188,13 +317,14 @@ export class AssistantConversationService {
         } else {
           const fallback = matches.length && (interpretation.status === 'UNAVAILABLE' || interpretation.status === 'OUT_OF_SCOPE')
             ? answerAssistantResultQuestion(session.search, text) : undefined;
-          reply = fallback ?? await this.followUp(owner, session, interpretation);
+          reply = fallback ?? await this.followUp(owner, session, interpretation, role, normalized);
         }
         }
       }
     } catch {
       reply = 'Chưa thể tra cứu ngay. Bạn có thể thử lại hoặc mở Tìm chuyến.';
     }
+    if (!clarification) session.lastSubstantiveReply = reply;
     session.messages = [...session.messages,
       { id: input.messageId, role: 'user' as const, text: userText },
       { id: `${input.messageId}-reply`, role: 'assistant' as const, text: reply },
@@ -206,7 +336,73 @@ export class AssistantConversationService {
     return { status: 'OK', conversation: publicConversation(session), reply };
   }
 
-  private async followUp(owner: string, session: AssistantSession, result: InterpretationResult): Promise<string> {
+  private async answerDriverRequest(owner: string, session: AssistantSession, request: 'PUBLISH' | 'SUMMARY', text = '', patch?: PublicationPatch) {
+    this.clearSearch(session);
+    delete session.bookingRead;
+    const result = await this.driverRead.answer(owner, request);
+    if (request === 'PUBLISH' && result.destination === 'PUBLISH' && this.publication) {
+      session.publicationDraft ??= { values: {} };
+      return this.collectPublication(owner, session, text, patch);
+    }
+    session.destination = result.destination;
+    return result.reply;
+  }
+
+  private async collectPublication(owner: string, session: AssistantSession, text: string, patch?: PublicationPatch) {
+    if (text && !patch) {
+      const values = session.publicationDraft.values;
+      const interpreted = await this.interpreter.interpret({
+        text,
+        activeIntent: 'PUBLISH_TRIP',
+        publicationDraft: {
+          origin: values['diem di'], destination: values['diem den'],
+          departure: values.gio, vehicle: values.xe,
+          seats: values.ghe ? Number(values.ghe) : undefined,
+          rate: values.gia ? Number(values.gia) : undefined,
+        },
+        vietnamNow: new Date(Date.now() + 7 * 3600000).toISOString().replace('Z', '+07:00'),
+      });
+      if (interpreted.status === 'UNAVAILABLE') return 'Mình chưa kết nối được bộ hiểu tiếng Việt. Bản nháp vẫn còn, bạn thử gửi lại nhé.';
+      if (interpreted.status === 'OUT_OF_SCOPE') return 'Mình hỗ trợ các câu hỏi về RouteShare. Bản nháp đăng chuyến vẫn còn.';
+      if (interpreted.status === 'AMBIGUOUS') {
+        return interpreted.reason === 'AMBIGUOUS_PICKUP' ? 'Bạn muốn xuất phát từ địa chỉ nào?'
+          : interpreted.reason === 'AMBIGUOUS_DESTINATION' ? 'Bạn muốn đến địa chỉ nào?'
+          : interpreted.reason === 'AMBIGUOUS_TIME' ? 'Bạn muốn khởi hành vào ngày nào, lúc mấy giờ?'
+          : 'Bạn đang muốn sửa bản nháp đăng chuyến hay hỏi về một việc khác?';
+      }
+      if (interpreted.intent !== 'PUBLISH_TRIP') {
+        if (interpreted.intent === 'SEARCH_TRIPS') {
+          delete session.publicationDraft;
+          delete session.publicationPreview;
+        }
+        return this.followUp(owner, session, interpreted);
+      }
+      patch = interpreted.publicationPatch ?? {};
+      const unchangedTime = patch.departure === values.gio && Object.keys(patch).length === 1;
+      if ((Object.keys(patch).length === 0 || unchangedTime) && values.gio && values['diem di'] &&
+          values['diem den'] && values.xe && values.ghe && values.gia && values.duyet) {
+        return `Mình chưa xác định được thay đổi bạn muốn. Giờ hiện tại trong bản nháp là ${values.gio}. Nếu muốn đổi giờ, bạn cho mình biết giờ mới là sáng hay tối nhé.`;
+      }
+    }
+    const result = await this.publication.collect(owner, session.publicationDraft, patch ?? {});
+    session.publicationPreview = result.preview;
+    return result.reply;
+  }
+
+  private clearSearch(session: AssistantSession) {
+    delete session.pendingField;
+    delete session.intent;
+    session.draft = {};
+    session.search = { confirmed: {} };
+  }
+
+  private askTripRole(session: AssistantSession) {
+    this.clearSearch(session);
+    session.chooseTripRole = true;
+    return 'Bạn muốn đăng chuyến với vai trò tài xế hay tìm ghế đi chung với vai trò hành khách?';
+  }
+
+  private async followUp(owner: string, session: AssistantSession, result: InterpretationResult, role?: AssistantTripRole, normalized = ''): Promise<string> {
     if (result.status === 'UNAVAILABLE') {
       const pending = session.pendingField;
       return pending && !session.bookingRead
@@ -216,7 +412,10 @@ export class AssistantConversationService {
     if (result.status === 'OUT_OF_SCOPE') return assistantHelp;
     if (result.status === 'AMBIGUOUS') {
       if (result.reason === 'AMBIGUOUS_INTENT') {
-        return 'Bạn muốn tìm chuyến, xem chuyến sắp tới hay xem lịch sử?';
+        if (/\bchuyen\b/.test(normalized)) {
+          return this.askTripRole(session);
+        }
+        return 'Bạn muốn đăng chuyến với vai trò tài xế, tìm ghế đi chung hay xem thông tin của mình?';
       }
       const field = result.reason === 'AMBIGUOUS_PICKUP' ? 'PICKUP'
         : result.reason === 'AMBIGUOUS_DESTINATION' ? 'DESTINATION' : 'DEPARTURE';
@@ -243,11 +442,14 @@ export class AssistantConversationService {
       return questions[field];
     }
     if (result.intent === 'APP_HELP') return this.policy.answerTopic(result.helpTopic);
+    if (result.intent === 'PUBLISH_TRIP' || result.intent === 'DRIVER_SUMMARY') {
+      return this.answerDriverRequest(owner, session, result.intent === 'PUBLISH_TRIP' ? 'PUBLISH' : 'SUMMARY', '', result.publicationPatch);
+    }
     if (result.intent === 'RESULT_DETAILS') return 'Bạn muốn hỏi chuyến số mấy?';
     if (result.intent !== 'SEARCH_TRIPS') {
       const scope = result.intent === 'VIEW_UPCOMING' ? 'UPCOMING'
         : result.intent === 'VIEW_RECURRING' ? 'RECURRING' : 'HISTORY';
-      return this.askBookingConsent(session, scope);
+      return this.askBookingConsent(session, scope, role);
     }
     delete session.bookingRead;
     session.intent = result.intent;
@@ -278,15 +480,15 @@ export class AssistantConversationService {
     return outcome.reply;
   }
 
-  private askBookingConsent(session: AssistantSession, scope: BookingReadScope): string {
+  private askBookingConsent(session: AssistantSession, scope: BookingReadScope, role?: AssistantTripRole): string {
     if (session.search) delete session.search.detailQuestion;
-    session.bookingRead = { prompt: { id: randomUUID(), scope } };
+    session.bookingRead = { prompt: { id: randomUUID(), scope, includesDriverTrips: true, role } };
     if (scope === 'RECURRING') {
       return 'Bạn có đồng ý hiển thị các đăng ký định kỳ và ngày đã có đặt chỗ sắp tới của mình trong chat không?';
     }
-    return scope === 'UPCOMING'
-      ? 'Bạn có đồng ý hiển thị các đặt chỗ sắp tới của mình trong chat không?'
-      : 'Bạn có đồng ý hiển thị lịch sử đặt chỗ của mình trong chat không?';
+    const trips = role === 'DRIVER' ? 'chuyến bạn đã đăng'
+      : role === 'PASSENGER' ? 'đặt chỗ của bạn' : 'đặt chỗ và chuyến bạn đã đăng';
+    return `Bạn có đồng ý hiển thị ${scope === 'HISTORY' ? 'lịch sử ' : ''}${trips}${scope === 'UPCOMING' ? ' sắp tới' : ''} trong chat không?`;
   }
 
   private async readBookingTurn(owner: string, session: AssistantSession, input: AssistantTurnInput) {
@@ -310,18 +512,24 @@ export class AssistantConversationService {
       return { label: 'Chọn danh sách', reply: 'Lựa chọn đã thay đổi. Vui lòng mở lại danh sách.' };
     }
     const scope = consent ? prompt.scope : current.scope;
+    if (consent && scope !== 'RECURRING' && !prompt.includesDriverTrips) {
+      return { label: 'Đồng ý', reply: this.askBookingConsent(session, scope) };
+    }
     const cursor = next ? current.next.cursor : undefined;
     const recurring = scope === 'RECURRING' ? await this.bookingReads.recurring(owner, cursor) : undefined;
-    const page = recurring ?? await this.bookingReads.page(owner, scope, cursor);
+    const bookings = recurring ? undefined : prompt?.role
+      ? await this.bookingReads.page(owner, scope, cursor, prompt.role)
+      : await this.bookingReads.page(owner, scope, cursor);
+    const page = recurring ?? bookings!;
     session.bookingRead = {
-      page: { scope, items: page.items, recurringItems: recurring?.recurringItems,
+      page: { scope, items: page.items, driverItems: bookings?.driverItems, recurringItems: recurring?.recurringItems,
         next: page.cursor ? { id: randomUUID(), cursor: page.cursor } : undefined },
     };
     return {
       label: consent ? 'Đồng ý' : 'Xem thêm',
       reply: recurring?.reply ?? (scope === 'UPCOMING'
-        ? (page.items.length ? 'Đây là các đặt chỗ sắp tới của bạn.' : 'Bạn chưa có đặt chỗ sắp tới.')
-        : (page.items.length ? 'Đây là lịch sử đặt chỗ của bạn.' : 'Bạn chưa có lịch sử đặt chỗ.')),
+        ? (page.items.length || bookings?.driverItems?.length ? 'Đây là các chuyến sắp tới của bạn.' : 'Bạn chưa có chuyến sắp tới.')
+        : (page.items.length || bookings?.driverItems?.length ? 'Đây là lịch sử chuyến đi của bạn.' : 'Bạn chưa có lịch sử chuyến đi.')),
     };
   }
 }

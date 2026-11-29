@@ -1,7 +1,7 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 
-const intents = ['SEARCH_TRIPS', 'VIEW_UPCOMING', 'VIEW_HISTORY', 'VIEW_RECURRING', 'APP_HELP', 'RESULT_DETAILS'] as const;
+const intents = ['SEARCH_TRIPS', 'VIEW_UPCOMING', 'VIEW_HISTORY', 'VIEW_RECURRING', 'APP_HELP', 'RESULT_DETAILS', 'PUBLISH_TRIP', 'DRIVER_SUMMARY'] as const;
 const resultFields = ['PICKUP', 'TIME', 'DIFFERENCE'] as const;
 export type AssistantResultQuestion = { number?: number; fields: (typeof resultFields[number])[] };
 const helpTopics = ['OVERVIEW', 'BOOKING', 'APPROVAL', 'RECURRING', 'COST_SHARING', 'PLATFORM_FEE',
@@ -25,13 +25,26 @@ export interface InterpretationInput {
   activeIntent?: AssistantIntent;
   pendingField?: AssistantField;
   draft?: AssistantDraftPatch;
+  publicationDraft?: PublicationPatch;
   currentResults?: { number: number; pickupTime: string; driverName?: string }[];
   recentUserTurns?: string[];
   lastDiscussedResult?: number;
 }
 
+export interface PublicationPatch {
+  origin?: string;
+  destination?: string;
+  departure?: string;
+  vehicle?: string;
+  seats?: number;
+  rate?: number;
+  approval?: 'MANUAL' | 'AUTOMATIC';
+  luggage?: 'NONE' | 'SMALL' | 'MEDIUM' | 'LARGE';
+  notes?: string;
+}
+
 export type InterpretationResult =
-  | { status: 'INTERPRETED'; intent: Exclude<AssistantIntent, 'APP_HELP' | 'RESULT_DETAILS'>; patch: AssistantDraftPatch }
+  | { status: 'INTERPRETED'; intent: Exclude<AssistantIntent, 'APP_HELP' | 'RESULT_DETAILS'>; patch: AssistantDraftPatch; publicationPatch?: PublicationPatch }
   | { status: 'INTERPRETED'; intent: 'RESULT_DETAILS'; resultQuestion: AssistantResultQuestion }
   | { status: 'INTERPRETED'; intent: 'APP_HELP'; helpTopic: AssistantHelpTopic }
   | { status: 'AMBIGUOUS'; reason: typeof reasons[number]; patch?: AssistantDraftPatch }
@@ -59,6 +72,24 @@ function readResult(value: unknown): InterpretationResult {
   if (!object(value)) return unavailable;
   const patch = value.patch ?? {};
   if (!object(patch)) return unavailable;
+  const publicationPatch = value.publicationPatch;
+  if (publicationPatch !== undefined && publicationPatch !== null) {
+    const publicationChecks: Record<keyof PublicationPatch, (field: unknown) => boolean> = {
+      origin: field => boundedText(field, 120),
+      destination: field => boundedText(field, 120),
+      departure: field => typeof field === 'string' && /^\d{2}\/\d{2}\/\d{4} \d{2}:\d{2}$/.test(field),
+      vehicle: field => boundedText(field, 120),
+      seats: field => integer(field, 1, 8),
+      rate: field => integer(field, 1, 1000000),
+      approval: field => field === 'MANUAL' || field === 'AUTOMATIC',
+      luggage: field => ['NONE', 'SMALL', 'MEDIUM', 'LARGE'].some(choice => field === choice),
+      notes: field => boundedText(field, 500),
+    };
+    if (value.status !== 'INTERPRETED' || value.intent !== 'PUBLISH_TRIP' || !object(publicationPatch) ||
+        !Object.entries(publicationPatch).every(([key, field]) => field === null ||
+          (Object.prototype.hasOwnProperty.call(publicationChecks, key) &&
+          publicationChecks[key as keyof PublicationPatch](field)))) return unavailable;
+  }
   if (!Object.entries(patch).every(([key, field]) =>
     Object.prototype.hasOwnProperty.call(checks, key) &&
     checks[key as keyof AssistantDraftPatch](field))) return unavailable;
@@ -82,7 +113,7 @@ function readResult(value: unknown): InterpretationResult {
     }
     if (value.helpTopic !== undefined) return unavailable;
     if (intent && (intent === 'SEARCH_TRIPS' || Object.keys(patch).length === 0)) {
-      return { status: 'INTERPRETED', intent, patch };
+      return { status: 'INTERPRETED', intent, patch, publicationPatch: publicationPatch as PublicationPatch | undefined };
     }
   }
   if (value.intent !== undefined || value.helpTopic !== undefined || value.resultQuestion !== undefined) return unavailable;
@@ -98,24 +129,37 @@ function readResult(value: unknown): InterpretationResult {
 
 @Injectable()
 export class AssistantInterpretationClient {
+  private readonly logger = new Logger(AssistantInterpretationClient.name);
+
   constructor(private readonly config: ConfigService) {}
 
   async interpret(input: InterpretationInput): Promise<InterpretationResult> {
     const base = this.config.get<string>('ASSISTANT_INTERPRETER_URL');
     const secret = this.config.get<string>('ASSISTANT_INTERNAL_SECRET');
-    if (!base || !secret || secret.length < 32) return unavailable;
+    if (!base || !secret || secret.length < 32) {
+      this.logger.warn('Assistant interpreter configuration is missing or invalid');
+      return unavailable;
+    }
     try {
       const endpoint = new URL('/internal/v1/interpret', base);
       if (!['http:', 'https:'].includes(endpoint.protocol)) return unavailable;
       const response = await fetch(endpoint.href, {
         method: 'POST',
         redirect: 'error',
-        signal: AbortSignal.timeout(8000),
+        signal: AbortSignal.timeout(24000),
         headers: { 'content-type': 'application/json', 'x-assistant-service-key': secret },
         body: JSON.stringify(input),
       });
-      return response.ok ? readResult(await response.json()) : unavailable;
-    } catch {
+      if (!response.ok) {
+        this.logger.warn(`Assistant interpreter returned HTTP ${response.status}`);
+        return unavailable;
+      }
+      const result = readResult(await response.json());
+      if (result.status === 'UNAVAILABLE') this.logger.warn('Assistant interpreter returned an unavailable or invalid result');
+      return result;
+    } catch (error) {
+      const cause = error instanceof Error ? (error as Error & { cause?: NodeJS.ErrnoException }).cause : undefined;
+      this.logger.warn(`Assistant interpreter request failed (${cause?.code ?? (error instanceof Error ? error.name : 'unknown')})`);
       return unavailable;
     }
   }

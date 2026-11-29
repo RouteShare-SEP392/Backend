@@ -22,12 +22,12 @@ export class AssistantPolicyService {
   constructor(private readonly settings: SettingsService) {}
 
   async answer(text?: string): Promise<string | undefined> {
-    const question = text?.normalize('NFC').toLocaleLowerCase('vi').trim().replace(/[.!?]+$/, '');
+    const question = text?.normalize('NFC').toLocaleLowerCase('vi').trim().replace(/[.!?]+$/, '').trim();
     if (!question) return;
     if (/^(?:chuyến đi định kỳ là gì|chuyến định kỳ là gì|đăng ký định kỳ là gì)$/.test(question)) {
       return this.answerTopic('RECURRING');
     }
-    const topic = /^(?:(?:cho mình hỏi|cho tôi hỏi)\s+)?(phí nền tảng|bán kính tìm chuyến|thời gian chờ tối đa tại điểm dừng|thời gian đăng chuyến tối thiểu)\s*(?:(?:hiện tại|mặc định|tối đa)\s*)?(?:(?:là\s*)?bao nhiêu)?$/.exec(question)?.[1];
+    const topic = /^(?:(?:còn|cho mình hỏi|cho tôi hỏi)\s+)?(phí nền tảng|bán kính tìm chuyến|thời gian chờ tối đa tại điểm dừng|thời gian đăng chuyến tối thiểu)\s*(?:(?:hiện tại|mặc định|tối đa)\s*)?(?:(?:là\s*)?bao nhiêu)?$/.exec(question)?.[1];
     if (!topic) return;
     return this.answerTopic(settingsTopics[topic]);
   }
@@ -48,7 +48,7 @@ export class AssistantPolicyService {
           hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
         }).formatToParts(updated);
         const part = (type: Intl.DateTimeFormatPartTypes) => parts.find(value => value.type === type)?.value;
-        return `Nguồn: cấu hình RouteShare. Cập nhật lần cuối lúc ${part('hour')}:${part('minute')}, ${part('day')} Th${part('month')} ${part('year')} (giờ Việt Nam).`;
+        return `Nguồn: cấu hình RouteShare. Cập nhật lúc ${part('hour')}:${part('minute')}, ${part('day')} Th${part('month')} ${part('year')}.`;
       };
       switch (topic) {
         case 'PLATFORM_FEE':

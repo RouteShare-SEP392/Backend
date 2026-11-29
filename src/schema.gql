@@ -291,6 +291,7 @@ type AssistantBookingCardView {
 }
 
 type AssistantBookingReadPage {
+  driverItems: [AssistantDriverTripCardView!]
   items: [AssistantBookingCardView!]!
   nextId: ID
   recurringItems: [AssistantRecurringCardView!]
@@ -313,12 +314,51 @@ type AssistantConversation {
   bookingReadPage: AssistantBookingReadPage
   bookingReadPrompt: AssistantBookingReadPrompt
   choiceId: ID
+  chooseTripRole: Boolean
   criteria: AssistantSearchCriteria
+  destination: String
   id: ID!
   messages: [AssistantChatMessage!]!
   placeChoices: [PlaceResult!]
+  publicationPreview: AssistantPublicationPreview
   resultSetId: ID
   results: [AssistantTripMatch!]
+}
+
+type AssistantDriverTripCardView {
+  departureTime: String!
+  destinationLabel: String!
+  isRecurringTrip: Boolean!
+  originLabel: String!
+  seatsOffered: Int!
+  status: String
+  tripId: ID!
+}
+
+type AssistantPublicationPreview {
+  costPerKm: Float!
+  departureTime: DateTime!
+  destination: String!
+  destinationPoint: RoutePoint!
+  estimatedArrivalTime: DateTime!
+  id: ID!
+  instantBooking: Boolean!
+  luggage: LuggageCapacity!
+  notes: String
+  origin: String!
+  originPoint: RoutePoint!
+  route: ComputedTripRoute!
+  seats: Int!
+  stops: [ScheduledTripStop!]!
+  vehicle: String!
+  vehicleId: ID
+  waypoints: [AssistantPublicationStop!]
+}
+
+type AssistantPublicationStop {
+  label: String!
+  latitude: Float!
+  longitude: Float!
 }
 
 type AssistantRecurringCardView {
@@ -375,6 +415,8 @@ input AssistantTurnInput {
   conversationId: ID!
   messageId: ID!
   placeId: String
+  publicationPreviewId: ID
+  publicationStop: TripStopInput
   text: String
 }
 
@@ -623,6 +665,25 @@ input CompleteGoogleOnboardingInput {
   otp: String!
   phone: String!
   tempToken: String!
+}
+
+type ComputedTripRoute {
+  """Tổng quãng đường (km)"""
+  distanceKm: Float!
+
+  """Tổng quãng đường (mét)"""
+  distanceMeters: Int!
+
+  """Thời gian dự kiến (phút)"""
+  durationMinutes: Int!
+
+  """Thời gian dự kiến (giây)"""
+  durationSeconds: Int!
+  legs: [RouteLegData!]!
+  points: [RoutePoint!]!
+
+  """Chuỗi polyline mã hoá tọa độ lộ trình"""
+  polyline: String!
 }
 
 type ComputedRoute {
@@ -969,6 +1030,7 @@ type Mutation {
   """Hoàn tất liên kết số điện thoại cho tài khoản Google"""
   completeGoogleOnboarding(input: CompleteGoogleOnboardingInput!): AuthResponse!
   completeTrip(tripId: ID!): Boolean!
+  confirmAssistantPublication(id: ID!): ID!
   confirmBooking(id: ID!): BookingDto!
   confirmBookingReceipt(bookingId: ID!): BookingSettlementDto!
   createBooking(input: CreateBookingInput!): BookingDto!
@@ -993,6 +1055,7 @@ type Mutation {
   markNotificationRead(id: ID!): InboxNotification!
   openAssistantConversation: AssistantConversation!
   prepareRecurringCancellation(enrollmentId: ID!): RecurringCancellationPreviewView!
+  previewAssistantPublication(input: CreateTripInput!): AssistantPublicationPreview!
   proposeEarlyDropoff(bookingId: ID!, latitude: Float!, longitude: Float!, reason: String): EarlyDropoffQuoteDto!
   publishRecurringBatch(input: PublishRecurringBatchInput!): RecurringBatchResult!
   publishSupportCaseResult(id: ID!, internalNote: String, response: String!): AdminSupportCase!

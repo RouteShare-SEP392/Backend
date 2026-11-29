@@ -91,8 +91,21 @@ export class AssistantSearchService {
   }
 
   async progress(owner: string, draft: AssistantDraftPatch, state: AssistantSearchState, now = Date.now()): Promise<SearchProgress> {
-    if (!draft.pickupText) return { reply: 'Bạn muốn đón ở đâu?', pendingField: 'PICKUP' };
-    if (!draft.destinationText) return { reply: 'Bạn muốn đến đâu?', pendingField: 'DESTINATION' };
+    const departure = state.resolvedDeparture?.text === draft.departureText
+      ? state.resolvedDeparture?.epoch : departureEpoch(draft.departureText, now);
+    const missing: [AssistantField, string][] = [];
+    if (!draft.pickupText) missing.push(['PICKUP', 'điểm đón']);
+    if (!draft.destinationText) missing.push(['DESTINATION', 'điểm đến']);
+    if (!departure || departure <= now || departure >= tripHorizon(now).end) {
+      missing.push(['DEPARTURE', 'ngày và giờ đi']);
+    }
+    if (!draft.seatsNeeded) missing.push(['SEATS', 'số ghế']);
+    if (missing.length) {
+      return {
+        reply: `Để tìm chuyến, bạn cho mình biết ${missing.map(([, label]) => label).join(', ')} nhé.`,
+        pendingField: missing[0][0],
+      };
+    }
     if (state.choice) return this.choices(state.choice);
     for (const field of ['PICKUP', 'DESTINATION'] as const) {
       if (state.confirmed[field]) continue;
@@ -105,14 +118,7 @@ export class AssistantSearchService {
       state.choice = { id: randomUUID(), field, options: candidates };
       return this.choices(state.choice);
     }
-    const departure = state.resolvedDeparture?.text === draft.departureText
-      ? state.resolvedDeparture?.epoch : departureEpoch(draft.departureText, now);
-    if (!departure || departure <= now || departure >= tripHorizon(now).end) return {
-      reply: 'Bạn muốn đi ngày nào, lúc mấy giờ?',
-      pendingField: 'DEPARTURE',
-    };
     state.resolvedDeparture = { text: draft.departureText, epoch: departure };
-    if (!draft.seatsNeeded) return { reply: 'Bạn cần bao nhiêu ghế?', pendingField: 'SEATS' };
     const { PICKUP: origin, DESTINATION: destination } = state.confirmed;
     const point = ({ latitude, longitude }: ConfirmedPlace) => ({ latitude, longitude });
     const matches = await this.trips.search({
