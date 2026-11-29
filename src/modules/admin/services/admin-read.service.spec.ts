@@ -30,7 +30,19 @@ describe('Admin read boundary', () => {
     const result = await service.records('bookings', { page: 2, pageSize: 10, search });
     expect(transaction).toHaveBeenCalledWith('REPEATABLE READ', expect.any(Function));
     expect(query.mock.calls[1][0]).not.toContain(search);
-    expect(query.mock.calls[1][1]).toEqual([`%${search}%`, 10, 10]);
+    expect(query.mock.calls[1][1]).toEqual([search, 10, 10]);
     expect(result).toEqual({ total: 1, items: [{ id: 'record' }], page: 2, pageSize: 10 });
+  });
+});
+
+describe('AdminReadService verification counts', () => {
+  it('returns a count-only projection without loading verification entities', async () => {
+    const query = jest.fn().mockResolvedValue([{ drivers: 12, vehicles: 3 }]);
+    const service = new AdminReadService({ query } as unknown as DataSource);
+
+    await expect(service.verificationCounts()).resolves.toEqual({ drivers: 12, vehicles: 3 });
+    expect(query).toHaveBeenCalledTimes(1);
+    expect(query.mock.calls[0][0]).toContain('count(*)');
+    expect(query.mock.calls[0][0]).not.toContain('document_number');
   });
 });
