@@ -6,6 +6,7 @@ import {
 } from "@nestjs/common";
 import { isUUID } from "class-validator";
 import { DataSource, EntityManager } from "typeorm";
+import { StorageService } from "../../../core/storage/storage.service";
 import {
   AdminSupportCase,
   SubmitSupportCaseInput,
@@ -34,32 +35,42 @@ export class SupportCaseService {
   constructor(
     private readonly db: DataSource,
     private readonly catalog: SupportCatalogService,
+    private readonly storage: StorageService,
   ) {}
 
   async submit(actor: string, input: SubmitSupportCaseInput) {
     const answer = this.text(input.answer, false);
     const { bookingId, tripId, issueKey, clientRequestId } = input;
+    const photoKeys = (input.photoKeys ?? []).map((key) =>
+      this.storage.normalizeOwnedKey(key, actor, "SUPPORT_PHOTO"),
+    );
+    if (photoKeys.length > 3 || new Set(photoKeys).size !== photoKeys.length) {
+      throw new BadRequestException("Chỉ gửi tối đa 3 ảnh khác nhau.");
+    }
     if (!isUUID(clientRequestId) || !/^[a-z0-9_]{1,80}$/.test(issueKey)) {
       throw new BadRequestException("Yêu cầu hỗ trợ không hợp lệ.");
     }
     return this.db.transaction(async (manager) => {
       await this.lockReporter(manager, actor);
-      const [previous]: Array<StoredCase & { requestAnswer: string }> =
-        await manager.query(
-          `WITH matched AS (
-          SELECT c.*, c.answer AS request_answer FROM support_cases c WHERE c.reporter_id = $1 AND c.client_request_id = $2
+      const [previous]: Array<
+        StoredCase & { requestAnswer: string; requestPhotoKeys: string[] }
+      > = await manager.query(
+        `WITH matched AS (
+          SELECT c.*, c.answer AS request_answer, c.photo_keys AS request_photo_keys FROM support_cases c WHERE c.reporter_id = $1 AND c.client_request_id = $2
           UNION ALL
-          SELECT c.*, r.answer AS request_answer FROM support_case_request_aliases r JOIN support_cases c ON c.id = r.case_id
+          SELECT c.*, r.answer AS request_answer, '{}'::text[] AS request_photo_keys FROM support_case_request_aliases r JOIN support_cases c ON c.id = r.case_id
           WHERE r.reporter_id = $1 AND r.client_request_id = $2
-        ) SELECT ${CASE_FIELDS}, request_answer AS "requestAnswer" FROM matched`,
-          [actor, clientRequestId],
-        );
+        ) SELECT ${CASE_FIELDS}, request_answer AS "requestAnswer", request_photo_keys AS "requestPhotoKeys" FROM matched`,
+        [actor, clientRequestId],
+      );
       if (previous) {
         if (
           previous.bookingId !== (bookingId ?? null) ||
           previous.tripId !== (tripId ?? null) ||
           previous.originalIssueKey !== issueKey ||
-          previous.requestAnswer !== answer
+          previous.requestAnswer !== answer ||
+          JSON.stringify(previous.requestPhotoKeys) !==
+            JSON.stringify(photoKeys)
         ) {
           throw new ConflictException("Mã yêu cầu đã được sử dụng.");
         }
@@ -79,6 +90,11 @@ export class SupportCaseService {
         issueKey,
       );
       if (matching) {
+        if (photoKeys.length) {
+          throw new ConflictException(
+            "Đã có yêu cầu đang mở cho sự cố này. Ảnh chưa được gửi.",
+          );
+        }
         await manager.query(
           `INSERT INTO support_case_request_aliases (reporter_id, client_request_id, case_id, answer)
            VALUES ($1,$2,$3,$4)`,
@@ -92,11 +108,14 @@ export class SupportCaseService {
           "Vui lòng chọn vấn đề và điền thông tin cần thiết.",
         );
       }
+      await Promise.all(
+        photoKeys.map((key) => this.storage.validateSupportPhoto(key, actor)),
+      );
       const [created]: StoredCase[] = await manager.query(
         `INSERT INTO support_cases
            (reporter_id, client_request_id, booking_id, trip_id, original_issue_key, handling_issue_key,
-            issue_label, prompt, answer, priority)
-         VALUES ($1,$2,$3,$4,$5,$5,$6,$7,$8,$9)
+            issue_label, prompt, answer, priority, photo_keys)
+         VALUES ($1,$2,$3,$4,$5,$5,$6,$7,$8,$9,$10)
          RETURNING ${CASE_FIELDS}`,
         [
           actor,
@@ -108,6 +127,7 @@ export class SupportCaseService {
           issue.prompt,
           answer,
           issue.priority,
+          photoKeys,
         ],
       );
       return created;
@@ -121,7 +141,29 @@ export class SupportCaseService {
        WHERE case_id = $1 AND kind = 'RESOLVED' ORDER BY id DESC`,
       [id],
     );
-    return found;
+    return {
+      ...found,
+      photoUrls: await this.photoUrls(this.db.manager, id, actor),
+    };
+  }
+
+  async photoUrls(
+    manager: EntityManager,
+    id: string,
+    actor: string,
+    assignedAdmin = false,
+  ) {
+    const [row]: { photoKeys: string[]; reporterId: string }[] =
+      await manager.query(
+        `SELECT photo_keys AS "photoKeys", reporter_id AS "reporterId" FROM support_cases
+       WHERE id = $1 AND CASE WHEN $3::boolean THEN assigned_admin_id = $2 ELSE reporter_id = $2 END`,
+        [id, actor, assignedAdmin],
+      );
+    return Promise.all(
+      (row?.photoKeys ?? []).map((key) =>
+        this.storage.getReadSasUrl(key, row.reporterId, "SUPPORT_PHOTO"),
+      ),
+    );
   }
 
   async list(actor: string, first: number, before?: string) {
