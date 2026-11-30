@@ -97,6 +97,7 @@ import { CreateBookingChat1794902400000 } from '../src/core/database/migrations/
 import { CreateBookingIncidentReports1794902401000 } from '../src/core/database/migrations/1794902401000-CreateBookingIncidentReports';
 import { AddEnrollmentChatSubject1794902403000 } from '../src/core/database/migrations/1794902403000-AddEnrollmentChatSubject';
 import { CreateConductDecisions1795161609000 } from '../src/core/database/migrations/1795161609000-CreateConductDecisions';
+import { CreateAdminSettingChanges1795161611000 } from '../src/core/database/migrations/1795161611000-CreateAdminSettingChanges';
 import { CreateDriverFeeWallet1795161614000 } from '../src/core/database/migrations/1795161614000-CreateDriverFeeWallet';
 
 // Deliberately isolated fixture: never reads .env or connects to an application database.
@@ -249,6 +250,7 @@ beforeAll(async () => {
   const policyRunner = db.createQueryRunner();
   try {
     await new CreateConductDecisions1795161609000().up(policyRunner);
+    await new CreateAdminSettingChanges1795161611000().up(policyRunner);
     await new CreateDriverFeeWallet1795161614000().up(policyRunner);
   } finally {
     await policyRunner.release();
