@@ -1,5 +1,6 @@
+import { DriverVerificationType } from '../../drivers/enums/driver-verification-type.enum';
 import { Field, ID, InputType, Int, ObjectType } from '@nestjs/graphql';
-import { IsEnum, IsInt, IsOptional, IsString, Max, MaxLength, Min } from 'class-validator';
+import { IsDateString, IsEnum, IsInt, IsOptional, IsString, Matches, Max, MaxLength, Min } from 'class-validator';
 import { User } from '../../users/entities/user.entity';
 import { UserRole } from '../../users/enums/user-role.enum';
 import { UserStatus } from '../../users/enums/user-status.enum';
@@ -35,6 +36,14 @@ export class AdminTripPage {
   @Field(() => Int) page: number;
   @Field(() => Int) pageSize: number;
 }
+@InputType()
+export class AdminOperationalFilter {
+  @Field({ nullable: true }) @IsOptional() @IsString() @MaxLength(40) status?: string;
+  @Field({ nullable: true }) @IsOptional() @IsDateString({ strict: true })
+  @Matches(/^\d{4}-\d{2}-\d{2}$/) fromDate?: string;
+  @Field({ nullable: true }) @IsOptional() @IsDateString({ strict: true })
+  @Matches(/^\d{4}-\d{2}-\d{2}$/) throughDate?: string;
+}
 @ObjectType()
 export class AdminOperationalRecord {
   @Field(() => ID) id: string;
@@ -44,6 +53,13 @@ export class AdminOperationalRecord {
   @Field(() => String, { nullable: true }) amount: string | null;
   @Field(() => String, { nullable: true }) detail: string | null;
   @Field(() => Date) createdAt: Date;
+  @Field(() => String, { nullable: true }) platformFee?: string | null;
+  @Field(() => String, { nullable: true }) receiptAmount?: string | null;
+  @Field(() => Date, { nullable: true }) receiptAt?: Date | null;
+  @Field(() => String, { nullable: true }) receiptMethod?: string | null;
+  @Field(() => ID, { nullable: true }) tripId?: string | null;
+  @Field(() => String, { nullable: true }) pushState?: string | null;
+  @Field(() => Date, { nullable: true }) pushUpdatedAt?: Date | null;
 }
 @ObjectType()
 export class AdminOperationalPage {
@@ -74,4 +90,82 @@ export class AdminDashboardStats {
   @Field(() => Int) openViolations: number;
   @Field(() => [AdminTripStatusCount]) tripsByStatus: AdminTripStatusCount[];
   @Field(() => [AdminDailyCount]) signupsByDay: AdminDailyCount[];
+}
+
+@InputType()
+export class AdminDriverVerificationInput extends AdminPageInput {
+  @Field(() => DriverVerificationType, { nullable: true })
+  @IsOptional()
+  @IsEnum(DriverVerificationType)
+  type?: DriverVerificationType;
+}
+
+@ObjectType()
+export class AdminVerificationCounts {
+  @Field(() => Int) drivers: number;
+  @Field(() => Int) vehicles: number;
+}
+
+@ObjectType()
+export class AdminDriverVerificationSummary {
+  @Field(() => ID) id: string;
+  @Field(() => DriverVerificationType) type: DriverVerificationType;
+  @Field() ownerName: string;
+  @Field(() => Date) createdAt: Date;
+}
+
+@ObjectType()
+export class AdminVehicleVerificationSummary {
+  @Field(() => ID) id: string;
+  @Field() ownerName: string;
+  @Field() plateNumber: string;
+  @Field() make: string;
+  @Field() model: string;
+  @Field(() => Date) createdAt: Date;
+}
+
+@ObjectType()
+export class AdminDriverVerificationPage {
+  @Field(() => [AdminDriverVerificationSummary]) items: AdminDriverVerificationSummary[];
+  @Field(() => Int) total: number;
+  @Field(() => Int) page: number;
+  @Field(() => Int) pageSize: number;
+}
+
+@ObjectType()
+export class AdminVehicleVerificationPage {
+  @Field(() => [AdminVehicleVerificationSummary]) items: AdminVehicleVerificationSummary[];
+  @Field(() => Int) total: number;
+  @Field(() => Int) page: number;
+  @Field(() => Int) pageSize: number;
+}
+
+@ObjectType()
+export class AdminJourneyBooking {
+  @Field(() => ID) id: string;
+  @Field() bookingCode: string;
+  @Field() passengerName: string;
+  @Field() status: string;
+  @Field(() => Int) seats: number;
+  @Field(() => String, { nullable: true }) pickupLabel: string | null;
+  @Field(() => String, { nullable: true }) dropoffLabel: string | null;
+  @Field(() => Date, { nullable: true }) plannedPickupAt: Date | null;
+  @Field(() => Date, { nullable: true }) plannedDropoffAt: Date | null;
+  @Field(() => Date, { nullable: true }) arrivedAt: Date | null;
+  @Field(() => Date, { nullable: true }) boardedAt: Date | null;
+  @Field(() => Date, { nullable: true }) alightedAt: Date | null;
+  @Field(() => String, { nullable: true }) reasonCode: string | null;
+  @Field(() => String, { nullable: true }) explanation: string | null;
+  @Field(() => String, { nullable: true }) finalizedAmount: string | null;
+  @Field(() => String, { nullable: true }) receiptAmount: string | null;
+  @Field(() => Date, { nullable: true }) receiptAt: Date | null;
+  @Field(() => String, { nullable: true }) exemptionReason: string | null;
+}
+
+@ObjectType()
+export class AdminJourneyBookingPage {
+  @Field(() => [AdminJourneyBooking]) items: AdminJourneyBooking[];
+  @Field(() => Int) total: number;
+  @Field(() => Int) page: number;
+  @Field(() => Int) pageSize: number;
 }

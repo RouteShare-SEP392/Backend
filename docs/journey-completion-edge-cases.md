@@ -1,10 +1,8 @@
 # Kết thúc hành trình, chốt tiền và thu tiền — các tình huống đã chốt
 
-Cập nhật: **28/10/2026**.
+Mốc đối chiếu: **27/11/2026**, Backend `191a3de`.
 
-Tài liệu tổng hợp quyết định nghiệp vụ đã thống nhất cho luồng sau active trip. Dùng để đối chiếu thiết kế, triển khai và nghiệm thu; không có nghĩa các chức năng đã được tích hợp vào main hoặc chạy trên ứng dụng hiện tại.
-
-Nguồn đối chiếu: [master context](../ROUTESHARE_MASTER_CONTEXT.md), mục **Journey completion and direct collection**. Khi ghi chú cũ khác tài liệu này, áp dụng quyết định mới: **trả khách và chốt tiền trước, ghi nhận đã thu riêng**.
+Tra [bản đồ tính năng](feature-and-diagram-guide.md) để biết phạm vi xác minh và nguồn luồng. Engine ở mốc main này còn cơ chế coverage cho nghĩa vụ xuống sớm. Quy tắc sửa đổi đã duyệt áp dụng cho chuyến công bố sau release tương ứng; cần đối chiếu rollout trước khi mô tả kết quả trên app. Hai phiên bản đều giữ tiền đã chốt bất biến.
 
 ## 1. Luồng chính
 
@@ -48,29 +46,20 @@ Khách không cần bấm nút xác nhận thanh toán trên app. Chưa tích h�
 | EARLY-03 | Booking có nhiều người nhưng chỉ một người muốn xuống | Luồng hiện tại xử lý toàn bộ booking; chưa có tách nhóm hoặc sửa số ghế giữa chuyến. |
 | EARLY-04 | Điểm xuống hoặc dữ liệu chia tiền thay đổi sau khi khách đồng ý | Tạo lại số tiền/yêu cầu và lấy lại sự đồng ý. Không dùng chấp thuận cũ cho phương án đã đổi. |
 | EARLY-05 | Có khách dự kiến đón sau nhưng chưa lên xe | Không tính người đó vào mẫu số để giảm nghĩa vụ khách xuống sớm. Dùng lịch sử thực tế và những người đã lên xe ở thời điểm chốt. |
-| EARLY-06 | Khách xuống sớm đã chốt nhưng chưa trả tiền | Nghĩa vụ vẫn thuộc booking đó. Phần nghĩa vụ còn lại vẫn bù chi phí cùng đoạn đường cho người đi sau; không thu trùng vì khoản trước chưa thu được. |
-| EARLY-07 | Khách khác lên sau trên phần đường đã được nghĩa vụ trước bao phủ | Chỉ chia phần chi phí chưa được bao phủ; có thể phải trả **0 đồng**. Đây là kết quả được chấp nhận. |
-| EARLY-08 | Nghĩa vụ trước chỉ bao phủ một phần đường hoặc một phần chi phí | Chỉ bù đúng phần trùng khớp. Phần chưa được bao phủ vẫn chia cho khách thực tế đang đi. |
-| EARLY-09 | Khách trước đã thanh toán, khách sau lên xe | Không hoàn tiền khách trước, không tính lại tiền đã chốt chỉ vì có người lên sau. |
-| EARLY-10 | Khách đã xuống nhưng còn nghĩa vụ phần đường sau | Không coi khách đó vẫn đang ngồi trên xe. Tách chỗ ngồi thực tế, nghĩa vụ tiền và tiền đã thu. |
-| EARLY-11 | Mất mạng hoặc hai bên chưa thống nhất | Không âm thầm coi đã đồng ý/đã trả khách. Chỉ hoàn tất theo xác nhận hợp lệ của luồng. |
+| EARLY-06 | Xe vượt điểm yêu cầu khi chưa xác nhận | Khi progress đáng tin cậy xác nhận đã đi qua, đóng yêu cầu và mời khách chọn điểm phía trước. ALIGHT vẫn cần xác nhận. |
+| EARLY-07 | Khách đổi ý hoặc chọn điểm khác | Rút yêu cầu đang chờ. Điểm trả gốc được giữ; muốn điểm khác thì gửi yêu cầu mới. |
+| EARLY-08 | Khách khác lên sau | Engine ở mốc đối chiếu trừ coverage đã phân bổ; quy tắc sửa đổi tính phần chia bình thường của khách đi sau theo occupancy thực tế. |
+| EARLY-09 | Khách trước đã thanh toán, khách sau lên xe | Giữ số tiền đã chốt. |
+| EARLY-10 | Khách xuống nhưng còn nghĩa vụ trên đoạn sau | Occupancy thực tế kết thúc ở điểm xuống; giữ nghĩa vụ, tiền thu và sự kiện xuống xe riêng. |
+| EARLY-11 | Mất mạng hoặc chưa thống nhất | Chỉ hoàn tất khi server xác thực thao tác và đồng ý còn hiệu lực. |
 
-### Ví dụ: Y có thể đi miễn phí
-
-Giả sử đơn giá tổng phần khách chia là **10.000đ/km**, không có giảm giá; X đặt A → C dài 10 km và là khách duy nhất lúc bắt đầu.
-
-- X tự nguyện xuống ở B, cách A 4 km, đồng ý giữ nghĩa vụ A → C. Tiền X được chốt là **100.000đ**: 40.000đ phần đã đi và 60.000đ nghĩa vụ B → C.
-- Sau khi X xuống, Y lên ở B và đi đến C. Chi phí cơ sở B → C đã được nghĩa vụ của X bao phủ toàn bộ nên Y trả **0đ**.
-- X vẫn phải trả 100.000đ, kể cả lúc chốt còn **“Chưa thu”**. Tài xế thu khoản đó từ X; không chuyển 60.000đ sang Y.
-- Nếu X đã thanh toán, không hoàn lại tiền cho X khi Y lên. Y trả 0 không phát sinh thêm phí nền tảng trên phần chi phí đã được bao phủ.
-
-Ví dụ chỉ minh họa trường hợp một khách ban đầu; khi có nhiều người/ghế, chia theo từng đoạn và số người thực tế, không áp nguyên con số này cho mọi booking.
+Ví dụ dùng **phần chia cơ sở**, chưa gồm phí, giảm giá hoặc làm tròn. X đi một mình, đặt 10 km với mức 10.000đ/km và xin xuống sau 4 km. X đồng ý giữ nghĩa vụ cho 6 km còn lại; phần chia cơ sở của X là 100.000đ. Y lên sau đó và đi 6 km. Theo coverage của mốc main đối chiếu, Y có thể có phần chia cơ sở 0đ nếu đã được bao phủ toàn bộ. Theo quy tắc sửa đổi, Y là người duy nhất onboard trong 6 km nên phần chia cơ sở của Y là 60.000đ; khoản đã chốt của X vẫn giữ nguyên. Kiểm tra chính sách của chuyến trước khi chọn ví dụ.
 
 ## 5. Thu tiền và kết thúc chuyến
 
 | ID | Tình huống | Cách xử lý đã chốt |
 |---|---|---|
-| PAY-01 | Khách trả tiền mặt hoặc chuyển khoản trực tiếp | Trước mắt tài xế tự kiểm tra và xác nhận đã nhận đủ tiền. App chưa xác minh từ nhà cung cấp thanh toán. |
+| PAY-01 | Khách trả tiền mặt hoặc chuyển khoản trực tiếp | Tài xế xác nhận đã nhận đủ tiền. Với chuyển khoản, VietQR dùng snapshot tài khoản nhận, khoản đã chốt và nội dung theo booking. Tài xế đối chiếu giao dịch ngân hàng trước khi bấm xác nhận. |
 | PAY-02 | Khách nói đã chuyển nhưng tài xế chưa kiểm tra được | Chưa tự đánh dấu đã thu dựa trên lời nói hoặc trạng thái hành trình. Chờ tài xế xác nhận thực nhận. |
 | PAY-03 | Khách đã trả nhưng tài xế quên bấm | Vẫn giữ **“Chưa thu”** cho đến khi tài xế xác nhận; không tự kết luận khách có lỗi. |
 | PAY-04 | Chuyến đã kết thúc nhưng còn khoản chưa thu | Vẫn cho kết thúc về mặt vận hành khi đủ điều kiện hành trình. Giữ nguyên khoản phải thu và số tiền đã chốt. |
@@ -96,8 +85,8 @@ Kết thúc chuyến không đồng nghĩa đã thu hết tiền. Ngược lại
 
 ## 7. Phí nền tảng và phần để sau
 
-- Phí nền tảng mặc định 10%, lấy theo cấu hình và chụp mức phí khi đăng chuyến; khấu trừ từ phần tài xế nhận.
-- Phần chi phí đã được nghĩa vụ trước bao phủ không bị thu cơ sở/phí lần hai. Booking 0 đồng không có khoản thu hoặc phí giả.
+- Phí mặc định 10%, snapshot khi đăng chuyến. Cộng phí vào phần chia trước khi áp dụng ưu đãi; lịch sử tài xế tách phí và số đã thu.
+- Booking 0 đồng không tạo receipt hoặc phí giả. Coverage phụ thuộc phiên bản quyết toán; xem mục xuống sớm.
 - **Tạm hoãn luồng tài xế nộp phí nền tảng.** Chưa đưa nhắc nộp, hạn chế đăng chuyến vì nợ phí hoặc xử phạt vào phạm vi này.
 - MoMo/VNPay mới là hướng tích hợp để có thể tự kiểm tra thanh toán sau này, chưa phải lựa chọn nhà cung cấp đã triển khai.
 - Chưa có ví, giữ hộ tiền, hoàn tiền tự động, thanh toán một phần hoặc luồng xử lý tranh chấp tổng quát.

@@ -2,6 +2,7 @@ import { Injectable, CanActivate, ExecutionContext, ForbiddenException } from '@
 import { Reflector } from '@nestjs/core';
 import { GqlExecutionContext } from '@nestjs/graphql';
 import { ROLES_KEY } from '../decorators/roles.decorator';
+import { UserStatus } from '../../modules/users/enums/user-status.enum';
 import { UserRole } from '../../modules/users/enums/user-role.enum';
 
 @Injectable()
@@ -24,6 +25,11 @@ export class RolesGuard implements CanActivate {
 
     if (!user || !user.role) {
       throw new ForbiddenException('Bạn không có quyền thực hiện thao tác này.');
+    }
+
+    if (user.role === UserRole.ADMIN &&
+        (user.status === UserStatus.SUSPENDED || user.status === UserStatus.DEACTIVATED)) {
+      throw new ForbiddenException('Tài khoản quản trị này đang bị khoá.');
     }
 
     const hasRole = requiredRoles.includes(user.role);

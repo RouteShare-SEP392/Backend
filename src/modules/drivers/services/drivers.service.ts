@@ -1,6 +1,6 @@
-import { Injectable, NotFoundException, BadRequestException, Logger } from '@nestjs/common';
+import { Injectable, NotFoundException, BadRequestException, ConflictException, Logger } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository } from 'typeorm';
+import { EntityManager, Repository } from 'typeorm';
 import { ConfigService } from '@nestjs/config';
 import { StorageService } from '../../../core/storage/storage.service';
 import { DriverProfile } from '../entities/driver-profile.entity';
@@ -124,44 +124,60 @@ export class DriversService {
     adminId: string,
     input: AdminReviewDriverVerificationInput,
   ): Promise<DriverVerification> {
-    const verification = await this.driverVerificationRepo.findOne({
-      where: { id: input.verificationId },
-      relations: ['driverProfile'],
-    });
-
-    if (!verification) {
-      throw new NotFoundException('Không tìm thấy tài liệu xác thực tài xế yêu cầu.');
+    if (input.status !== VerificationStatus.APPROVED && input.status !== VerificationStatus.REJECTED) {
+      throw new BadRequestException('Trạng thái xét duyệt không hợp lệ.');
+    }
+    const rejectionReason = input.rejectionReason?.trim();
+    if (input.status === VerificationStatus.REJECTED && !rejectionReason) {
+      throw new BadRequestException('Vui lòng cung cấp lý do từ chối hồ sơ.');
     }
 
-    if (input.status === VerificationStatus.REJECTED && !input.rejectionReason) {
-      throw new BadRequestException('Vui lòng cung cấp lý do từ chối tài liệu.');
-    }
-
-    verification.status = input.status;
-    verification.rejectReason = input.status === VerificationStatus.REJECTED ? input.rejectionReason : null;
-    verification.reviewedById = adminId;
-    verification.reviewedAt = new Date();
-
-    const saved = await this.driverVerificationRepo.save(verification);
-
-    if (input.status === VerificationStatus.APPROVED) {
-      await this.checkAndPromoteDriverProfile(verification.driverProfileId);
-    } else if (input.status === VerificationStatus.REJECTED) {
-      await this.driverProfileRepo.update(verification.driverProfileId, {
-        verificationStatus: VerificationStatus.REJECTED,
-        rejectionReason: input.rejectionReason,
+    return this.driverVerificationRepo.manager.transaction(async (manager) => {
+      const documents = manager.getRepository(DriverVerification);
+      const verification = await documents.findOne({
+        where: { id: input.verificationId },
+        lock: { mode: 'pessimistic_write' },
       });
-      if (saved.driverProfile) {
-        saved.driverProfile.verificationStatus = VerificationStatus.REJECTED;
-        saved.driverProfile.rejectionReason = input.rejectionReason ?? null;
+      if (!verification) throw new NotFoundException('Không tìm thấy tài liệu xác thực tài xế yêu cầu.');
+      if (verification.status !== VerificationStatus.PENDING) {
+        throw new ConflictException('Hồ sơ đã được xử lý. Vui lòng tải lại hàng chờ.');
       }
-    }
 
-    return saved;
+      const parents = manager.getRepository(DriverProfile);
+      const driverProfile = await parents.findOne({
+        where: { id: verification.driverProfileId },
+        lock: { mode: 'pessimistic_write' },
+      });
+      if (!driverProfile) throw new NotFoundException('Không tìm thấy hồ sơ liên quan.');
+      verification.driverProfile = driverProfile;
+
+      verification.status = input.status;
+      verification.rejectReason = input.status === VerificationStatus.REJECTED ? rejectionReason : null;
+      verification.reviewedById = adminId;
+      verification.reviewedAt = new Date();
+      const saved = await documents.save(verification);
+
+      if (input.status === VerificationStatus.APPROVED) {
+        if (await this.checkAndPromoteDriverProfile(driverProfile.id, manager)) {
+          driverProfile.verificationStatus = VerificationStatus.APPROVED;
+          driverProfile.rejectionReason = null;
+        }
+      } else {
+        driverProfile.verificationStatus = VerificationStatus.REJECTED;
+        driverProfile.rejectionReason = rejectionReason ?? null;
+        await parents.update(driverProfile.id, {
+          verificationStatus: driverProfile.verificationStatus,
+          rejectionReason: driverProfile.rejectionReason,
+        });
+      }
+      return saved;
+    });
   }
 
-  async checkAndPromoteDriverProfile(driverProfileId: string): Promise<boolean> {
-    const verifications = await this.driverVerificationRepo.find({
+  async checkAndPromoteDriverProfile(driverProfileId: string, manager?: EntityManager): Promise<boolean> {
+    const documents = manager?.getRepository(DriverVerification) ?? this.driverVerificationRepo;
+    const profiles = manager?.getRepository(DriverProfile) ?? this.driverProfileRepo;
+    const verifications = await documents.find({
       where: { driverProfileId, status: VerificationStatus.APPROVED },
     });
 
@@ -169,7 +185,7 @@ export class DriversService {
     const hasLicense = verifications.some((v) => v.type === DriverVerificationType.DRIVER_LICENSE);
 
     if (hasIdCard && hasLicense) {
-      await this.driverProfileRepo.update(driverProfileId, {
+      await profiles.update(driverProfileId, {
         verificationStatus: VerificationStatus.APPROVED,
         verifiedAt: new Date(),
         rejectionReason: null,

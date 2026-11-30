@@ -2,9 +2,11 @@
 
 Chi tiết các tình huống đã chốt cho trả khách, xuống sớm, chốt tiền, thu tiền và xe hỏng: [Kết thúc hành trình — edge case](journey-completion-edge-cases.md).
 
-**Ngày tổng hợp:** 28/10/2026 · **Đối tượng:** thành viên dự án, reviewer, tester và người chuẩn bị demo.
+**Mốc đối chiếu:** 27/11/2026 · **Đối tượng:** thành viên dự án, reviewer, tester và người chuẩn bị demo.
 
 Tài liệu này gom các quy tắc và cách xử lý để tra cứu, lập test case và review. Đây không phải chứng nhận rằng mọi tình huống đã chạy thành công trên thiết bị hoặc database đang triển khai.
+
+Đọc cùng [Bản đồ tính năng và hướng dẫn dựng diagram](feature-and-diagram-guide.md) để tra GraphQL, mã xử lý, bảng và các luồng phát hành sau tháng 10.
 
 ## Cách đọc trạng thái
 
@@ -16,7 +18,7 @@ Tài liệu này gom các quy tắc và cách xử lý để tra cứu, lập te
 | **Thiết kế / chưa đủ luồng** | Mới có quy tắc, schema hoặc một phần xử lý; không giới thiệu là tính năng dùng được trọn vẹn. |
 | **Chưa hỗ trợ / cần chốt** | Không tự suy diễn hành vi khi chưa có quyết định hoặc triển khai. |
 
-**Thứ tự ưu tiên:** quyết định mới nhất trong master context và thiết kế đã duyệt > ghi chú cũ. Đặc biệt, luồng trả khách mới là **ALIGHT + chốt tiền → thông báo số tiền → xác nhận đã thu riêng**, thay cho ghi chú cũ yêu cầu thanh toán trước ALIGHT.
+**Thứ tự ưu tiên:** mã nguồn, GraphQL và migration tại commit được trích dẫn chứng minh hành vi triển khai. Master context và thiết kế mô tả quy tắc đã duyệt. Dùng bằng chứng nghiệm thu riêng khi mô tả trạng thái triển khai thực tế. Đặc biệt, luồng trả khách mới là **ALIGHT + chốt tiền → thông báo số tiền → xác nhận đã thu riêng**, thay cho ghi chú cũ yêu cầu thanh toán trước ALIGHT.
 
 ## 1. Nguyên tắc sản phẩm
 
@@ -147,36 +149,29 @@ PIN server lưu tại `boarding:code:<bookingId>` trong Redis dưới dạng `<g
 
 | ID | Tình huống / edge case | Cách xử lý / ràng buộc | Trạng thái |
 |---|---|---|---|
-| FARE-01 | Tính chi phí chặng | Chia tổng passenger-shared cost cho các booking đã BOARD theo số chỗ cố định trên interval liên quan; tài xế không nằm trong mẫu số. | Nền tảng có code; bản mở rộng đang triển khai |
+| FARE-01 | Tính chi phí chặng | Chia tổng passenger-shared cost cho các booking đã BOARD theo số chỗ cố định trên interval liên quan; tài xế không nằm trong mẫu số. | Có code / chờ xác minh triển khai |
 | FARE-02 | Chặng không có khách / booking vắng hoàn toàn | Không tính phí hành trình cho khách vắng, không chia cho 0. Chỉ phê duyệt booking chưa đủ điều kiện chia chi phí thực tế. | Có nền tảng / chờ native |
 | FARE-03 | Ghép khách không overlap | Không chia tiền cho khách ở chặng họ không đi; không tính occupancy toàn chuyến làm mẫu số chung. | Có nền tảng / chờ native |
-| FARE-04 | Làm tròn tiền | Dùng đơn vị tiền chính xác và phân bổ xác định; không để tổng chia bị sai do cộng số thực tùy tiện. | Có nền tảng; tiếp tục kiểm chứng bản mới |
-| FARE-05 | Admin đổi phí sau khi trip đăng | Phí nền tảng mặc định 10%, snapshot khi đăng; không sửa ngược trip đã có. Phí bị trừ khỏi thu nhập tài xế. | Có luồng |
+| FARE-04 | Làm tròn tiền | Dùng đơn vị tiền chính xác và phân bổ xác định; không để tổng chia bị sai do cộng số thực tùy tiện. | Có code và snapshot chính sách |
+| FARE-05 | Admin đổi phí sau khi trip đăng | Phí nền tảng mặc định 10%, snapshot khi đăng; không sửa ngược trip đã có. Cộng phí vào phần chia trước khi áp dụng ưu đãi khách quen; lịch sử tài xế tách số đã thu và phí nền tảng. | Có luồng |
 | FARE-06 | Retry hoàn tất sau timeout | Refetch state chính thức; không tạo ALIGHT/hoàn tất/thu tiền hai lần hoặc suy ra thành công ở FE. | Dev / chờ native |
 
-### 9.2 Quy tắc mới nhất đã chốt ngày 28/10 — chưa coi là hoàn tất
+### 9.2 Chốt tiền, thu tiền và ngoại lệ
 
-Các dòng dưới đây thuộc thiết kế hoàn tất hành trình được duyệt. Workspace đang có thay đổi implementation chưa commit; tài liệu không xác nhận chúng đã qua toàn bộ test, đã chạy migration hoặc đã xuất hiện trên app.
+| ID | Tình huống | Hành vi |
+|---|---|---|
+| SETTLE-01 | Trả khách | Ghi ALIGHT và chốt tiền trong giao dịch; thu hồi tracking và thông báo số tiền. |
+| SETTLE-02 | Chưa thu khi đi hết tuyến | Cho hoàn tất hành trình khi các mốc vận hành đã xong. Tài xế chủ chuyến có thể xác nhận đã thu sau đó. |
+| SETTLE-03 | Khách trả bằng tiền mặt hoặc chuyển khoản | Tài xế xác nhận đã nhận bằng phương thức tương ứng. QR và nội dung chuyển khoản giúp khách thực hiện chuyển khoản trực tiếp. |
+| SETTLE-04 | Khách muốn xuống sớm | Khách chọn điểm hợp lệ phía trước và đồng ý khoản phải trả. Một yêu cầu đang mở mỗi booking; có thể rút trước khi tài xế xác nhận. Nếu số tiền thay đổi, cần đồng ý lại. |
+| SETTLE-05 | Xe đi qua điểm xin xuống | Đóng yêu cầu theo tiến độ đáng tin cậy. Khách có thể chọn điểm mới phía trước; sự kiện ALIGHT vẫn cần tài xế xác nhận. |
+| SETTLE-06 | Tính phần đường còn lại khi xuống sớm | Với chính sách sửa đổi, tính đến điểm trả đã đặt. Phần còn lại dùng booking đang xuống và các booking đang onboard có khoảng đường đặt chồng lấn tại thời điểm xác nhận. Khách lên sau chia theo số ghế onboard thực tế lúc họ đi. Engine trên main ở mốc đối chiếu còn áp dụng coverage; xem phiên bản và rollout khi giải thích chuyến cụ thể. |
+| SETTLE-07 | Xe hỏng | Miễn tiền cho booking đang onboard; khách chưa BOARD không phát sinh tiền hành trình. Giữ khoản đã chốt của khách đã xuống, kể cả khi chưa thu. |
+| SETTLE-08 | Giá cuối bằng 0 hoặc khoản được miễn | Không tạo receipt giả. Sự kiện xuống xe vẫn được ghi nhận theo luồng áp dụng. |
+| SETTLE-09 | Mất phản hồi khi thao tác | Đọc lại trạng thái từ server và dùng đường retry của thao tác. Báo đã thu hoặc đã xuống sau khi có kết quả chính thức. |
+| SETTLE-10 | Làm tròn | Booking mới snapshot quy tắc làm tròn đến 100 VND sau phí và giảm giá; giữ giá trị đã chốt của booking lịch sử. |
 
-| ID | Tình huống / edge case | Quy tắc được duyệt | Trạng thái |
-|---|---|---|---|
-| SETTLE-01 | Tài xế xác nhận “Trả khách” bình thường | Ghi ALIGHT ngay, chốt tiền booking và gửi số tiền phải trả cho khách; thu hồi tracking. Không chờ thu tiền mới ghi nhận đã xuống xe. | Đang triển khai |
-| SETTLE-02 | Tài xế đã nhận tiền | Owner driver xác nhận “Đã thanh toán” riêng; lưu người xác nhận/thời gian, không ALIGHT lại hoặc tính lại giá. | Đang triển khai |
-| SETTLE-03 | Khách tự bấm đã trả / tài xế chưa xác nhận | Khách không có nút demo tự đánh dấu đã thanh toán. Chỉ xác nhận của tài xế chủ chuyến hoặc provider hợp lệ mới chứng minh receipt. | Đang triển khai / provider tương lai |
-| SETTLE-04 | Còn khoản “Chưa thu” khi hết chuyến | Cho hoàn tất khi nghiệp vụ vận hành đã xong. Giữ tiền đã chốt; owner có thể xác nhận thu ở chi tiết chuyến đã kết thúc. Không khôi phục GPS. | Đang triển khai |
-| SETTLE-05 | Đã trả khách nhưng tài xế quên ghi đã thu | Không tự kết luận khách không trả, không tự phạt/miễn nợ; giữ trạng thái chờ xác nhận. | Quy tắc đã chốt |
-| SETTLE-06 | Khách tự nguyện xuống sớm | Cần đồng ý với điểm xuống, số tiền và nghĩa vụ trên phần tuyến còn lại đã đặt, cộng xác nhận xuống xe của tài xế. Không giả đồng ý từ GPS hoặc mất mạng. | Đang triển khai |
-| SETTLE-07 | Khoản xuống sớm đã được chốt, sau đó có khách khác lên | Không tính lại khoản đã chốt. Nghĩa vụ đã chốt bù chi phí interval còn lại; người lên sau chỉ chia phần chi phí chưa được bù. | Đang triển khai |
-| SETTLE-08 | Nghĩa vụ xuống sớm chưa được thu | Vẫn được dùng làm coverage theo thiết kế; đòi tiền từ booking gốc, không đẩy nợ sang khách đang đi. | Đang triển khai |
-| SETTLE-09 | Booking được coverage toàn bộ, tiền bằng 0 | Hiện “Không cần thanh toán”, không tạo receipt giả/không gọi provider, không thu thêm phí nền tảng trùng; vẫn cần driver xác nhận ALIGHT. | Đang triển khai |
-| SETTLE-10 | Tài xế ép khách xuống | Không tự gắn nhãn tự nguyện để tính nghĩa vụ phần tuyến còn lại; cần luồng xác minh riêng, giữ an toàn vật lý. | Ranh giới đã chốt / xử lý ngoại lệ cần chốt |
-| SETTLE-11 | Xe hỏng buộc dừng chuyến | Khách còn onboard được miễn phí booking; khách chưa BOARD không nợ tiền chuyến. Lưu bằng chứng và thông báo, không tự kết luận lỗi tài xế. | Đang triển khai |
-| SETTLE-12 | Xe hỏng sau khi khách khác đã ALIGHT | Giữ nguyên tiền đã chốt và receipt/receivable của khách đã xuống, kể cả “Chưa thu”. Không tự hoàn tiền hoặc xóa nợ. | Đang triển khai |
-| SETTLE-13 | Lỗi giữa ghi ALIGHT, chốt tiền và thông báo | Cùng transaction: rollback toàn bộ nếu tính tiền/ghi dữ liệu lỗi. Không có ALIGHT chính thức nhưng thiếu tiền chốt tương ứng trong operation mới. | Thiết kế; cần regression/native acceptance |
-| SETTLE-14 | Mất kết nối lúc đồng ý xuống sớm / báo xe hỏng | Không ghi thành công chỉ ở client, không bịa đồng ý/vị trí/receipt. Refetch kết quả server; an toàn xuống xe không phụ thuộc app. | Thiết kế; cần regression/native acceptance |
-| SETTLE-15 | Driver chưa nộp phí nền tảng | Không chặn hoàn tất hành trình. Thu tiền khách và đối soát phí là hai luồng riêng. | Đã chốt; remittance hoãn |
-
-Không có ví nội bộ/escrow. Thanh toán MoMo/VietQR tích hợp cần xác minh qua provider; không tuyên bố đã tích hợp chỉ vì có bảng payments trong DBML. Weekly fee reconciliation là hướng tương lai: tuần thứ Hai–Chủ nhật, chốt thứ Hai 00:00, hạn cuối thứ Tư theo giờ Việt Nam; chưa triển khai thu phí/nhắc nợ/chế tài quá hạn trong scope hiện hành.
+Xem [luồng thanh toán VietQR và sơ đồ](feature-and-diagram-guide.md#f08--trả-khách-xuống-sớm-và-thu-tiền). Phí nền tảng trong breakdown, việc tài xế xác nhận đã thu và việc nộp phí về nền tảng là các nghiệp vụ riêng. Nộp phí, ví nội bộ, escrow và đối soát qua provider nằm ngoài luồng hiện hành.
 
 ## 10. Đánh giá tài xế / khách
 

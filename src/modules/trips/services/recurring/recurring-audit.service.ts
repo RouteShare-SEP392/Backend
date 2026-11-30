@@ -43,6 +43,11 @@ export class RecurringAuditService {
       ${where.length?'WHERE '+where.join(' AND '):''} ORDER BY c.created_at DESC,c.id DESC LIMIT $1`
       :`SELECT ${common},c.enrollment_id AS "enrollmentId",c.actor_id AS "actorId",u.full_name AS "actorName",c.operation,
         c.before_values::text AS "beforeJson",c.after_values::text AS "afterJson",c.result::text AS "resultJson",
+        c.before_values->>'status' AS "previousStatus",c.after_values->>'status' AS "nextStatus",
+        CASE WHEN jsonb_typeof(c.after_values#>'{approvedScope,weekdays}')='array'
+          THEN c.after_values#>'{approvedScope,weekdays}' END AS "approvedWeekdays",
+        CASE WHEN jsonb_typeof(c.after_values->'pendingWeekdays')='array'
+          THEN c.after_values->'pendingWeekdays' END AS "pendingWeekdays",
         jsonb_build_object('scope','ENROLLMENT','inboxCount',counts."inboxCount",'readCount',counts."readCount",'providerAcceptedCount',counts."providerAcceptedCount") AS notices
       FROM recurring_trip_enrollment_changes c JOIN recurring_trip_enrollments e ON e.id=c.enrollment_id
       JOIN recurring_trip_templates t ON t.id=e.template_id JOIN users u ON u.id=c.actor_id

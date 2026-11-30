@@ -51,6 +51,12 @@ describe('DriversService', () => {
       save: jest.fn((entity) => Promise.resolve(entity)),
     };
 
+    driverVerificationRepo.manager = {
+      transaction: async (run: (manager: unknown) => Promise<unknown>) => run({
+        getRepository: (entity: unknown) => entity === DriverVerification ? driverVerificationRepo : driverProfileRepo,
+      }),
+    };
+
     configService = {
       get: jest.fn((key: string, defaultValue?: any) => defaultValue || 'development'),
     };
@@ -173,6 +179,18 @@ describe('DriversService', () => {
   });
 
   describe('adminReviewVerification', () => {
+    beforeEach(() => driverProfileRepo.findOne.mockImplementation(async () => ({ ...mockProfile })));
+
+    it('preserves a decision already made by another admin', async () => {
+      driverVerificationRepo.findOne.mockResolvedValue({ ...mockVerification, status: VerificationStatus.APPROVED });
+      await expect(service.adminReviewVerification('admin-uuid', {
+        verificationId: 'resolved-document',
+        status: VerificationStatus.REJECTED,
+        rejectionReason: 'Kiểm tra lại',
+      })).rejects.toThrow('Hồ sơ đã được xử lý');
+      expect(driverVerificationRepo.save).not.toHaveBeenCalled();
+    });
+
     it('should throw NotFoundException if verification not found', async () => {
       await expect(
         service.adminReviewVerification('admin-uuid', {

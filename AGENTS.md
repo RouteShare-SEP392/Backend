@@ -1,5 +1,10 @@
 # RouteShare Backend - Agent Rules
 
+- Assistant account reads reuse existing owner authorization. Return ordinary data in chat and sensitive summaries with links to protected screens.
+- In-chat driver publication is limited to single trips. Confirm a complete route preview explicitly and reconcile retries to the same persisted trip.
+
+- Assistant history and upcoming reads require explicit consent and default to both owned driver trips and passenger bookings. A requested role limits the query and cards to that role.
+
 - NestJS owns assistant dialogue, Redis sessions, JWT-scoped reads and durable confirmation. FastAPI provides stateless internal Vietnamese interpretation. See the workspace AI assistant design.
 - Reminder-mode recurring publication keeps the Friday 18:00 Vietnam-time driver reminder and adds an independent reminder after the last published trip is completed if the same template has no upcoming published trip. Keep the Sunday missing-date check.
 
@@ -120,6 +125,8 @@
 - Voluntary early exit requires passenger consent to the point/amount/retained booked-route obligation plus driver exit confirmation. Remaining-interval base obligations cover later passengers even if unpaid; charge only uncovered costs, possibly zero. Distinguish financial obligations from physical occupancy and receipts; see master context.
 - Zero covered bookings require no receipt and add no duplicate platform fee. Breakdown waives onboard bookings only; preserve previously alighted finalized debts, including uncollected amounts, without automatic fault/refund.
 - Keep app labels short. Driver fee-remittance and provider integrations are deferred; no wallet/escrow or overdue publishing restriction is included.
+- Admin financial operations are read-only. Show persisted finalized fares, receipt confirmations and platform fees separately. Driver withdrawals, payout execution and provider integration are deferred.
+- Admin verification queues use server pagination and count-only navigation badges. Load private documents on selection. Persist verification decisions and related state atomically, and reject stale decisions. Record effective system setting changes in the same transaction as the update.
 - Direct VietQR is not a payment provider: snapshot the destination on first QR creation, preserve finalized fares, and accept transfer receipts only from the owner driver.
 - Driver fee balances carry forward; target VND 100,000 monthly, debit recorded fees once per confirmed receipt, and apply mode 1 only to new publication when depleted. Do not hold passenger fares.
 - Use the existing Admin platform-fee percentage and report actual receipts and ledger entries in Vietnam-time buckets.

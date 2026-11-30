@@ -35,6 +35,12 @@ describe('RolesGuard', () => {
     expect(guard.canActivate(context)).toBe(true);
   });
 
+  it.each(['SUSPENDED', 'DEACTIVATED'])('denies an administrator with status %s', (status) => {
+    jest.spyOn(reflector, 'getAllAndOverride').mockReturnValue([UserRole.ADMIN]);
+    const context = createMockExecutionContext({ id: '1', role: UserRole.ADMIN, status });
+    expect(() => guard.canActivate(context)).toThrow(ForbiddenException);
+  });
+
   it('should throw ForbiddenException if user does not have the required role', () => {
     jest.spyOn(reflector, 'getAllAndOverride').mockReturnValue([UserRole.ADMIN]);
     const context = createMockExecutionContext({ id: '2', role: UserRole.USER });

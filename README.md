@@ -31,6 +31,13 @@ Search results show availability at query time. On confirmation, the booking ser
 - **Booking and trip notifications** use a transactional inbox and push outbox. The state change and its notification records commit together. BullMQ processes push work after commit with bounded retries and exponential backoff. The inbox remains available independently of push delivery.
 - **Authorization** uses NestJS Passport JWT guards. Ownership comes from the verified identity, with resource-level checks for actions such as driver approval and access to live trip location.
 
+## Product and reporting references
+
+- [Feature inventory, evidence map and diagrams](docs/feature-and-diagram-guide.md)
+- [Business flows and edge cases](docs/business-flows-and-edge-cases.md)
+- [PostgreSQL ERD in DBML](docs/database-schema.dbml) and [migration reference](docs/database-schema-and-upgrade.md)
+- [Server-owned settings](docs/system-settings-catalog.md)
+
 ## Local development
 
 Use a PostgreSQL database with PostGIS and a Redis instance. Copy `.env.example` to `.env` and configure the database, JWT, and any providers you need. Redis defaults to localhost on port 6379.

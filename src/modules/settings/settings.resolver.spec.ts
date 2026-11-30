@@ -24,13 +24,16 @@ it("authenticates before authorizing admin settings", () => {
     ),
   ).toEqual([GqlJwtGuard]);
 });
-it("uses the authenticated admin id rather than accepting one in the DTO", () => {
-  const updateSettings = jest.fn();
-  new SettingsResolver({ updateSettings } as never).updateSystemSettings(
-    "jwt-owner",
-    { maxStopWaitMinutes: 40 },
-  );
-  expect(updateSettings).toHaveBeenCalledWith("jwt-owner", {
-    maxStopWaitMinutes: 40,
-  });
-});
+it.each([undefined, { maxStopWaitMinutes: 30 }])(
+  "uses the authenticated admin id and forwards expected settings (%j)",
+  (expected) => {
+    const updateSettings = jest.fn();
+    const input = { maxStopWaitMinutes: 40 };
+    new SettingsResolver({ updateSettings } as never).updateSystemSettings(
+      "jwt-owner",
+      input,
+      expected,
+    );
+    expect(updateSettings).toHaveBeenCalledWith("jwt-owner", input, expected);
+  },
+);

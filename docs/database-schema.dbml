@@ -1,5 +1,6 @@
 // RouteShare application ERD for PostgreSQL. This diagram is a documentation artifact.
-// Verified against Backend c95e0f6 and the configured database through CreateSupportCaseEvidence1795161607000.
+// Source baseline: Backend 191a3de, through AddDirectBankTransfers1795161610000.
+// Historical database snapshot through CreateSupportCaseEvidence1795161607000, extended from source migrations.
 // See database-schema-and-upgrade.md for migration and integrity verification.
 // PostgreSQL CHECKs, special indexes and identity details are annotated as SQL comments.
 
@@ -620,6 +621,7 @@ Table bookings {
   receipt_confirmed_at timestamptz
   receipt_confirmed_by uuid
   receipt_confirmed_amount "numeric(12,2)"
+  receipt_method varchar(16) // CHECK: CASH or BANK_TRANSFER when present.
   no_payment_reason varchar(32)
   unpaid_reported_at timestamptz
   unpaid_reported_by uuid
@@ -1730,6 +1732,47 @@ Ref FK_bcfbbcf0828ebb4dddf6c6323a3: vehicle_verifications.vehicle_id > vehicles.
 Ref FK_e048bee29e3b045bf69211eb2d6: vehicle_verifications.reviewed_by > users.id [delete: set null]
 Ref FK_db828ac183742a8309756ad49c2: vehicles.driver_profile_id > driver_profiles.id [delete: cascade]
 
+Table conduct_decisions {
+  id uuid [pk]
+  user_id uuid [not null, ref: > users.id]
+  admin_id uuid [not null, ref: > users.id]
+  role text [not null]
+  trip_id uuid [not null, ref: > trips.id]
+  booking_id uuid [ref: > bookings.id]
+  code text [not null]
+  title text [not null]
+  delta integer [not null]
+  reason text [not null]
+  occurred_at timestamptz
+  created_at timestamptz [not null, default: `clock_timestamp()`]
+  reverses uuid [unique, ref: - conduct_decisions.id]
+
+  // Role is PASSENGER or DRIVER. PASSENGER requires a booking.
+  // Nonzero delta is between -4 and 4. Positive delta requires a reversal reference.
+  // Trimmed reason is 1 to 1000 characters.
+  // Partial unique index conduct_one_deduction_per_trip on (user_id, role, trip_id) WHERE delta < 0.
+  // conduct_owner_history on (user_id, role, created_at DESC, id DESC).
+}
+
+Table driver_receiving_accounts {
+  driver_id uuid [pk]
+  bank_bin varchar(6) [not null]
+  account_number varchar(32) [not null]
+  account_holder varchar(80) [not null]
+  enabled boolean [not null]
+}
+
+Table booking_transfer_destinations {
+  booking_id uuid [pk]
+  bank_bin varchar(6) [not null]
+  account_number varchar(32) [not null]
+  account_holder varchar(80) [not null]
+  reference varchar(20) [not null, unique]
+}
+
+Ref: users.id - driver_receiving_accounts.driver_id [delete: cascade]
+Ref: bookings.id - booking_transfer_destinations.booking_id [delete: cascade]
+
 TableGroup identity_and_vehicles {
   users
   driver_profiles
@@ -1758,6 +1801,8 @@ TableGroup bookings_and_fares {
   booking_stop_events
   booking_fare_allocations
   booking_early_dropoff_quotes
+  driver_receiving_accounts
+  booking_transfer_destinations
 }
 
 TableGroup reviews {
@@ -1797,6 +1842,7 @@ TableGroup support {
   support_case_events
   support_case_request_aliases
   support_case_evidence
+  conduct_decisions
 }
 
 TableGroup notifications {

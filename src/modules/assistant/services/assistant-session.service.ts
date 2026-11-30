@@ -4,6 +4,9 @@ import { RedisService } from '../../../core/redis/redis.service';
 import type { AssistantDraftPatch, AssistantField, AssistantIntent } from './assistant-interpretation.client';
 import type { AssistantSearchState } from './assistant-search.service';
 import type { AssistantBookingReadState } from './assistant-booking-read.service';
+import type { AssistantDestination } from './assistant-driver-read.service';
+import type { PublicationDraft } from './assistant-publication.service';
+import type { AssistantPublicationPreview } from '../assistant-chat.dto';
 
 const ttl = 1800;
 const claimTurn = `
@@ -33,7 +36,7 @@ if not redis.call('ZSCORE', KEYS[2], rateId) then
   redis.call('EXPIRE', KEYS[2], 60)
 end
 if s.claim and s.claim.id == ARGV[2] and s.claim.fingerprint ~= ARGV[3] then return {'CONFLICT'} end
-s.claim = {id = ARGV[2], fingerprint = ARGV[3], token = ARGV[4], deadline = now + 30000}
+s.claim = {id = ARGV[2], fingerprint = ARGV[3], token = ARGV[4], deadline = now + 45000}
 local updated = cjson.encode(s)
 redis.call('SET', KEYS[1], updated, 'EX', ARGV[5])
 return {'CLAIMED', updated}
@@ -58,6 +61,11 @@ export interface AssistantMessage {
 }
 
 export interface AssistantSession {
+  lastSubstantiveReply?: string;
+  publicationDraft?: PublicationDraft;
+  publicationPreview?: AssistantPublicationPreview;
+  destination?: AssistantDestination;
+  chooseTripRole?: boolean;
   id: string;
   messages: AssistantMessage[];
   draft: AssistantDraftPatch;
@@ -124,15 +132,30 @@ export class AssistantSessionService {
   }
 
   private normalize(session: AssistantSession): AssistantSession {
+    const preview = session.publicationPreview;
+    if (preview) {
+      if (!Array.isArray(preview.waypoints)) preview.waypoints = [];
+      preview.departureTime = new Date(preview.departureTime);
+      preview.estimatedArrivalTime = new Date(preview.estimatedArrivalTime);
+      preview.stops = preview.stops.map((stop) => ({
+        ...stop, plannedArrivalTime: new Date(stop.plannedArrivalTime),
+        plannedDepartureTime: new Date(stop.plannedDepartureTime),
+      }));
+    }
     return {
       id: session.id,
       messages: Array.isArray(session.messages) ? session.messages : [],
+      lastSubstantiveReply: session.lastSubstantiveReply,
       draft: session.draft,
       intent: session.intent,
       pendingField: session.pendingField,
       processed: session.processed,
       search: session.search,
       bookingRead: session.bookingRead,
+      destination: session.destination,
+      publicationDraft: session.publicationDraft,
+      publicationPreview: session.publicationPreview,
+      chooseTripRole: session.chooseTripRole,
     };
   }
 }

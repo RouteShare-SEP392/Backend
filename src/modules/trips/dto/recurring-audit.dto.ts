@@ -18,6 +18,10 @@ export class RecurringEnrollmentActionAudit {
   @Field({nullable:true}) beforeJson?:string;
   @Field() afterJson:string;
   @Field() resultJson:string;
+  @Field(() => String, { nullable: true }) previousStatus?: string;
+  @Field(() => String, { nullable: true }) nextStatus?: string;
+  @Field(() => [Int], { nullable: true }) approvedWeekdays?: number[];
+  @Field(() => [Int], { nullable: true }) pendingWeekdays?: number[];
   @Field(()=>RecurringNoticeEvidenceView) notices:RecurringNoticeEvidenceView;
 }
 @ObjectType()
