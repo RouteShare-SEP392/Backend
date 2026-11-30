@@ -85,7 +85,8 @@ export class AdminSupportCaseService {
       );
       const [fare] = found.bookingId
         ? await manager.query(
-            `SELECT CASE WHEN fare_status = 'FINALIZED' THEN total_amount::text END AS "finalizedFare",
+            `SELECT trip_id AS "subjectTripId", status AS "bookingStatus",
+          CASE WHEN fare_status = 'FINALIZED' THEN total_amount::text END AS "finalizedFare",
           receipt_confirmed_at AS "receiptConfirmedAt" FROM bookings WHERE id = $1`,
             [found.bookingId],
           )
@@ -142,6 +143,8 @@ export class AdminSupportCaseService {
         savedEvidence,
         callbackPhone: contact?.phone ?? null,
         reporterName: contact?.name ?? null,
+        subjectTripId: found.tripId ?? fare?.subjectTripId ?? null,
+        bookingStatus: fare?.bookingStatus ?? null,
         relatedBookings,
         finalizedFare: fare?.finalizedFare ?? null,
         receiptConfirmedAt: fare?.receiptConfirmedAt ?? null,

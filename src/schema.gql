@@ -223,6 +223,7 @@ type AdminSupportCaseDetail {
   answer: String!
   assignedAdminId: ID
   bookingId: ID
+  bookingStatus: String
   callbackPhone: String
   createdAt: DateTime!
   finalizedFare: String
@@ -244,6 +245,7 @@ type AdminSupportCaseDetail {
   savedEvidence: [SupportEvidenceMessage!]!
   status: String!
   subject: SupportSubjectSummary!
+  subjectTripId: ID
   tripId: ID
 }
 
