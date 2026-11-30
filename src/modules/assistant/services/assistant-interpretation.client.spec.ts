@@ -6,6 +6,21 @@ describe('AssistantInterpretationClient', () => {
 
   afterEach(() => jest.restoreAllMocks());
 
+  it('accepts an out-of-scope reply and rejects it on actionable results', async () => {
+    const scopeReply = 'Mình chưa thể viết ứng dụng todo list. Mình có thể giúp bạn tìm chuyến trên RouteShare.';
+    const fetch = jest.spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(Response.json({ status: 'OUT_OF_SCOPE', scopeReply }))
+      .mockResolvedValueOnce(Response.json({ status: 'INTERPRETED', intent: 'SEARCH_TRIPS', scopeReply }));
+    const client = new AssistantInterpretationClient(new ConfigService({
+      ASSISTANT_INTERPRETER_URL: 'http://localhost:8100',
+      ASSISTANT_INTERNAL_SECRET: 'x'.repeat(32),
+    }));
+    const turn = { ...input, text: 'Viết cho tôi code app todo list' };
+    await expect(client.interpret(turn)).resolves.toEqual({ status: 'OUT_OF_SCOPE', scopeReply });
+    await expect(client.interpret(turn)).resolves.toEqual({ status: 'UNAVAILABLE' });
+    expect(fetch).toHaveBeenCalledTimes(2);
+  });
+
   it('sends only interpretation input using the internal service credential', async () => {
     const payload = { status: 'INTERPRETED', intent: 'SEARCH_TRIPS', patch: { seatsNeeded: 2 } };
     const fetch = jest.spyOn(globalThis, 'fetch').mockResolvedValue(Response.json(payload));

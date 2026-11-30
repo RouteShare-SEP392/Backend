@@ -48,7 +48,7 @@ export type InterpretationResult =
   | { status: 'INTERPRETED'; intent: 'RESULT_DETAILS'; resultQuestion: AssistantResultQuestion }
   | { status: 'INTERPRETED'; intent: 'APP_HELP'; helpTopic: AssistantHelpTopic }
   | { status: 'AMBIGUOUS'; reason: typeof reasons[number]; patch?: AssistantDraftPatch }
-  | { status: 'OUT_OF_SCOPE' }
+  | { status: 'OUT_OF_SCOPE'; scopeReply?: string }
   | { status: 'UNAVAILABLE' };
 
 const unavailable: InterpretationResult = { status: 'UNAVAILABLE' };
@@ -70,6 +70,7 @@ function object(value: unknown): value is Record<string, unknown> {
 
 function readResult(value: unknown): InterpretationResult {
   if (!object(value)) return unavailable;
+  if (value.scopeReply !== undefined && (value.status !== 'OUT_OF_SCOPE' || !boundedText(value.scopeReply, 320))) return unavailable;
   const patch = value.patch ?? {};
   if (!object(patch)) return unavailable;
   const publicationPatch = value.publicationPatch;
@@ -124,7 +125,7 @@ function readResult(value: unknown): InterpretationResult {
   }
   if (Object.keys(patch).length > 0) return unavailable;
   return value.status === 'OUT_OF_SCOPE' && value.reason === undefined
-    ? { status: 'OUT_OF_SCOPE' } : unavailable;
+    ? { status: 'OUT_OF_SCOPE', ...(typeof value.scopeReply === 'string' ? { scopeReply: value.scopeReply.trim() } : {}) } : unavailable;
 }
 
 @Injectable()
