@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { DataSource } from 'typeorm';
 import { ConfigService } from '@nestjs/config';
-import { CreateDriverFeeWallet1795161611000 } from '../../core/database/migrations/1795161611000-CreateDriverFeeWallet';
+import { CreateDriverFeeWallet1795161614000 } from '../../core/database/migrations/1795161614000-CreateDriverFeeWallet';
 import { assertDriverFeePublishingAllowed, recordCollectedBookingFee } from './driver-fee-ledger';
 import { DriverFeesService } from './driver-fees.service';
 import { FeePeriod } from './driver-fees.dto';
@@ -27,7 +27,7 @@ const port = process.env.TRANSFER_TEST_LOCAL_PORT;
         unpaid_reported_at timestamptz, unpaid_reported_by uuid, unpaid_report_note text);
       CREATE TABLE booking_transfer_destinations(booking_id uuid PRIMARY KEY);
       CREATE TABLE booking_stop_events(booking_id uuid,event_type text,occurred_at timestamptz);`);
-    await new CreateDriverFeeWallet1795161611000().up(r);
+    await new CreateDriverFeeWallet1795161614000().up(r);
     const driver = randomUUID(), admin = randomUUID(), trip = randomUUID();
     await r.query('INSERT INTO users VALUES ($1),($2)', [driver,admin]);
     await r.query("INSERT INTO driver_profiles VALUES($1,'APPROVED')", [driver]);

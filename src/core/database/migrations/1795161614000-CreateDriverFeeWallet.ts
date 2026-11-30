@@ -1,6 +1,6 @@
 import { MigrationInterface, QueryRunner } from 'typeorm';
 
-export class CreateDriverFeeWallet1795161611000 implements MigrationInterface {
+export class CreateDriverFeeWallet1795161614000 implements MigrationInterface {
   async up(runner: QueryRunner): Promise<void> {
     await runner.query(`
       CREATE TABLE driver_fee_policy (
