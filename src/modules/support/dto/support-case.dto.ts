@@ -6,7 +6,15 @@ import {
   Int,
   ObjectType,
 } from "@nestjs/graphql";
-import { IsOptional, IsString, IsUUID, MaxLength } from "class-validator";
+import {
+  ArrayMaxSize,
+  ArrayUnique,
+  IsArray,
+  IsOptional,
+  IsString,
+  IsUUID,
+  MaxLength,
+} from "class-validator";
 
 @InputType()
 export class SubmitSupportCaseInput {
@@ -18,6 +26,14 @@ export class SubmitSupportCaseInput {
   @Field(() => ID) @IsUUID() clientRequestId: string;
   @Field() @IsString() @MaxLength(80) issueKey: string;
   @Field() @IsString() @MaxLength(2000) answer: string;
+  @Field(() => [String], { nullable: true })
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(3)
+  @ArrayUnique()
+  @IsString({ each: true })
+  @MaxLength(512, { each: true })
+  photoKeys?: string[];
 }
 
 @ObjectType()
@@ -36,6 +52,7 @@ export class SupportCase {
   @Field() issueLabel: string;
   @Field() prompt: string;
   @Field() answer: string;
+  @Field(() => [String], { nullable: true }) photoUrls?: string[];
   @Field() status: string;
   @Field(() => GraphQLISODateTime) createdAt: Date;
   @Field(() => [SupportResponse]) responses: SupportResponse[];

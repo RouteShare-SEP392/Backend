@@ -128,6 +128,8 @@
 - Admin financial operations are read-only. Show persisted finalized fares, receipt confirmations and platform fees separately. Driver withdrawals, payout execution and provider integration are deferred.
 - Admin verification queues use server pagination and count-only navigation badges. Load private documents on selection. Persist verification decisions and related state atomically, and reject stale decisions. Record effective system setting changes in the same transaction as the update.
 - Direct VietQR is not a payment provider: snapshot the destination on first QR creation, preserve finalized fares, and accept transfer receipts only from the owner driver.
+- Driver fee balances carry forward; target VND 100,000 monthly, debit recorded fees once per confirmed receipt, and apply mode 1 only to new publication when depleted. Do not hold passenger fares.
+- Use the existing Admin platform-fee percentage and report actual receipts and ledger entries in Vietnam-time buckets.
 - Snapshot payable rounding on new bookings. Round to the nearest 100 VND after fees and discounts; keep prior settlement policy and per-kilometer rates. Apply the additive rounding migration before deploying booking writers.
 - Apply the additive settlement migration before upgraded writers; retain legacy behavior for existing versionless active trips. Native two-device acceptance remains required; do not imply the application/cloud DB was migrated.
 
@@ -163,7 +165,7 @@
 - Use a shared post-trip support queue with safety priority and one assigned admin per case.
 - Post-trip support shows three case states: "Đã tiếp nhận", "Đang xử lý" and "Đã có kết quả".
 - The assigned admin may reclassify a post-trip support case with a recorded reason while preserving the original reported issue.
-- Post-trip support starts with text-only intake. Defer reporter attachments.
+- Post-trip support intake accepts a description and up to three optional private photos. Keep submitted photos with the case and restrict reads to the reporter and assigned admin.
 - Post-trip support records admin handling and results. Contact takes place outside the case workflow. Case actions leave fare, receipt and account state intact.
 - Publishing a post-trip support result requires a reporter-visible response and allows an optional admin-only note.
 - Allow post-trip reports for eligible trips and bookings in history without a separate submission deadline.

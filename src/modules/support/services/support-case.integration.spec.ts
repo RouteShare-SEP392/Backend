@@ -1,5 +1,9 @@
 import { randomUUID } from "node:crypto";
 import { DataSource } from "typeorm";
+import { ConfigService } from "@nestjs/config";
+import { StorageService } from "../../../core/storage/storage.service";
+import { AddSupportCasePhotos1795161613000 } from "../../../core/database/migrations/1795161613000-AddSupportCasePhotos";
+import { ExpandPickupDropoffSupportIssues1795161612000 } from "../../../core/database/migrations/1795161612000-ExpandPickupDropoffSupportIssues";
 import { AllowSupportCaseRequeueEvent1795161608000 } from "../../../core/database/migrations/1795161608000-AllowSupportCaseRequeueEvent";
 import { AddSupportCaseRequestAliases1795161606000 } from "../../../core/database/migrations/1795161606000-AddSupportCaseRequestAliases";
 import { AddSupportNotificationSubject1795161605000 } from "../../../core/database/migrations/1795161605000-AddSupportNotificationSubject";
@@ -35,6 +39,8 @@ local("post-trip support PostgreSQL flow", () => {
       AddSupportCaseRequestAliases1795161606000,
       CreateSupportCaseEvidence1795161607000,
       AllowSupportCaseRequeueEvent1795161608000,
+      ExpandPickupDropoffSupportIssues1795161612000,
+      AddSupportCasePhotos1795161613000,
     ],
   });
   const passenger = randomUUID();
@@ -44,13 +50,15 @@ local("post-trip support PostgreSQL flow", () => {
   const tripId = randomUUID();
   const bookingId = randomUUID();
   const catalog = new SupportCatalogService(db);
-  const cases = new SupportCaseService(db, catalog);
+  const storage = new StorageService(new ConfigService());
+  const cases = new SupportCaseService(db, catalog, storage);
   const dispatcher = { enqueueCreated: jest.fn(async () => undefined) };
   const delivery = new NotificationDeliveryService(dispatcher as never);
   const adminCases = new AdminSupportCaseService(
     db,
     delivery,
     new ChatReportEvidenceReader(db),
+    cases,
   );
   const adminCatalog = new AdminSupportCatalogService(db);
 
@@ -132,6 +140,34 @@ local("post-trip support PostgreSQL flow", () => {
     ).toEqual(["accident", "unsafe_vehicle"]);
   });
 
+  it("persists photos once and signs them only for the reporter and assigned admin", async () => {
+    const photoKey = `uploads/${passenger}/support_photo/${randomUUID()}-evidence.jpg`;
+    const validate = jest.spyOn(storage, "validateSupportPhoto").mockResolvedValue(photoKey);
+    const sign = jest.spyOn(storage, "getReadSasUrl").mockResolvedValue("https://storage.test/private-photo");
+    try {
+      const input = {
+        bookingId,
+        clientRequestId: randomUUID(),
+        issueKey: "wrong_pickup",
+        answer: "Tôi chờ tại cổng bên cạnh.",
+        photoKeys: [photoKey],
+      };
+      const created = await cases.submit(passenger, input);
+      expect((await cases.submit(passenger, input)).id).toBe(created.id);
+      expect(validate).toHaveBeenCalledTimes(1);
+      await expect(cases.submit(passenger, { ...input, photoKeys: [] })).rejects.toThrow("Mã yêu cầu");
+      await expect(cases.detail(driver, created.id)).rejects.toThrow("Không tìm thấy");
+      expect((await adminCases.detail(admin, created.id)).photoUrls).toEqual([]);
+      expect((await cases.detail(passenger, created.id)).photoUrls).toHaveLength(1);
+      await adminCases.claim(admin, created.id);
+      expect((await adminCases.detail(admin, created.id)).photoUrls).toHaveLength(1);
+      expect((await adminCases.detail(secondAdmin, created.id)).photoUrls).toEqual([]);
+    } finally {
+      validate.mockRestore();
+      sign.mockRestore();
+    }
+  });
+
   it("accepts a booking report after verified alighting while the trip is active", async () => {
     const activeTripId = randomUUID();
     const activeBookingId = randomUUID();
@@ -144,14 +180,27 @@ local("post-trip support PostgreSQL flow", () => {
       NULL,'FINALIZED',53000,NULL)`,
       [activeBookingId, activeTripId, passenger],
     );
-    await db.query("INSERT INTO booking_stop_events VALUES ($1,'BOARD',now())", [activeBookingId]);
-    await expect(catalog.list(passenger, activeBookingId)).rejects.toThrow("Không tìm thấy");
-    await db.query("INSERT INTO booking_stop_events VALUES ($1,'ALIGHT',now())", [activeBookingId]);
+    await db.query(
+      "INSERT INTO booking_stop_events VALUES ($1,'BOARD',now())",
+      [activeBookingId],
+    );
+    await expect(catalog.list(passenger, activeBookingId)).rejects.toThrow(
+      "Không tìm thấy",
+    );
+    await db.query(
+      "INSERT INTO booking_stop_events VALUES ($1,'ALIGHT',now())",
+      [activeBookingId],
+    );
     const result = await cases.submit(passenger, {
-      bookingId: activeBookingId, clientRequestId: randomUUID(), issueKey: "left_item", answer: "Túi",
+      bookingId: activeBookingId,
+      clientRequestId: randomUUID(),
+      issueKey: "left_item",
+      answer: "Túi",
     });
     expect(result.bookingId).toBe(activeBookingId);
-    await expect(catalog.list(driver, undefined, activeTripId)).rejects.toThrow("Không tìm thấy");
+    await expect(catalog.list(driver, undefined, activeTripId)).rejects.toThrow(
+      "Không tìm thấy",
+    );
   });
 
   it("requeues a case only once when its assigned admin loses access", async () => {
@@ -161,19 +210,30 @@ local("post-trip support PostgreSQL flow", () => {
       [caseOwner],
     );
     const created = await cases.submit(driver, {
-      tripId, clientRequestId: randomUUID(), issueKey: "unsafe_vehicle", answer: "",
+      tripId,
+      clientRequestId: randomUUID(),
+      issueKey: "unsafe_vehicle",
+      answer: "",
     });
     await adminCases.claim(caseOwner, created.id);
-    await expect(adminCases.requeue(admin, created.id, "Bàn giao hồ sơ")).rejects.toThrow("vẫn có người");
+    await expect(
+      adminCases.requeue(admin, created.id, "Bàn giao hồ sơ"),
+    ).rejects.toThrow("vẫn có người");
     await db.query("UPDATE users SET role = 'USER' WHERE id = $1", [caseOwner]);
     const attempts = await Promise.allSettled([
       adminCases.requeue(admin, created.id, "Người phụ trách đã mất quyền"),
       adminCases.requeue(secondAdmin, created.id, "Bàn giao hồ sơ"),
     ]);
-    expect(attempts.filter(({ status }) => status === "fulfilled")).toHaveLength(1);
+    expect(
+      attempts.filter(({ status }) => status === "fulfilled"),
+    ).toHaveLength(1);
     const detail = await adminCases.detail(admin, created.id);
     expect(detail).toMatchObject({ status: "QUEUED", assignedAdminId: null });
-    expect(detail.history.filter((event: { kind: string }) => event.kind === "REQUEUED")).toHaveLength(1);
+    expect(
+      detail.history.filter(
+        (event: { kind: string }) => event.kind === "REQUEUED",
+      ),
+    ).toHaveLength(1);
     await adminCases.claim(admin, created.id);
     await adminCases.publish(admin, created.id, "Đã xử lý.");
   });
@@ -208,7 +268,12 @@ local("post-trip support PostgreSQL flow", () => {
       cases.submit(passenger, duplicate),
     ]);
     expect(second.id).toBe(first.id);
-    expect((await cases.list(passenger, 20)).filter((item: { bookingId: string }) => item.bookingId === bookingId)).toHaveLength(1);
+    expect(
+      (await cases.list(passenger, 20)).filter(
+        (item: { bookingId: string; originalIssueKey: string }) =>
+          item.bookingId === bookingId && item.originalIssueKey === "cash_difference",
+      ),
+    ).toHaveLength(1);
     await expect(cases.detail(driver, first.id)).rejects.toThrow(
       "Không tìm thấy",
     );

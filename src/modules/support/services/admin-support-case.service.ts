@@ -10,7 +10,7 @@ import { DataSource } from "typeorm";
 import { ChatReportEvidenceReader } from "../../chat/services/chat-report-evidence.reader";
 import { NotificationDeliveryService } from "../../notifications/services/notification-delivery.service";
 import { AdminSupportCase } from "../dto/support-case.dto";
-import { CASE_FIELDS } from "./support-case.service";
+import { CASE_FIELDS, SupportCaseService } from "./support-case.service";
 
 @Injectable()
 export class AdminSupportCaseService {
@@ -18,6 +18,7 @@ export class AdminSupportCaseService {
     private readonly db: DataSource,
     private readonly delivery: NotificationDeliveryService,
     private readonly evidence: ChatReportEvidenceReader,
+    private readonly cases: SupportCaseService,
   ) {}
 
   async admins() {
@@ -131,6 +132,10 @@ export class AdminSupportCaseService {
         : [];
       return {
         ...found,
+        photoUrls:
+          found.assignedAdminId === actor
+            ? await this.cases.photoUrls(manager, id, actor, true)
+            : [],
         history,
         journeyEvents,
         messages,
@@ -260,7 +265,9 @@ export class AdminSupportCaseService {
     this.assertId(id);
     const note = reason.trim();
     if (!note || note.length > 2000 || note.includes("\0")) {
-      throw new BadRequestException("Vui lòng nhập lý do đưa hồ sơ về hàng đợi.");
+      throw new BadRequestException(
+        "Vui lòng nhập lý do đưa hồ sơ về hàng đợi.",
+      );
     }
     return this.db.transaction(async (manager) => {
       const [found]: AdminSupportCase[] = await manager.query(
@@ -274,7 +281,10 @@ export class AdminSupportCaseService {
         ) SELECT ${CASE_FIELDS} FROM changed`,
         [id],
       );
-      if (!found) throw new ConflictException("Hồ sơ vẫn có người phụ trách hoặc đã đổi trạng thái.");
+      if (!found)
+        throw new ConflictException(
+          "Hồ sơ vẫn có người phụ trách hoặc đã đổi trạng thái.",
+        );
       await manager.query(
         "INSERT INTO support_case_events (case_id, actor_id, kind, internal_note) VALUES ($1,$2,'REQUEUED',$3)",
         [id, actor, note],

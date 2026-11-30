@@ -82,6 +82,7 @@ export class StorageService {
         "VEHICLE_REGISTRATION",
         "AVATAR",
         "VEHICLE_PHOTO",
+        "SUPPORT_PHOTO",
       ].includes(input.purpose)
     ) {
       throw new BadRequestException("Mục đích tải ảnh không hợp lệ.");
@@ -97,7 +98,9 @@ export class StorageService {
         const expiresOn = new Date(Date.now() + expiresInSeconds * 1000);
 
         const uploadUrl = await blockBlobClient.generateSasUrl({
-          permissions: BlobSASPermissions.parse("racw"), // Read, Add, Create, Write
+          permissions: BlobSASPermissions.parse(
+            input.purpose === "SUPPORT_PHOTO" ? "c" : "racw",
+          ),
           expiresOn,
           contentType: input.mimeType,
         });
@@ -214,10 +217,49 @@ export class StorageService {
       return await this.containerClient.getBlockBlobClient(key).generateSasUrl({
         permissions: BlobSASPermissions.parse("r"),
         expiresOn: new Date(Date.now() + 15 * 60 * 1000),
+        ...(purpose === "SUPPORT_PHOTO" ? { cacheControl: "private, no-store" } : {}),
       });
     } catch {
       throw new BadRequestException("Không thể tải ảnh. Vui lòng thử lại sau.");
     }
+  }
+
+  async validateSupportPhoto(value: string, ownerId: string): Promise<string> {
+    const key = this.normalizeOwnedKey(value, ownerId, "SUPPORT_PHOTO");
+    if (!this.containerClient) {
+      throw new ServiceUnavailableException("Kho lưu trữ ảnh chưa khả dụng.");
+    }
+    const blob = this.containerClient.getBlockBlobClient(key);
+    try {
+      const abortSignal = AbortSignal.timeout(8000);
+      const props = await blob.getProperties({ abortSignal });
+      const size = props.contentLength ?? 0;
+      if (size > 0 && size <= 5 * 1024 * 1024) {
+        const prefix = await blob.downloadToBuffer(0, Math.min(size, 12), { abortSignal });
+        const jpeg = prefix
+          .subarray(0, 3)
+          .equals(Buffer.from([0xff, 0xd8, 0xff]));
+        const png = prefix
+          .subarray(0, 8)
+          .equals(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]));
+        const webp =
+          prefix.toString("ascii", 0, 4) === "RIFF" &&
+          prefix.toString("ascii", 8, 12) === "WEBP";
+        if (
+          (jpeg && props.contentType === "image/jpeg") ||
+          (png && props.contentType === "image/png") ||
+          (webp && props.contentType === "image/webp")
+        )
+          return key;
+      }
+    } catch {
+      throw new BadRequestException(
+        "Không thể kiểm tra ảnh báo cáo đã tải lên.",
+      );
+    }
+    throw new BadRequestException(
+      "Ảnh phải là JPEG, PNG hoặc WEBP và không quá 5 MB.",
+    );
   }
 
   isGoogleAvatar(value: string): boolean {

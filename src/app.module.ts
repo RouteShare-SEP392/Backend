@@ -22,6 +22,7 @@ import { MapsModule } from "./modules/maps/maps.module";
 import { NotificationsModule } from "./modules/notifications/notifications.module";
 import { BookingsModule } from "./modules/bookings/bookings.module";
 import { AssistantModule } from "./modules/assistant/assistant.module";
+import { DriverFeesModule } from './modules/driver-fees/driver-fees.module';
 
 import { BullModule } from "@nestjs/bullmq";
 import { ConfigService } from "@nestjs/config";
@@ -60,6 +61,7 @@ import { ConfigService } from "@nestjs/config";
     TripsModule,
     BookingsModule,
     AssistantModule,
+    DriverFeesModule,
     SettingsModule,
     NotificationsModule,
   ],
