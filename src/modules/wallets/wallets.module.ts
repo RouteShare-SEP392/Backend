@@ -3,6 +3,9 @@ import { WalletLedgerService } from './services/wallet-ledger.service';
 import { WalletAccountService } from './services/wallet-account.service';
 import { WalletsResolver } from './wallets.resolver';
 import { PayosPayoutClient } from './services/payos-payout-client.service';
+import { WalletEventStream } from './queues/wallet-event-stream';
+import { WalletOutboxDispatcher } from './queues/wallet-outbox-dispatcher';
+import { WalletOutboxWorker } from './queues/wallet-outbox-worker';
 
 @Module({
   providers: [
@@ -10,6 +13,9 @@ import { PayosPayoutClient } from './services/payos-payout-client.service';
     WalletAccountService,
     WalletsResolver,
     PayosPayoutClient,
+    WalletEventStream,
+    WalletOutboxDispatcher,
+    WalletOutboxWorker,
   ],
   exports: [WalletLedgerService],
 })
