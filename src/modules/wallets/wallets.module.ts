@@ -4,6 +4,7 @@ import { WalletAccountService } from './services/wallet-account.service';
 import { WalletsResolver } from './wallets.resolver';
 import { PayosPayoutClient } from './services/payos-payout-client.service';
 import { PayosCollectionClient } from './services/payos-collection-client.service';
+import { WalletTopupReceiptService } from './services/wallet-topup-receipt.service';
 import { WalletEventStream } from './queues/wallet-event-stream';
 import { WalletOutboxDispatcher } from './queues/wallet-outbox-dispatcher';
 import { WalletOutboxWorker } from './queues/wallet-outbox-worker';
@@ -15,6 +16,7 @@ import { WalletOutboxWorker } from './queues/wallet-outbox-worker';
     WalletsResolver,
     PayosPayoutClient,
     PayosCollectionClient,
+    WalletTopupReceiptService,
     WalletEventStream,
     WalletOutboxDispatcher,
     WalletOutboxWorker,

@@ -18,7 +18,7 @@ interface CollectionLink {
   checkoutUrl: string;
 }
 
-interface CollectionWebhook {
+export interface CollectionWebhook {
   orderCode: number;
   amount: number;
   currency: string;
