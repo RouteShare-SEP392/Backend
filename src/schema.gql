@@ -1146,6 +1146,7 @@ type Mutation {
   rejectRecurringEnrollment(input: RejectRecurringEnrollmentInput!): RecurringEnrollmentView!
   renewRecurringEnrollmentConsent(input: RenewRecurringConsentInput!): RecurringEnrollmentView!
   reopenSupportCase(id: ID!, reason: String!): SupportCase!
+  requestWalletTopup(amountVnd: String!, clientRequestId: ID!): WalletTopup!
   reportBookingIncident(bookingId: ID!, clientRequestId: ID!, description: String!): BookingIncidentReport!
   reportBookingUnpaid(bookingId: ID!, note: String): BookingSettlementDto!
   reportEnrollmentIncident(clientRequestId: ID!, description: String!, enrollmentId: ID!): BookingIncidentReport!
@@ -2431,6 +2432,14 @@ input UpdateSystemSettingsInput {
   tripScheduleChangeToleranceMinutes: Int
   walletMinPublicationBalanceVnd: Int
   walletMinWithdrawalVnd: Int
+}
+
+type WalletTopup {
+  amountVnd: String!
+  checkoutUrl: String
+  id: ID!
+  qrCode: String
+  state: String!
 }
 
 type User {
