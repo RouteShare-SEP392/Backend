@@ -116,3 +116,8 @@ The typed GraphQL field `repeatPassengerDiscountMaxPercent` uses the internal ke
 ### Chat message retention
 
 - chatMessageRetentionDays uses chat.message_retention_days, accepts integers 1 through 10000 and defaults to 30 days from the time each message is sent. Applies to booking and recurring enrollment chat, including open conversations. Record each message's expiry when it is accepted. Retention setting changes apply only to new messages. Selected ADMIN evidence copies expire 30 days after capture independently of original message expiry.
+
+### Wallet thresholds
+
+- `walletMinWithdrawalVnd` (`wallet.min_withdrawal_vnd`) defaults to 50,000 VND and accepts integers from 1 through 2147483647. Apply the configured minimum at submission. Later changes apply to new requests.
+- `walletMinPublicationBalanceVnd` (`wallet.min_publication_balance_vnd`) defaults to 50,000 VND and accepts integers from 0 through 2147483647. Exclude pending withdrawals when checking the available balance at publication. Later balance or setting changes preserve existing published trips.

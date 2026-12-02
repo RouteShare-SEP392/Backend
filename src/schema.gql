@@ -359,6 +359,8 @@ type AppSettings {
   repeatPassengerDiscountMaxPercent: Int!
   tripEditCutoffMinutes: Int!
   tripScheduleChangeToleranceMinutes: Int!
+  walletMinPublicationBalanceVnd: Int!
+  walletMinWithdrawalVnd: Int!
 }
 
 input ArchiveRecurringTemplateInput {
@@ -2420,6 +2422,8 @@ input UpdateSystemSettingsInput {
   repeatPassengerDiscountMaxPercent: Int
   tripEditCutoffMinutes: Int
   tripScheduleChangeToleranceMinutes: Int
+  walletMinPublicationBalanceVnd: Int
+  walletMinWithdrawalVnd: Int
 }
 
 type User {
