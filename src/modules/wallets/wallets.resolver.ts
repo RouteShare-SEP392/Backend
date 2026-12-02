@@ -1,14 +1,8 @@
 import { ParseUUIDPipe, UseGuards } from '@nestjs/common';
-import { Args, ID, Int, Mutation, Query, Resolver } from '@nestjs/graphql';
+import { Args, ID, Mutation, Query, Resolver } from '@nestjs/graphql';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import { GqlJwtGuard } from '../../common/guards/gql-jwt.guard';
-import { Roles } from '../../common/decorators/roles.decorator';
-import { RolesGuard } from '../../common/guards/roles.guard';
-import { UserRole } from '../users/enums/user-role.enum';
-import {
-  WalletBankAccount,
-  WalletBankAccountReview,
-} from './dto/wallet-bank-account.dto';
+import { WalletBankAccount } from './dto/wallet-bank-account.dto';
 import { WalletBankAccountService } from './services/payouts/wallet-bank-account.service';
 import { DriverWallet } from './dto/driver-wallet.dto';
 import { WalletAccountService } from './services/accounts/wallet-account.service';
@@ -16,7 +10,7 @@ import { WalletTopup } from './dto/wallet-topup.dto';
 import { WalletTopupRequestService } from './services/topups/wallet-topup-request.service';
 
 @Resolver()
-@UseGuards(GqlJwtGuard, RolesGuard)
+@UseGuards(GqlJwtGuard)
 export class WalletsResolver {
   constructor(
     private readonly wallets: WalletAccountService,
@@ -52,32 +46,6 @@ export class WalletsResolver {
       accountNumber,
       accountHolder,
     );
-  }
-
-  @Roles(UserRole.ADMIN)
-  @Query(() => [WalletBankAccount])
-  adminPendingWalletBankAccounts(
-    @Args('page', { type: () => Int, defaultValue: 1 }) page: number,
-  ) {
-    return this.bankAccounts.pending(page);
-  }
-
-  @Roles(UserRole.ADMIN)
-  @Query(() => WalletBankAccountReview)
-  adminWalletBankAccountReview(
-    @Args('id', { type: () => ID }, ParseUUIDPipe) id: string,
-  ) {
-    return this.bankAccounts.reviewDetails(id);
-  }
-
-  @Roles(UserRole.ADMIN)
-  @Mutation(() => WalletBankAccount)
-  adminReviewWalletBankAccount(
-    @CurrentUser('id') adminId: string,
-    @Args('id', { type: () => ID }, ParseUUIDPipe) id: string,
-    @Args('approve') approve: boolean,
-  ) {
-    return this.bankAccounts.review(adminId, id, approve);
   }
 
   @Mutation(() => WalletTopup)

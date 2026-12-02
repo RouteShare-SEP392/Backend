@@ -6,8 +6,7 @@ import {
 } from '@nestjs/common';
 import { DataSource } from 'typeorm';
 import {
-  WalletBankAccount,
-  WalletBankAccountReview,
+  WalletBankAccount
 } from '../../dto/wallet-bank-account.dto';
 
 const SUMMARY =
@@ -68,49 +67,4 @@ export class WalletBankAccountService {
     );
   }
 
-  pending(page: number): Promise<WalletBankAccount[]> {
-    if (!Number.isInteger(page) || page < 1 || page > 10000) {
-      throw new BadRequestException('Trang không hợp lệ.');
-    }
-    return this.db.query(
-      `SELECT ${SUMMARY} FROM driver_wallet_bank_accounts
-       WHERE status = 'PENDING' ORDER BY created_at, id LIMIT 30 OFFSET $1`,
-      [(page - 1) * 30],
-    );
-  }
-
-  async reviewDetails(id: string): Promise<WalletBankAccountReview> {
-    const [row] = (await this.db.query(
-      `SELECT ${SUMMARY}, account_number AS "accountNumber"
-       FROM driver_wallet_bank_accounts WHERE id = $1 AND status = 'PENDING'`,
-      [id],
-    )) as (WalletBankAccount & { accountNumber: string })[];
-    if (!row)
-      throw new NotFoundException(
-        'Không tìm thấy tài khoản đang chờ xác minh.',
-      );
-    const { accountNumber, ...account } = row;
-    return { accountNumber, account };
-  }
-
-  async review(
-    adminId: string,
-    id: string,
-    approve: boolean,
-  ): Promise<WalletBankAccount> {
-    const [account] = (await this.db.query(
-      `WITH reviewed AS (
-         UPDATE driver_wallet_bank_accounts
-         SET status = $3, reviewed_by = $2, reviewed_at = clock_timestamp()
-         WHERE id = $1 AND status = 'PENDING' AND driver_id <> $2
-         RETURNING ${SUMMARY}
-       ) SELECT * FROM reviewed`,
-      [id, adminId, approve ? 'APPROVED' : 'REJECTED'],
-    )) as WalletBankAccount[];
-    if (!account)
-      throw new ConflictException(
-        'Không thể duyệt tài khoản này hoặc tài khoản đã được xử lý.',
-      );
-    return account;
-  }
 }

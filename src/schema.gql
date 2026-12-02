@@ -1073,7 +1073,6 @@ enum LuggageCapacity {
 }
 
 type Mutation {
-  adminReviewWalletBankAccount(approve: Boolean!, id: ID!): WalletBankAccount!
   submitWalletBankAccount(accountHolder: String!, accountNumber: String!, bankBin: String!): WalletBankAccount!
   acceptEarlyDropoff(quoteId: ID!, revision: String!): EarlyDropoffQuoteDto!
   acceptRecurringInvitation(input: RecurringInvitationActionInput!): RecurringEnrollmentOutcomeView!
@@ -1298,8 +1297,6 @@ input PublishRecurringBatchInput {
 }
 
 type Query {
-  adminPendingWalletBankAccounts(page: Int! = 1): [WalletBankAccount!]!
-  adminWalletBankAccountReview(id: ID!): WalletBankAccountReview!
   myWalletBankAccounts: [WalletBankAccount!]!
   activeTrip(bookingId: ID, tripId: ID!): ActiveTripView!
   adminAccountConduct(page: Int! = 1, role: ConductAccountRole!, userId: ID!): ConductHistory!
@@ -2446,11 +2443,6 @@ type WalletBankAccount {
   id: ID!
   lastFour: String!
   status: String!
-}
-
-type WalletBankAccountReview {
-  account: WalletBankAccount!
-  accountNumber: String!
 }
 
 type WalletTopup {

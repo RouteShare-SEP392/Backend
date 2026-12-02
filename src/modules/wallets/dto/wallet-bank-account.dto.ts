@@ -9,9 +9,3 @@ export class WalletBankAccount {
   @Field() lastFour: string;
   @Field() status: string;
 }
-
-@ObjectType()
-export class WalletBankAccountReview {
-  @Field(() => WalletBankAccount) account: WalletBankAccount;
-  @Field() accountNumber: string;
-}
