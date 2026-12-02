@@ -1,0 +1,75 @@
+import { ConfigService } from '@nestjs/config';
+import { createHmac } from 'node:crypto';
+import { PayosCollectionClient } from './payos-collection-client.service';
+
+const config = new ConfigService({
+  PAYOS_COLLECTION_CLIENT_ID: 'collection-id',
+  PAYOS_COLLECTION_API_KEY: 'collection-key',
+  PAYOS_COLLECTION_CHECKSUM_KEY: 'test-secret',
+  PAYOS_COLLECTION_RETURN_URL: 'https://example.com/return',
+  PAYOS_COLLECTION_CANCEL_URL: 'https://example.com/cancel',
+});
+
+const sign = (message: string) =>
+  createHmac('sha256', 'test-secret').update(message).digest('hex');
+
+afterEach(() => jest.restoreAllMocks());
+
+it('signs the collection request using the documented field order', async () => {
+  const fetch = jest.spyOn(globalThis, 'fetch').mockResolvedValue(
+    new Response(
+      JSON.stringify({
+        code: '00',
+        data: {
+          orderCode: 123,
+          amount: 50000,
+          currency: 'VND',
+          status: 'PENDING',
+          paymentLinkId: 'link-1',
+          accountNumber: '0123456789',
+          bin: '970422',
+          qrCode: 'qr',
+          checkoutUrl: 'https://pay.payos.vn/web/link-1',
+        },
+      }),
+    ),
+  );
+  await expect(
+    new PayosCollectionClient(config).create(123, 50000, 'NAPVI'),
+  ).resolves.toMatchObject({
+    paymentLinkId: 'link-1',
+    accountNumber: '0123456789',
+  });
+  const request = fetch.mock.calls[0][1];
+  expect(JSON.parse(String(request?.body)).signature).toBe(
+    sign(
+      'amount=50000&cancelUrl=https://example.com/cancel&description=NAPVI&orderCode=123&returnUrl=https://example.com/return',
+    ),
+  );
+});
+
+it('accepts a verified transfer and rejects a modified amount', () => {
+  const client = new PayosCollectionClient(config);
+  const data = {
+    reference: 'bank-1',
+    paymentLinkId: 'link-1',
+    orderCode: 123,
+    amount: 50000,
+    accountNumber: '0123456789',
+    currency: 'VND',
+    code: '00',
+  };
+  const body = {
+    data,
+    signature: sign(
+      'accountNumber=0123456789&amount=50000&code=00&currency=VND&orderCode=123&paymentLinkId=link-1&reference=bank-1',
+    ),
+  };
+  expect(client.verifyWebhook(body)).toMatchObject({
+    reference: 'bank-1',
+    amount: 50000,
+  });
+  expect(() =>
+    client.verifyWebhook({ ...body, data: { ...data, amount: 1 } }),
+  ).toThrow();
+});
