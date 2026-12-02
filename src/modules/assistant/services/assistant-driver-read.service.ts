@@ -1,4 +1,4 @@
-.mnimport { Injectable } from '@nestjs/common';
+import { Injectable } from '@nestjs/common';
 import { VerificationStatus } from '../../../common/enums/verification-status.enum';
 import { driverSuspensionMessage } from '../../drivers/driver-suspension';
 import { DriversService } from '../../drivers/services/drivers.service';
