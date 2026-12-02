@@ -34,6 +34,14 @@ sudo systemctl enable routeshare-restore.service
 
 The unit starts on boot and restores the last healthy image using the installed host configuration. The SSM document invokes deployments separately. Install reviewed host configuration changes before deploying an image that depends on them. After changing the Nginx template, validate it and recreate the proxy so it renders the updated template. Backend releases reuse cached Redis and Nginx images. Pull and apply infrastructure image updates during host maintenance.
 
+For production wallet top-ups, register `https://<API_DOMAIN>/wallets/payos/collection-webhook` with the production payOS collection channel after applying the proxy template. Replace `<API_DOMAIN>` with the public API hostname and verify that the payOS webhook confirmation succeeds. The backend handling the callback must use the same collection channel and database as the backend that created the payment request.
+
+Apply the ScheduleWalletTopupChecks migration before upgrading wallet readers and writers. With collection credentials configured, the API checks due linked top-ups directly against payOS and persists retry timing in PostgreSQL. This continues when new top-up creation is disabled. Unlinked creation attempts require reconciliation against the provider before any credit. Mobile clients can read the authenticated owner's `myWalletTopup(id)` after checkout and refresh the wallet when the request reaches `CREDITED`.
+
+Wallet beneficiary verification uses `CASSO_APP_ID` and `CASSO_APP_SECRET` in the backend runtime SecureString. Grant the Casso app `paykit:lookup:read` and apply the VerifyWalletBankBeneficiaries migration before upgrading the API. Drivers verify previously saved destinations through the same lookup and save flow.
+
+Apply ScheduleWalletPayouts before deploying payout code. Configure `PAYOS_PAYOUT_CLIENT_ID`, `PAYOS_PAYOUT_API_KEY` and `PAYOS_PAYOUT_CHECKSUM_KEY` in the backend runtime SecureString. Set `WALLET_PAYOUT_ENABLED` to `true` only for the production release ready to accept withdrawal requests. PostgreSQL stores payout work and retry timing. Existing provider submissions remain eligible for reconciliation when new submissions are disabled. Review unresolved payouts after the automatic submission window closes and match the original withdrawal reference in payOS before making any balance adjustment.
+
 ## GitHub and first release
 
 1. In Backend, create the production Actions environment, restrict it to main and configure EC2_INSTANCE_ID and AWS_DEPLOY_ROLE_ARN as environment variables. Protect main and require review of workflow and deploy changes. Add an environment approval rule if deployments need an additional gate.

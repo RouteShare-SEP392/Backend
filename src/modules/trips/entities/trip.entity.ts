@@ -59,6 +59,9 @@ export class Trip {
   })
   platformFeePercentSnapshot?: string;
 
+  @Column({ name: "wallet_fee_collection_enabled", type: "boolean", default: false })
+  walletFeeCollectionEnabled: boolean;
+
   @Field(() => ID)
   @PrimaryGeneratedColumn("uuid")
   id: string;

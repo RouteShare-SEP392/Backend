@@ -121,6 +121,22 @@ it("validates schedule tolerance as a server-owned nonnegative whole minute valu
     ).toThrow();
 });
 
+it("defaults wallet limits independently and rejects fractional VND", () => {
+  expect(resolveSettings([])).toMatchObject({
+    walletMinPublicationBalanceVnd: 50000,
+    walletMinWithdrawalVnd: 10000,
+  });
+  expect(resolveSettings([
+    { settingKey: "wallet.min_withdrawal_vnd", settingValue: "75000" },
+  ])).toMatchObject({
+    walletMinPublicationBalanceVnd: 50000,
+    walletMinWithdrawalVnd: 75000,
+  });
+  expect(() => resolveSettings([
+    { settingKey: "wallet.min_publication_balance_vnd", settingValue: "50000.5" },
+  ])).toThrow();
+});
+
 it("defaults and validates the separate trip edit cutoff", () => {
   expect(resolveSettings([])).toHaveProperty("tripEditCutoffMinutes", 30);
   expect(

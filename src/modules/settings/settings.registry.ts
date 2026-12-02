@@ -4,6 +4,20 @@ export const SETTINGS_REGISTRY = {
   recurringDriverCheckLocalTime: {key:'recurring.driver_check_local_time',defaultValue:'18:00'},
   recurringDriverReminderLeadMinutes: {key:'recurring.driver_reminder_lead_minutes',defaultValue:2880,min:1,max:10080,integer:true},
   recurringDriverReminderExpiryMinutes: {key:'recurring.driver_reminder_expiry_minutes',defaultValue:2880,min:1,max:10080,integer:true},
+  walletMinPublicationBalanceVnd: {
+    key: "wallet.min_publication_balance_vnd",
+    defaultValue: 50000,
+    min: 0,
+    max: 2147483647,
+    integer: true,
+  },
+  walletMinWithdrawalVnd: {
+    key: "wallet.min_withdrawal_vnd",
+    defaultValue: 10000,
+    min: 1,
+    max: 2147483647,
+    integer: true,
+  },
   tripEditCutoffMinutes: {
     key: "trip.edit_cutoff_minutes",
     defaultValue: 30,

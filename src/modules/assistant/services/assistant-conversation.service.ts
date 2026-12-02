@@ -19,7 +19,14 @@ const questions: Record<AssistantField, string> = {
   SEATS: 'Bạn cần bao nhiêu ghế?',
 };
 
-const assistantHelp = 'Chào bạn! Mình có thể tìm ghế, xem chuyến sắp tới, xem lịch sử chuyến đi và hướng dẫn đặt chỗ trên RouteShare. Bạn muốn mình giúp việc gì?';
+const assistantHelp = [
+  'Mình là trợ lý RouteShare. Bạn có thể nhắn bằng tiếng Việt như đang trò chuyện bình thường.',
+  '• Nếu bạn là hành khách, mình có thể tìm chuyến theo điểm đón, điểm đến, ngày giờ và số ghế, rồi hướng dẫn bạn xem lại và đặt chỗ.',
+  '• Nếu bạn là tài xế, mình có thể kiểm tra hồ sơ và xe đã duyệt, giúp bạn soạn chuyến lẻ, thêm điểm nghỉ và xem lộ trình trước khi bạn xác nhận đăng.',
+  '• Mình cũng có thể giải thích cách tính phí, hướng dẫn dùng app, hoặc tra cứu chuyến sắp tới và lịch sử sau khi bạn đồng ý.',
+  'Bạn có thể bắt đầu bằng “Tìm hai ghế đi Biên Hòa sáng mai” hoặc “Tôi muốn đăng một chuyến đi Đà Lạt”.',
+].join('\n\n');
+const scopeFallback = 'Yêu cầu này nằm ngoài phạm vi hỗ trợ của mình. Mình có thể giúp bạn tìm chuyến, đăng chuyến lẻ hoặc xem các chuyến của bạn trên RouteShare.';
 
 function normalizeQuestion(text?: string) {
   return text?.toLocaleLowerCase('vi').normalize('NFD').replace(/\p{M}/gu, '')
@@ -315,7 +322,7 @@ export class AssistantConversationService {
               ?? 'Bạn muốn hỏi chuyến số mấy?'
             : 'Mình chưa có danh sách chuyến để đối chiếu. Bạn muốn tìm chuyến theo tuyến nào?';
         } else {
-          const fallback = matches.length && (interpretation.status === 'UNAVAILABLE' || interpretation.status === 'OUT_OF_SCOPE')
+          const fallback = matches.length && interpretation.status === 'UNAVAILABLE'
             ? answerAssistantResultQuestion(session.search, text) : undefined;
           reply = fallback ?? await this.followUp(owner, session, interpretation, role, normalized);
         }
@@ -363,7 +370,7 @@ export class AssistantConversationService {
         vietnamNow: new Date(Date.now() + 7 * 3600000).toISOString().replace('Z', '+07:00'),
       });
       if (interpreted.status === 'UNAVAILABLE') return 'Mình chưa kết nối được bộ hiểu tiếng Việt. Bản nháp vẫn còn, bạn thử gửi lại nhé.';
-      if (interpreted.status === 'OUT_OF_SCOPE') return 'Mình hỗ trợ các câu hỏi về RouteShare. Bản nháp đăng chuyến vẫn còn.';
+      if (interpreted.status === 'OUT_OF_SCOPE') return `${interpreted.scopeReply ?? scopeFallback} Bản nháp đăng chuyến vẫn còn.`;
       if (interpreted.status === 'AMBIGUOUS') {
         return interpreted.reason === 'AMBIGUOUS_PICKUP' ? 'Bạn muốn xuất phát từ địa chỉ nào?'
           : interpreted.reason === 'AMBIGUOUS_DESTINATION' ? 'Bạn muốn đến địa chỉ nào?'
@@ -409,7 +416,7 @@ export class AssistantConversationService {
         ? `Mình chưa hiểu câu vừa rồi. ${questions[pending]}`
         : 'Mình chưa hiểu câu vừa rồi. Bạn có thể diễn đạt lại hoặc chọn một mục bên dưới. Bạn muốn mình giúp gì tiếp?';
     }
-    if (result.status === 'OUT_OF_SCOPE') return assistantHelp;
+    if (result.status === 'OUT_OF_SCOPE') return result.scopeReply ?? scopeFallback;
     if (result.status === 'AMBIGUOUS') {
       if (result.reason === 'AMBIGUOUS_INTENT') {
         if (/\bchuyen\b/.test(normalized)) {

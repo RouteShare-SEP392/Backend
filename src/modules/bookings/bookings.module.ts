@@ -15,6 +15,7 @@ import { BookingOperationService } from "./services/booking-operation.service";
 import { FinalizedFareService } from "./services/finalized-fare.service";
 import { JourneyFareService } from "./services/journey-fare.service";
 import { BookingReceiptService } from "./services/booking-receipt.service";
+import { DriverFeesModule } from "../driver-fees/driver-fees.module";
 import { DirectBankTransferService } from "./services/direct-bank-transfer.service";
 import { EarlyDropoffService } from "./services/early-dropoff.service";
 import { TripInterruptionService } from "./services/journey/trip-interruption.service";
@@ -44,6 +45,7 @@ import { RepeatPassengerPreferencesService } from "./services/repeat-passenger-p
 @Module({
   imports: [
     TripsModule,
+    DriverFeesModule,
     TypeOrmModule.forFeature([
       Booking,
       BookingSegment,

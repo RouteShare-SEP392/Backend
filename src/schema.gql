@@ -359,6 +359,8 @@ type AppSettings {
   repeatPassengerDiscountMaxPercent: Int!
   tripEditCutoffMinutes: Int!
   tripScheduleChangeToleranceMinutes: Int!
+  walletMinPublicationBalanceVnd: Int!
+  walletMinWithdrawalVnd: Int!
 }
 
 input ArchiveRecurringTemplateInput {
@@ -969,6 +971,11 @@ type DriverTripSummary {
   uncollectedAmount: String
 }
 
+type DriverWallet {
+  availableVnd: String!
+  heldVnd: String!
+}
+
 type DriverVerification {
   backPhotoUrl: String
   createdAt: DateTime!
@@ -1066,6 +1073,8 @@ enum LuggageCapacity {
 }
 
 type Mutation {
+  submitWalletBankAccount(accountHolder: String!, accountNumber: String!, bankBin: String!): WalletBankAccount!
+  lookupWalletBankBeneficiary(accountNumber: String!, bankBin: String!): String!
   acceptEarlyDropoff(quoteId: ID!, revision: String!): EarlyDropoffQuoteDto!
   acceptRecurringInvitation(input: RecurringInvitationActionInput!): RecurringEnrollmentOutcomeView!
   acknowledgeReviewInvitation(invitationId: ID!): Boolean!
@@ -1121,6 +1130,7 @@ type Mutation {
   markNotificationRead(id: ID!): InboxNotification!
   openAssistantConversation: AssistantConversation!
   openBookingTransfer(bookingId: ID!): BookingTransferDto!
+  openDriverWallet: DriverWallet!
   prepareRecurringCancellation(enrollmentId: ID!): RecurringCancellationPreviewView!
   previewAssistantPublication(input: CreateTripInput!): AssistantPublicationPreview!
   proposeEarlyDropoff(bookingId: ID!, latitude: Float!, longitude: Float!, reason: String): EarlyDropoffQuoteDto!
@@ -1138,6 +1148,8 @@ type Mutation {
   rejectRecurringEnrollment(input: RejectRecurringEnrollmentInput!): RecurringEnrollmentView!
   renewRecurringEnrollmentConsent(input: RenewRecurringConsentInput!): RecurringEnrollmentView!
   reopenSupportCase(id: ID!, reason: String!): SupportCase!
+  requestWalletTopup(amountVnd: String!, clientRequestId: ID!): WalletTopup!
+  requestWalletWithdrawal(amountVnd: String!, bankAccountId: ID!, clientRequestId: ID!): WalletWithdrawal!
   reportBookingIncident(bookingId: ID!, clientRequestId: ID!, description: String!): BookingIncidentReport!
   reportBookingUnpaid(bookingId: ID!, note: String): BookingSettlementDto!
   reportEnrollmentIncident(clientRequestId: ID!, description: String!, enrollmentId: ID!): BookingIncidentReport!
@@ -1287,6 +1299,9 @@ input PublishRecurringBatchInput {
 }
 
 type Query {
+  myWalletWithdrawals: [WalletWithdrawal!]!
+  myWalletBankAccounts: [WalletBankAccount!]!
+  myWalletTopup(id: ID!): WalletTopup!
   activeTrip(bookingId: ID, tripId: ID!): ActiveTripView!
   adminAccountConduct(page: Int! = 1, role: ConductAccountRole!, userId: ID!): ConductHistory!
   adminBookingIncidentReport(messageBefore: ID, reportId: ID!): BookingIncidentReportDetail!
@@ -1353,6 +1368,7 @@ type Query {
 
   """Lấy thông tin hồ sơ tài xế của người dùng hiện tại"""
   myDriverProfile: DriverProfile
+  myDriverWallet: DriverWallet
 
   """Danh sách thông báo của bạn"""
   myNotifications(after: String, first: Int! = 20): NotificationPage!
@@ -2420,6 +2436,31 @@ input UpdateSystemSettingsInput {
   repeatPassengerDiscountMaxPercent: Int
   tripEditCutoffMinutes: Int
   tripScheduleChangeToleranceMinutes: Int
+  walletMinPublicationBalanceVnd: Int
+  walletMinWithdrawalVnd: Int
+}
+
+type WalletBankAccount {
+  accountHolder: String!
+  bankBin: String!
+  driverId: ID!
+  id: ID!
+  lastFour: String!
+  status: String!
+}
+
+type WalletWithdrawal {
+  id: ID!
+  amountVnd: String!
+  status: String!
+}
+
+type WalletTopup {
+  amountVnd: String!
+  checkoutUrl: String
+  id: ID!
+  qrCode: String
+  state: String!
 }
 
 type User {

@@ -1,7 +1,7 @@
 import { TripBaselineService } from "../../../maps/services/trip-baseline.service";
 import { RouteProximityService } from "../../../maps/services/route-proximity.service";
 import { assertConductAllowed } from '../../../conduct/conduct-gate';
-import { assertDriverFeePublishingAllowed } from '../../../driver-fees/driver-fee-ledger';
+import { resolvePublicationFeePolicy } from '../../../driver-fees/driver-fee-ledger';
 import {
   Injectable,
   BadRequestException,
@@ -214,6 +214,7 @@ export class TripPublicationService {
     policy?: AppSettings,
     purpose: 'NEW' | 'REPLACEMENT' = 'NEW',
     tripId?: string,
+    replacementWalletFeeEnabled = false,
   ): Promise<Trip> {
     const settings = await this.assertReady(
       manager,
@@ -222,9 +223,14 @@ export class TripPublicationService {
       undefined,
       policy,
     );
+    let walletFeeCollectionEnabled = replacementWalletFeeEnabled;
     if (purpose === 'NEW') {
       await assertConductAllowed(manager, driverId, 'DRIVER');
-      await assertDriverFeePublishingAllowed(manager, driverId);
+      walletFeeCollectionEnabled = await resolvePublicationFeePolicy(
+        manager,
+        driverId,
+        settings.walletMinPublicationBalanceVnd,
+      );
     }
     const {
       input,
@@ -240,6 +246,7 @@ export class TripPublicationService {
     const trip = manager.create(Trip, {
       ...(tripId ? { id: tripId } : {}),
       platformFeePercentSnapshot: settings.platformFeePercent.toFixed(2),
+      walletFeeCollectionEnabled,
       driverId,
       vehicleId: input.vehicleId,
       departureTime: departureDate,
