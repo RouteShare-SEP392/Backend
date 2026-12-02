@@ -1,9 +1,10 @@
 import type { EntityManager } from 'typeorm';
-import { collectBookingWalletFee } from './booking-wallet-fee.service';
-import { WalletLedgerService } from './wallet-ledger.service';
+import { BookingWalletFeeService } from './booking-wallet-fee.service';
+import { WalletLedgerService } from '../../wallets/services/wallet-ledger.service';
 
 describe('collectBookingWalletFee', () => {
   const ledger = new WalletLedgerService();
+  const service = new BookingWalletFeeService(ledger);
   const apply = jest
     .spyOn(ledger, 'apply')
     .mockResolvedValue({ availableVnd: 0n, heldVnd: 0n });
@@ -17,13 +18,7 @@ describe('collectBookingWalletFee', () => {
       .mockResolvedValueOnce([{ booking_id: 'booking' }])
       .mockResolvedValueOnce([]);
     const manager = { query } as unknown as EntityManager;
-    await collectBookingWalletFee(
-      manager,
-      ledger,
-      'driver',
-      'booking',
-      '5123.50',
-    );
+    await service.collect(manager, 'driver', 'booking', '5123.50');
     expect(query.mock.calls[1][1]).toEqual([
       'booking',
       'driver',
@@ -44,9 +39,8 @@ describe('collectBookingWalletFee', () => {
       .fn()
       .mockResolvedValueOnce([{ available_vnd: '3000' }])
       .mockResolvedValueOnce([]);
-    await collectBookingWalletFee(
+    await service.collect(
       { query } as unknown as EntityManager,
-      ledger,
       'driver',
       'booking',
       '5123.50',

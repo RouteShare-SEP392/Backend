@@ -16,15 +16,14 @@ import {
 } from "../engines/finalized-fare.engine";
 import { BOOKING_EVENTS } from "../events/booking-event.constants";
 import { recordCollectedBookingFee } from "../../driver-fees/driver-fee-ledger";
-import { collectBookingWalletFee } from "../../driver-fees/services/booking-wallet-fee.service";
-import { WalletLedgerService } from "../../driver-fees/services/wallet-ledger.service";
+import { BookingWalletFeeService } from "../../driver-fees/services/booking-wallet-fee.service";
 
 @Injectable()
 export class BookingReceiptService {
   constructor(
     private readonly db: DataSource,
     private readonly delivery: NotificationDeliveryService,
-    private readonly walletLedger: WalletLedgerService,
+    private readonly walletFee: BookingWalletFeeService,
   ) {}
   confirm(actorId: string, bookingId: string): Promise<BookingSettlementDto> {
     return this.change(actorId, bookingId);
@@ -115,9 +114,8 @@ export class BookingReceiptService {
             );
       if (report === undefined) {
         if (trip.wallet_fee_collection_enabled) {
-          await collectBookingWalletFee(
+          await this.walletFee.collect(
             m,
-            this.walletLedger,
             actorId,
             bookingId,
             b.platform_fee ?? "0",

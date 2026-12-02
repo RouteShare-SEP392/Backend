@@ -1,6 +1,7 @@
+import { BookingWalletFeeService } from './services/booking-wallet-fee.service';
 import { AddDriverWalletJournal1795161615000 } from '../../core/database/migrations/1795161615000-AddDriverWalletJournal';
 import { AddWalletFeeReceivables1795161616000 } from '../../core/database/migrations/1795161616000-AddWalletFeeReceivables';
-import { WalletLedgerService } from './services/wallet-ledger.service';
+import { WalletLedgerService } from '../wallets/services/wallet-ledger.service';
 import { randomUUID } from 'node:crypto';
 import { DataSource } from 'typeorm';
 import { ConfigService } from '@nestjs/config';
@@ -40,7 +41,7 @@ const port = process.env.TRANSFER_TEST_LOCAL_PORT;
     const fixture = {manager:r.manager,query:r.query.bind(r),transaction:fn=>fn(r.manager)} as DataSource;
     const receipt = new BookingReceiptService(fixture, {
       persist: jest.fn().mockResolvedValue([]), enqueueCreated: jest.fn().mockResolvedValue(undefined),
-    } as unknown as NotificationDeliveryService, new WalletLedgerService());
+    } as unknown as NotificationDeliveryService, new BookingWalletFeeService(new WalletLedgerService()));
     const fees = new DriverFeesService(fixture,
       new ConfigService({DRIVER_FEE_ALLOW_ACTIVATION:'true',DRIVER_FEE_BANK_NAME:'Test Bank',DRIVER_FEE_ACCOUNT_HOLDER:'Test Account',DRIVER_FEE_ACCOUNT_NUMBER:'00000001'}));
     const dormant = new DriverFeesService({manager:r.manager,query:r.query.bind(r)} as DataSource, new ConfigService({}));
