@@ -1,5 +1,6 @@
 map $uri $routeshare_upstream {
     /graphql api:3000;
+    /wallets/payos/collection-webhook api:3000;
     ~^/health(?:/|$) api:3000;
     default admin:3001;
 }
