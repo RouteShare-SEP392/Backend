@@ -1,8 +1,12 @@
 import { ForbiddenException } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
 import { EntityManager } from 'typeorm';
+import {
+  checkWalletPublication,
+  DRIVER_FEE_BALANCE_EXHAUSTED,
+} from '../wallets/services/wallet-publication.service';
 
-export const DRIVER_FEE_BALANCE_EXHAUSTED = 'DRIVER_FEE_BALANCE_EXHAUSTED';
+export { DRIVER_FEE_BALANCE_EXHAUSTED };
 
 export function lockDriverFees(manager: EntityManager, driverId: string) {
   return manager.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [`driver-fees:${driverId}`]);
@@ -31,4 +35,20 @@ export async function assertDriverFeePublishingAllowed(manager: EntityManager, d
     throw Object.assign(new ForbiddenException('Số dư phí nền tảng đã hết. Nạp thêm để đăng chuyến mới.'),
       { code: DRIVER_FEE_BALANCE_EXHAUSTED });
   }
+}
+
+export async function resolvePublicationFeePolicy(
+  manager: EntityManager,
+  driverId: string,
+  minimumWalletBalanceVnd: number,
+): Promise<boolean> {
+  const [policy] = await manager.query(
+    'SELECT wallet_effective_at <= clock_timestamp() AS active FROM driver_fee_policy',
+  );
+  if (policy?.active) {
+    await checkWalletPublication(manager, driverId, minimumWalletBalanceVnd);
+    return true;
+  }
+  await assertDriverFeePublishingAllowed(manager, driverId);
+  return false;
 }

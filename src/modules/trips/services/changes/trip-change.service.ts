@@ -448,6 +448,8 @@ export class TripChangeService {
           prepared,
           policy,
           'REPLACEMENT',
+          undefined,
+          trip.walletFeeCollectionEnabled,
         );
         created.push(
           ...(await this.effects.cancelState(
