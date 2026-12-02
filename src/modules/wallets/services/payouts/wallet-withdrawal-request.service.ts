@@ -3,6 +3,7 @@ import {
   ConflictException,
   Injectable,
   NotFoundException,
+  ServiceUnavailableException,
 } from '@nestjs/common';
 import { DataSource } from 'typeorm';
 import { SettingsService } from '../../../settings/services/settings.service';
@@ -23,11 +24,20 @@ export class WalletWithdrawalRequestService {
     private readonly ledger: WalletLedgerService,
   ) {}
 
+  async list(driverId: string) {
+    return this.db.query(
+      `SELECT id, amount_vnd::text AS "amountVnd", status FROM driver_wallet_withdrawals
+        WHERE driver_id = $1 ORDER BY created_at DESC, id DESC LIMIT 20`,
+      [driverId],
+    );
+  }
+
   async reserve(
     driverId: string,
     requestId: string,
     bankAccountId: string,
     amountVnd: string,
+    acceptingNewRequests = true,
   ) {
     if (!/^[1-9]\d{0,11}$/.test(amountVnd)) {
       throw new BadRequestException('Số tiền rút phải là số nguyên dương.');
@@ -54,6 +64,9 @@ export class WalletWithdrawalRequestService {
         }
         return { id: existing.id, amountVnd, status: existing.status };
       }
+      if (!acceptingNewRequests) {
+        throw new ServiceUnavailableException('Tính năng rút tiền chưa mở.');
+      }
       const amount = BigInt(amountVnd);
       const settings = await this.settings.getAppSettings(manager);
       if (amount < BigInt(settings.walletMinWithdrawalVnd)) {
@@ -64,7 +77,7 @@ export class WalletWithdrawalRequestService {
            (driver_id, client_request_id, bank_account_id, bank_bin, account_number, account_holder, amount_vnd)
          SELECT driver_id, $2, id, bank_bin, account_number, account_holder, $4
          FROM driver_wallet_bank_accounts
-         WHERE driver_id = $1 AND id = $3 AND status = 'APPROVED'
+         WHERE driver_id = $1 AND id = $3 AND status = 'APPROVED' AND verified_at IS NOT NULL
          RETURNING id, amount_vnd, bank_account_id, status`,
         [driverId, requestId, bankAccountId, amountVnd],
       );

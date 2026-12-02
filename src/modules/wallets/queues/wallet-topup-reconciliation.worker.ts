@@ -1,46 +1,17 @@
-import {
-  Injectable,
-  Logger,
-  OnModuleDestroy,
-  OnModuleInit,
-} from '@nestjs/common';
-import { ConfigService } from '@nestjs/config';
+import { Injectable, Logger } from '@nestjs/common';
 import { DataSource } from 'typeorm';
 import { PayosCollectionClient } from '../services/payos/payos-collection-client.service';
 import { WalletTopupReceiptService } from '../services/topups/wallet-topup-receipt.service';
 
 @Injectable()
-export class WalletTopupReconciliationWorker
-  implements OnModuleInit, OnModuleDestroy
-{
+export class WalletTopupReconciliationWorker {
   private readonly logger = new Logger(WalletTopupReconciliationWorker.name);
-  private timer?: ReturnType<typeof setInterval>;
-  private running?: Promise<void>;
 
   constructor(
     private readonly db: DataSource,
-    private readonly config: ConfigService,
     private readonly payos: PayosCollectionClient,
     private readonly receipts: WalletTopupReceiptService,
   ) {}
-
-  onModuleInit() {
-    if (!this.config.get<string>('PAYOS_COLLECTION_CLIENT_ID')) return;
-    this.timer = setInterval(() => {
-      if (this.running) return;
-      this.running = this.checkDue()
-        .catch(() => this.logger.warn('Wallet top-up sweep failed.'))
-        .finally(() => {
-          this.running = undefined;
-        });
-    }, 15000);
-    this.timer.unref();
-  }
-
-  async onModuleDestroy() {
-    clearInterval(this.timer);
-    await this.running;
-  }
 
   async checkDue() {
     const rows = await this.db.query(`WITH due AS (

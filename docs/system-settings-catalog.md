@@ -119,5 +119,5 @@ The typed GraphQL field `repeatPassengerDiscountMaxPercent` uses the internal ke
 
 ### Wallet thresholds
 
-- `walletMinWithdrawalVnd` (`wallet.min_withdrawal_vnd`) defaults to 50,000 VND and accepts integers from 1 through 2147483647. Apply the configured minimum at submission. Later changes apply to new requests.
+- `walletMinWithdrawalVnd` (`wallet.min_withdrawal_vnd`) defaults to 10,000 VND and accepts integers from 1 through 2147483647. Apply the configured minimum at submission. Later changes apply to new requests.
 - `walletMinPublicationBalanceVnd` (`wallet.min_publication_balance_vnd`) defaults to 50,000 VND and accepts integers from 0 through 2147483647. Exclude pending withdrawals when checking the available balance at publication. Later balance or setting changes preserve existing published trips.

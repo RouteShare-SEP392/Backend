@@ -13,7 +13,7 @@ export const SETTINGS_REGISTRY = {
   },
   walletMinWithdrawalVnd: {
     key: "wallet.min_withdrawal_vnd",
-    defaultValue: 50000,
+    defaultValue: 10000,
     min: 1,
     max: 2147483647,
     integer: true,

@@ -1,4 +1,3 @@
-import { ConfigService } from '@nestjs/config';
 import type { DataSource } from 'typeorm';
 import type { PayosCollectionClient } from '../services/payos/payos-collection-client.service';
 import type { WalletTopupReceiptService } from '../services/topups/wallet-topup-receipt.service';
@@ -28,7 +27,6 @@ it.each([
     const recordBatch = jest.fn();
     const worker = new WalletTopupReconciliationWorker(
       { query } as unknown as DataSource,
-      new ConfigService(),
       { lookup } as unknown as PayosCollectionClient,
       { recordBatch } as unknown as WalletTopupReceiptService,
     );

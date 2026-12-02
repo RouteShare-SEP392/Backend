@@ -27,7 +27,7 @@ export function confirmedPayoutTransfer(
   if (
     !payout.id.trim() ||
     payout.referenceId !== expected.referenceId ||
-    payout.approvalState !== 'COMPLETED' ||
+    !['COMPLETED', 'SUCCEEDED'].includes(payout.approvalState) ||
     payout.transactions.length !== 1
   ) {
     return null;

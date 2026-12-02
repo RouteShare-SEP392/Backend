@@ -1074,6 +1074,7 @@ enum LuggageCapacity {
 
 type Mutation {
   submitWalletBankAccount(accountHolder: String!, accountNumber: String!, bankBin: String!): WalletBankAccount!
+  lookupWalletBankBeneficiary(accountNumber: String!, bankBin: String!): String!
   acceptEarlyDropoff(quoteId: ID!, revision: String!): EarlyDropoffQuoteDto!
   acceptRecurringInvitation(input: RecurringInvitationActionInput!): RecurringEnrollmentOutcomeView!
   acknowledgeReviewInvitation(invitationId: ID!): Boolean!
@@ -1148,6 +1149,7 @@ type Mutation {
   renewRecurringEnrollmentConsent(input: RenewRecurringConsentInput!): RecurringEnrollmentView!
   reopenSupportCase(id: ID!, reason: String!): SupportCase!
   requestWalletTopup(amountVnd: String!, clientRequestId: ID!): WalletTopup!
+  requestWalletWithdrawal(amountVnd: String!, bankAccountId: ID!, clientRequestId: ID!): WalletWithdrawal!
   reportBookingIncident(bookingId: ID!, clientRequestId: ID!, description: String!): BookingIncidentReport!
   reportBookingUnpaid(bookingId: ID!, note: String): BookingSettlementDto!
   reportEnrollmentIncident(clientRequestId: ID!, description: String!, enrollmentId: ID!): BookingIncidentReport!
@@ -1297,6 +1299,7 @@ input PublishRecurringBatchInput {
 }
 
 type Query {
+  myWalletWithdrawals: [WalletWithdrawal!]!
   myWalletBankAccounts: [WalletBankAccount!]!
   myWalletTopup(id: ID!): WalletTopup!
   activeTrip(bookingId: ID, tripId: ID!): ActiveTripView!
@@ -2443,6 +2446,12 @@ type WalletBankAccount {
   driverId: ID!
   id: ID!
   lastFour: String!
+  status: String!
+}
+
+type WalletWithdrawal {
+  id: ID!
+  amountVnd: String!
   status: String!
 }
 

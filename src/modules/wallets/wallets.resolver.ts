@@ -1,4 +1,8 @@
 import { ParseUUIDPipe, UseGuards } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
+import { WalletWorkScheduler } from './queues/wallet-work.processor';
+import { WalletWithdrawal } from './dto/wallet-withdrawal.dto';
+import { WalletWithdrawalRequestService } from './services/payouts/wallet-withdrawal-request.service';
 import { Args, ID, Mutation, Query, Resolver } from '@nestjs/graphql';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import { GqlJwtGuard } from '../../common/guards/gql-jwt.guard';
@@ -16,7 +20,40 @@ export class WalletsResolver {
     private readonly wallets: WalletAccountService,
     private readonly topups: WalletTopupRequestService,
     private readonly bankAccounts: WalletBankAccountService,
+    private readonly withdrawals: WalletWithdrawalRequestService,
+    private readonly config: ConfigService,
+    private readonly work: WalletWorkScheduler,
   ) {}
+
+  @Query(() => [WalletWithdrawal])
+  myWalletWithdrawals(@CurrentUser('id') driverId: string) {
+    return this.withdrawals.list(driverId);
+  }
+
+  @Mutation(() => WalletWithdrawal)
+  async requestWalletWithdrawal(
+    @CurrentUser('id') driverId: string,
+    @Args('clientRequestId', { type: () => ID }, ParseUUIDPipe)
+    requestId: string,
+    @Args('bankAccountId', { type: () => ID }, ParseUUIDPipe)
+    bankAccountId: string,
+    @Args('amountVnd') amountVnd: string,
+  ) {
+    const enabled =
+      this.config.get<string>('WALLET_PAYOUT_ENABLED') === 'true' &&
+      ['CLIENT_ID', 'API_KEY', 'CHECKSUM_KEY'].every((key) =>
+        this.config.get<string>(`PAYOS_PAYOUT_${key}`)?.trim(),
+      );
+    const withdrawal = await this.withdrawals.reserve(
+      driverId,
+      requestId,
+      bankAccountId,
+      amountVnd,
+      enabled,
+    );
+    if (enabled && withdrawal.status === 'QUEUED') this.work.wakePayouts();
+    return withdrawal;
+  }
 
   @Query(() => DriverWallet, { nullable: true })
   myDriverWallet(@CurrentUser('id') driverId: string) {
@@ -46,6 +83,15 @@ export class WalletsResolver {
       accountNumber,
       accountHolder,
     );
+  }
+
+  @Mutation(() => String)
+  lookupWalletBankBeneficiary(
+    @CurrentUser('id') driverId: string,
+    @Args('bankBin') bankBin: string,
+    @Args('accountNumber') accountNumber: string,
+  ) {
+    return this.bankAccounts.preview(driverId, bankBin, accountNumber);
   }
 
   @Mutation(() => WalletTopup)

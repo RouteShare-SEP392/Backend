@@ -5,16 +5,36 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { DataSource } from 'typeorm';
-import {
-  WalletBankAccount
-} from '../../dto/wallet-bank-account.dto';
+import { WalletBankAccount } from '../../dto/wallet-bank-account.dto';
 
-const SUMMARY =
-  'id, driver_id AS "driverId", bank_bin AS "bankBin", account_holder AS "accountHolder", right(account_number, 4) AS "lastFour", status';
+import { RECEIVING_BANKS } from '../../../bookings/services/direct-bank-transfer.service';
+import { CassoAccountLookupService } from './casso-account-lookup.service';
+
+const SUMMARY = `id, driver_id AS "driverId", bank_bin AS "bankBin", account_holder AS "accountHolder", right(account_number, 4) AS "lastFour", CASE WHEN verified_at IS NOT NULL THEN status ELSE 'PENDING' END AS status`;
 
 @Injectable()
 export class WalletBankAccountService {
-  constructor(private readonly db: DataSource) {}
+  constructor(
+    private readonly db: DataSource,
+    private readonly lookup: CassoAccountLookupService,
+  ) {}
+
+  async preview(driverId: string, bankBin: string, accountNumber: string) {
+    if (
+      !RECEIVING_BANKS.some(({ bin }) => bin === bankBin) ||
+      !/^\d{5,32}$/.test(accountNumber)
+    ) {
+      throw new BadRequestException(
+        'Thông tin tài khoản ngân hàng không hợp lệ.',
+      );
+    }
+    const [wallet] = await this.db.query(
+      'SELECT driver_id FROM driver_wallets WHERE driver_id = $1',
+      [driverId],
+    );
+    if (!wallet) throw new NotFoundException('Không tìm thấy ví.');
+    return this.lookup.name(bankBin, accountNumber);
+  }
 
   async submit(
     driverId: string,
@@ -22,43 +42,34 @@ export class WalletBankAccountService {
     accountNumber: string,
     accountHolder: string,
   ): Promise<WalletBankAccount> {
-    const holder = accountHolder.trim();
-    if (
-      !/^\d{6}$/.test(bankBin) ||
-      !/^\d{5,32}$/.test(accountNumber) ||
-      holder.length < 2 ||
-      holder.length > 150 ||
-      /[\u0000-\u001f\u007f]/.test(holder)
-    ) {
-      throw new BadRequestException(
-        'Thông tin tài khoản ngân hàng không hợp lệ.',
+    const holder = await this.preview(driverId, bankBin, accountNumber);
+    if (holder !== accountHolder) {
+      throw new ConflictException(
+        'Tên người thụ hưởng đã thay đổi. Vui lòng kiểm tra lại.',
       );
     }
-    const args = [driverId, bankBin, accountNumber, holder];
-    const [account] = (await this.db.query(
-      `INSERT INTO driver_wallet_bank_accounts (driver_id, bank_bin, account_number, account_holder)
-       SELECT driver_id, $2, $3, $4 FROM driver_wallets WHERE driver_id = $1
+    const [account] = await this.db.query(
+      `INSERT INTO driver_wallet_bank_accounts
+         (driver_id, bank_bin, account_number, account_holder, status, verified_at)
+       SELECT driver_id, $2, $3, $4, 'APPROVED', clock_timestamp()
+       FROM driver_wallets WHERE driver_id = $1
        ON CONFLICT (driver_id, bank_bin, account_number)
-       WHERE status IN ('PENDING', 'APPROVED') DO NOTHING
+         WHERE status IN ('PENDING', 'APPROVED')
+       DO UPDATE SET account_holder = EXCLUDED.account_holder, status = 'APPROVED',
+         verified_at = EXCLUDED.verified_at, reviewed_by = NULL, reviewed_at = NULL
+       WHERE driver_wallet_bank_accounts.verified_at IS NULL
        RETURNING ${SUMMARY}`,
-      args,
-    )) as WalletBankAccount[];
+      [driverId, bankBin, accountNumber, holder],
+    );
     if (account) return account;
-    const [existing] = (await this.db.query(
+    const [existing] = await this.db.query(
       `SELECT ${SUMMARY} FROM driver_wallet_bank_accounts
-       WHERE driver_id = $1 AND bank_bin = $2 AND account_number = $3
-         AND status IN ('PENDING', 'APPROVED')`,
-      args.slice(0, 3),
-    )) as WalletBankAccount[];
-    if (!existing)
-      throw new NotFoundException(
-        'Không tìm thấy ví hoặc tài khoản đã đổi trạng thái.',
-      );
-    if (existing.accountHolder !== holder)
-      throw new ConflictException('Tài khoản đã đăng ký với tên khác.');
-    return existing;
+       WHERE driver_id = $1 AND bank_bin = $2 AND account_number = $3 AND verified_at IS NOT NULL`,
+      [driverId, bankBin, accountNumber],
+    );
+    if (existing?.accountHolder === holder) return existing;
+    throw new ConflictException('Chưa thể lưu tài khoản đã xác minh.');
   }
-
   list(driverId: string): Promise<WalletBankAccount[]> {
     return this.db.query(
       `SELECT ${SUMMARY} FROM driver_wallet_bank_accounts
@@ -66,5 +77,4 @@ export class WalletBankAccountService {
       [driverId],
     );
   }
-
 }
