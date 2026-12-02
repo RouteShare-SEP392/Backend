@@ -971,6 +971,11 @@ type DriverTripSummary {
   uncollectedAmount: String
 }
 
+type DriverWallet {
+  availableVnd: String!
+  heldVnd: String!
+}
+
 type DriverVerification {
   backPhotoUrl: String
   createdAt: DateTime!
@@ -1123,6 +1128,7 @@ type Mutation {
   markNotificationRead(id: ID!): InboxNotification!
   openAssistantConversation: AssistantConversation!
   openBookingTransfer(bookingId: ID!): BookingTransferDto!
+  openDriverWallet: DriverWallet!
   prepareRecurringCancellation(enrollmentId: ID!): RecurringCancellationPreviewView!
   previewAssistantPublication(input: CreateTripInput!): AssistantPublicationPreview!
   proposeEarlyDropoff(bookingId: ID!, latitude: Float!, longitude: Float!, reason: String): EarlyDropoffQuoteDto!
@@ -1355,6 +1361,7 @@ type Query {
 
   """Lấy thông tin hồ sơ tài xế của người dùng hiện tại"""
   myDriverProfile: DriverProfile
+  myDriverWallet: DriverWallet
 
   """Danh sách thông báo của bạn"""
   myNotifications(after: String, first: Int! = 20): NotificationPage!
