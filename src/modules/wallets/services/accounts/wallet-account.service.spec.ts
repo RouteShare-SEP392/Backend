@@ -26,6 +26,11 @@ it('returns the existing wallet after an idempotent open', async () => {
     heldVnd: '0',
   });
   expect(query.mock.calls[0][0]).toContain('FOR SHARE');
+  expect(query).toHaveBeenNthCalledWith(
+    1,
+    expect.stringContaining('verification.type = $3 AND verification.status = $4'),
+    ['driver', 'APPROVED', 'IDENTITY_CARD', 'APPROVED'],
+  );
   expect(query.mock.calls[1][0]).toContain(
     'ON CONFLICT (driver_id) DO NOTHING',
   );

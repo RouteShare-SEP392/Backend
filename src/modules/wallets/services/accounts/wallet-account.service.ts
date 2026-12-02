@@ -15,12 +15,13 @@ export class WalletAccountService {
          FROM driver_profiles profile
          JOIN driver_verifications verification ON verification.driver_profile_id = profile.id
          WHERE profile.user_id = $1 AND profile.verification_status = $2
-           AND verification.type = $3 AND verification.status = $2
+           AND verification.type = $3 AND verification.status = $4
          LIMIT 1 FOR SHARE OF profile, verification`,
         [
           driverId,
           VerificationStatus.APPROVED,
           DriverVerificationType.IDENTITY_CARD,
+          VerificationStatus.APPROVED,
         ],
       );
       if (!eligible) {
