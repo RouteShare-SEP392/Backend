@@ -5,7 +5,8 @@ const intents = ['SEARCH_TRIPS', 'VIEW_UPCOMING', 'VIEW_HISTORY', 'VIEW_RECURRIN
 const resultFields = ['PICKUP', 'TIME', 'DIFFERENCE'] as const;
 export type AssistantResultQuestion = { number?: number; fields: (typeof resultFields[number])[] };
 const helpTopics = ['OVERVIEW', 'BOOKING', 'APPROVAL', 'RECURRING', 'COST_SHARING', 'PLATFORM_FEE',
-  'SEARCH_RADIUS', 'STOP_WAIT', 'DEPARTURE_LEAD', 'UNKNOWN'] as const;
+  'SEARCH_RADIUS', 'STOP_WAIT', 'DEPARTURE_LEAD', 'DRIVER_ONBOARDING', 'DRIVER_PUBLISHING',
+  'DRIVER_FEE_BALANCE', 'DRIVER_FEE_TOPUP', 'UNKNOWN'] as const;
 export type AssistantHelpTopic = typeof helpTopics[number];
 const reasons = ['AMBIGUOUS_INTENT', 'AMBIGUOUS_PICKUP', 'AMBIGUOUS_DESTINATION', 'AMBIGUOUS_TIME'] as const;
 export type AssistantIntent = typeof intents[number];
