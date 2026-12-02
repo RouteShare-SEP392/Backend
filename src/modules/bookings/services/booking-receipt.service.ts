@@ -16,12 +16,15 @@ import {
 } from "../engines/finalized-fare.engine";
 import { BOOKING_EVENTS } from "../events/booking-event.constants";
 import { recordCollectedBookingFee } from "../../driver-fees/driver-fee-ledger";
+import { collectBookingWalletFee } from "../../driver-fees/services/booking-wallet-fee.service";
+import { WalletLedgerService } from "../../driver-fees/services/wallet-ledger.service";
 
 @Injectable()
 export class BookingReceiptService {
   constructor(
     private readonly db: DataSource,
     private readonly delivery: NotificationDeliveryService,
+    private readonly walletLedger: WalletLedgerService,
   ) {}
   confirm(actorId: string, bookingId: string): Promise<BookingSettlementDto> {
     return this.change(actorId, bookingId);
@@ -49,7 +52,7 @@ export class BookingReceiptService {
       throw new BadRequestException("Ghi chú tối đa 200 ký tự.");
     const result = await this.db.transaction(async (m) => {
       const [trip] = await m.query(
-        `SELECT id,driver_id,status FROM trips WHERE id=(SELECT trip_id FROM bookings WHERE id=$1) FOR UPDATE`,
+        `SELECT id,driver_id,status,wallet_fee_collection_enabled FROM trips WHERE id=(SELECT trip_id FROM bookings WHERE id=$1) FOR UPDATE`,
         [bookingId],
       );
       if (!trip || trip.driver_id !== actorId)
@@ -110,7 +113,19 @@ export class BookingReceiptService {
               `WITH changed AS (UPDATE bookings SET unpaid_reported_at=clock_timestamp(),unpaid_reported_by=$2,unpaid_report_note=$3,transition_version=transition_version+1 WHERE id=$1 RETURNING *) SELECT * FROM changed`,
               [bookingId, actorId, report],
             );
-      if (report === undefined) await recordCollectedBookingFee(m, actorId, bookingId);
+      if (report === undefined) {
+        if (trip.wallet_fee_collection_enabled) {
+          await collectBookingWalletFee(
+            m,
+            this.walletLedger,
+            actorId,
+            bookingId,
+            b.platform_fee ?? "0",
+          );
+        } else {
+          await recordCollectedBookingFee(m, actorId, bookingId);
+        }
+      }
       const type =
         report === undefined
           ? BOOKING_EVENTS.RECEIPT_CONFIRMED

@@ -1,4 +1,5 @@
 import { BookingReceiptService } from "./booking-receipt.service";
+import { WalletLedgerService } from "../../driver-fees/services/wallet-ledger.service";
 
 function fixture(patch: Record<string, unknown> = {}) {
   const row = {
@@ -22,10 +23,18 @@ function fixture(patch: Record<string, unknown> = {}) {
   };
   const notices: unknown[] = [];
   const feeWrites: string[][] = [];
+  const walletFeeWrites: string[][] = [];
+  const walletLedger = new WalletLedgerService();
+  jest.spyOn(walletLedger, "apply").mockResolvedValue({ availableVnd: 0n, heldVnd: 0n });
   const manager = {
     query: async (sql: string, args: string[]) => {
       if (sql.includes("FROM trips"))
-        return [{ id: "t", driver_id: "d", status: "COMPLETED" }];
+        return [{ id: "t", driver_id: "d", status: "COMPLETED", wallet_fee_collection_enabled: patch.wallet_fee_collection_enabled }];
+      if (sql.includes("FROM driver_wallets")) return [{ available_vnd: "3000" }];
+      if (sql.includes("INSERT INTO driver_wallet_fee_receivables")) {
+        walletFeeWrites.push(args);
+        return [{ booking_id: row.id }];
+      }
       if (sql.includes("UPDATE bookings SET receipt")) {
         row.receipt_confirmed_at = new Date();
         row.receipt_method = args[2];
@@ -52,10 +61,19 @@ function fixture(patch: Record<string, unknown> = {}) {
       },
       enqueueCreated: async () => {},
     } as never,
+    walletLedger,
   );
-  return { service, row, notices, feeWrites };
+  return { service, row, notices, feeWrites, walletFeeWrites, walletLedger };
 }
 describe("driver receipt acknowledgment", () => {
+  it("collects the new wallet fee once without charging the legacy ledger", async () => {
+    const f = fixture({ wallet_fee_collection_enabled: true, platform_fee: "5123.50" });
+    await f.service.confirm("d", "b");
+    await f.service.confirm("d", "b");
+    expect(f.walletFeeWrites).toEqual([["b", "d", "5123.50", "5100", "3000"]]);
+    expect(f.walletLedger.apply).toHaveBeenCalledTimes(1);
+    expect(f.feeWrites).toEqual([]);
+  });
   it("records transfer only on owner-driver confirmation and does not duplicate receipt", async () => {
     const f = fixture();
     await expect(f.service.confirmTransfer("p", "b")).rejects.toThrow();
