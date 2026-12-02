@@ -1,17 +1,42 @@
 import { Injectable } from '@nestjs/common';
 import { SettingsService } from '../../settings/services/settings.service';
 import { SETTINGS_REGISTRY } from '../../settings/settings.registry';
-import { DriverFeesService } from '../../driver-fees/driver-fees.service';
 import type { AssistantHelpTopic } from './assistant-interpretation.client';
 
 const guidance: Partial<Record<AssistantHelpTopic, string>> = {
   OVERVIEW: 'RouteShare giúp bạn tìm ghế trống trên chuyến tài xế đã lên lịch và chia sẻ chi phí chuyến đi với tài xế theo chặng bạn đi. Bạn có thể tìm chuyến lẻ hoặc đăng ký đi định kỳ.',
-  BOOKING: 'Bạn cho mình điểm đón, điểm đến, ngày giờ và số ghế. Chọn chuyến phù hợp, kiểm tra chặng đón–trả và giá tạm tính rồi xác nhận trên màn đặt chỗ.',
+  BOOKING: `**1. Nhập tiêu chí tìm chuyến:** điểm đón, điểm đến, ngày giờ và số ghế.
+**2. Chọn chuyến phù hợp:** kiểm tra chặng đón–trả và giá tạm tính.
+**3. Xác nhận đặt chỗ** trên màn hình đặt chỗ.`,
   APPROVAL: 'Với chuyến cần tài xế duyệt, đặt chỗ chờ tài xế chấp nhận và chưa giữ ghế. Bạn có thể theo dõi trạng thái trong Chuyến của tôi.',
-  RECURRING: 'Chuyến định kỳ theo lịch lặp của tài xế. Bạn chọn ngày được mở để đăng ký. Đăng ký không đảm bảo có ghế mỗi ngày. Mục Chuyến sắp tới hiển thị những ngày bạn đã có đặt chỗ.',
-  COST_SHARING: 'Chi phí được chia giữa các hành khách có mặt trên từng đoạn bạn đi. Màn đặt chỗ hiển thị giá ước tính. Phí nền tảng được cộng trước khi áp dụng ưu đãi do tài xế tài trợ.',
-  DRIVER_ONBOARDING: 'Bạn mở Đăng chuyến, chọn đăng ký làm tài xế rồi điền thông tin cá nhân, gửi CCCD và giấy phép lái xe theo yêu cầu trên màn hình. Tiếp theo, thêm phương tiện và gửi giấy tờ xe để xét duyệt. Bạn có thể đăng chuyến khi hồ sơ tài xế được duyệt, có xe đã duyệt đang hoạt động và đáp ứng chính sách số dư phí nền tảng hiện hành. Mở phần hồ sơ tài xế để xem mục nào đang chờ duyệt hoặc cần bổ sung.',
-  DRIVER_PUBLISHING: 'Mở Đăng chuyến, chọn chuyến lẻ hoặc định kỳ và chọn xe đã duyệt đang hoạt động. Điền số ghế muốn chia sẻ, điểm đi và đến, giờ khởi hành, mức chia sẻ theo km và cách duyệt đặt chỗ. Kiểm tra lộ trình, giờ dự kiến và điểm nghỉ nếu có trước khi xác nhận. Với chuyến định kỳ, kiểm tra từng ngày trong đợt. Hệ thống kiểm tra giờ khởi hành, trùng lịch tài xế hoặc xe và điều kiện số dư phí nền tảng trước khi đăng.',
+  RECURRING: `**Chuyến định kỳ** đi theo lịch lặp của tài xế.
+- **Đăng ký:** chọn các ngày được mở. Số ghế còn tùy từng chuyến.
+- **Theo dõi:** mở **Chuyến sắp tới** để xem những ngày bạn đã có đặt chỗ.`,
+  COST_SHARING: `**Cách tính chi phí đi chung**
+- Chi phí từng đoạn được chia giữa các hành khách có mặt trên đoạn đó.
+- Phí nền tảng được cộng trước khi áp dụng ưu đãi do tài xế tài trợ.
+- Bạn có thể xem số tiền ước tính trên màn đặt chỗ.`,
+  DRIVER_ONBOARDING: `**1. Đăng ký tài xế và thêm xe**
+Mở Đăng chuyến → Đăng ký làm tài xế. Điền thông tin, gửi CCCD, giấy phép lái xe và giấy tờ xe. Theo dõi kết quả xét duyệt trong hồ sơ tài xế.
+
+**2. Mở ví tài xế**
+Khi hồ sơ tài xế được duyệt, mở mục **Ví** trong ứng dụng và chọn **Mở ví**.
+
+**3. Nạp ví bằng VietQR qua payOS**
+Trong **Ví → Nạp tiền**, nhập số tiền và tạo mã VietQR. Mở ứng dụng ngân hàng để quét mã và thanh toán. Chờ payOS xác nhận rồi kiểm tra số dư khả dụng. Nếu còn phí nền tảng chưa thanh toán, tiền nạp sẽ trả phần phí đó trước.
+
+**4. Đăng chuyến**
+Bạn cần có xe đã duyệt đang hoạt động và ít nhất **50.000 xu số dư khả dụng**. Mở **Đăng chuyến**, chọn xe và kiểm tra bản xem trước trước khi xác nhận.`,
+  DRIVER_PUBLISHING: `**1. Kiểm tra điều kiện:** Hồ sơ tài xế và xe đã được duyệt, xe đang hoạt động, ví đã mở và có ít nhất **50.000 xu khả dụng**.
+**2. Nhập thông tin:** Chọn chuyến lẻ hoặc định kỳ, điểm đi và đến, giờ khởi hành, số ghế, mức chia sẻ theo km và cách duyệt đặt chỗ.
+**3. Xem trước và xác nhận:** Kiểm tra lộ trình, điểm nghỉ nếu có và từng ngày trong đợt định kỳ. Hệ thống kiểm tra giờ khởi hành và trùng lịch của tài xế hoặc xe.`,
+  DRIVER_FEE_BALANCE: `**Số dư tối thiểu để đăng chuyến: 50.000 xu khả dụng.**
+- Mở mục **Ví** để kiểm tra số dư khả dụng. Khoản đang giữ cho yêu cầu rút không tính vào số dư này.
+- Nếu thiếu, chọn **Nạp tiền**. Nếu còn phí nền tảng chưa thanh toán, phần phí đó được trừ trước khi số còn lại vào số dư khả dụng.`,
+  DRIVER_FEE_TOPUP: `**1. Mở Ví → Nạp tiền.** Nếu chưa có ví, chọn **Mở ví** trước.
+**2. Nhập số tiền.** Kiểm tra khoản phí còn nợ và số dự kiến được cộng vào số dư, rồi tạo mã **VietQR qua payOS**.
+**3. Quét mã bằng ứng dụng ngân hàng** và kiểm tra thông tin trước khi chuyển.
+**4. Theo dõi kết quả** trong lịch sử ví. Khi payOS xác nhận, hệ thống thanh toán phí còn nợ trước rồi cộng phần còn lại. Để đăng chuyến, kiểm tra ví đã có ít nhất **50.000 xu khả dụng**.`,
 };
 const settingsTopics: Record<string, AssistantHelpTopic> = {
   'phí nền tảng': 'PLATFORM_FEE',
@@ -22,10 +47,7 @@ const settingsTopics: Record<string, AssistantHelpTopic> = {
 
 @Injectable()
 export class AssistantPolicyService {
-  constructor(
-    private readonly settings: SettingsService,
-    private readonly driverFees: DriverFeesService,
-  ) {}
+  constructor(private readonly settings: SettingsService) {}
 
   async answer(text?: string): Promise<string | undefined> {
     const question = text?.normalize('NFC').toLocaleLowerCase('vi').trim().replace(/[.!?]+$/, '').trim();
@@ -40,17 +62,9 @@ export class AssistantPolicyService {
 
   async answerTopic(topic: AssistantHelpTopic): Promise<string> {
     const article = guidance[topic];
-    if (article) {
-      if (topic === 'DRIVER_ONBOARDING' || topic === 'DRIVER_PUBLISHING') {
-        return `${article}\n\n${await this.answerDriverFees('DRIVER_FEE_BALANCE')}`;
-      }
-      return article;
-    }
+    if (article) return article;
     if (topic === 'UNKNOWN') {
       return 'Mình chưa có hướng dẫn đã xác nhận cho câu này. Bạn muốn hỏi về đặt chỗ, đăng ký tài xế, đăng chuyến, ví phí hay chuyến định kỳ?';
-    }
-    if (topic === 'DRIVER_FEE_BALANCE' || topic === 'DRIVER_FEE_TOPUP') {
-      return this.answerDriverFees(topic);
     }
     try {
       const { values: config, updatedAt } = await this.settings.getAppSettingsSnapshot();
@@ -80,23 +94,4 @@ export class AssistantPolicyService {
     }
   }
 
-  private async answerDriverFees(topic: 'DRIVER_FEE_BALANCE' | 'DRIVER_FEE_TOPUP'): Promise<string> {
-    try {
-      const policy = await this.driverFees.readPolicy();
-      if (!policy?.effectiveAt) {
-        return topic === 'DRIVER_FEE_TOPUP'
-          ? 'RouteShare hiện chưa mở nạp số dư phí nền tảng.'
-          : 'Chính sách số dư phí nền tảng chưa được kích hoạt, nên hiện chưa có điều kiện số dư để đăng chuyến.';
-      }
-      if (topic === 'DRIVER_FEE_TOPUP') {
-        return 'Vào Tài khoản → Xem ví phí và nạp tiền. Tạo yêu cầu nạp, sau đó chuyển đúng số tiền đến tài khoản và dùng đúng nội dung chuyển khoản hiển thị trên yêu cầu. Nếu đã có yêu cầu đang chờ, hãy mở lại yêu cầu đó. Số dư được cập nhật sau khi RouteShare đối soát giao dịch. Bạn có thể tải lại số dư trong ứng dụng để theo dõi.';
-      }
-      const rule = policy.publishMode === 1
-        ? 'Để đăng chuyến mới, số dư phí nền tảng phải lớn hơn 0 đồng.'
-        : 'Chế độ hiện tại không chặn đăng chuyến mới theo số dư phí nền tảng.';
-      return `${rule} Vào Tài khoản → Xem ví phí và nạp tiền để kiểm tra số dư. Mức nạp bù đề nghị trên màn hình là số tiền tham khảo.`;
-    } catch {
-      return 'Mình chưa đọc được chính sách ví phí hiện tại. Bạn có thể kiểm tra trong mục Tài khoản hoặc thử lại sau.';
-    }
-  }
 }
