@@ -1,11 +1,11 @@
 import { Module } from '@nestjs/common';
-import { WalletLedgerService } from './services/wallet-ledger.service';
-import { WalletAccountService } from './services/wallet-account.service';
+import { WalletLedgerService } from './services/accounts/wallet-ledger.service';
+import { WalletAccountService } from './services/accounts/wallet-account.service';
 import { WalletsResolver } from './wallets.resolver';
-import { PayosPayoutClient } from './services/payos-payout-client.service';
-import { PayosCollectionClient } from './services/payos-collection-client.service';
-import { WalletTopupReceiptService } from './services/wallet-topup-receipt.service';
-import { WalletTopupRequestService } from './services/wallet-topup-request.service';
+import { PayosPayoutClient } from './services/payos/payos-payout-client.service';
+import { PayosCollectionClient } from './services/payos/payos-collection-client.service';
+import { WalletTopupReceiptService } from './services/topups/wallet-topup-receipt.service';
+import { WalletTopupRequestService } from './services/topups/wallet-topup-request.service';
 import { PayosWebhookController } from './payos-webhook.controller';
 import { WalletEventStream } from './queues/wallet-event-stream';
 import { WalletOutboxDispatcher } from './queues/wallet-outbox-dispatcher';

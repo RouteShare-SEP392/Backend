@@ -3,9 +3,9 @@ import { Args, ID, Mutation, Query, Resolver } from '@nestjs/graphql';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import { GqlJwtGuard } from '../../common/guards/gql-jwt.guard';
 import { DriverWallet } from './dto/driver-wallet.dto';
-import { WalletAccountService } from './services/wallet-account.service';
+import { WalletAccountService } from './services/accounts/wallet-account.service';
 import { WalletTopup } from './dto/wallet-topup.dto';
-import { WalletTopupRequestService } from './services/wallet-topup-request.service';
+import { WalletTopupRequestService } from './services/topups/wallet-topup-request.service';
 
 @Resolver()
 @UseGuards(GqlJwtGuard)

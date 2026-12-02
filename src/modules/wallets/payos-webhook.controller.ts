@@ -1,6 +1,6 @@
 import { Body, Controller, HttpCode, Post } from '@nestjs/common';
-import { PayosCollectionClient } from './services/payos-collection-client.service';
-import { WalletTopupReceiptService } from './services/wallet-topup-receipt.service';
+import { PayosCollectionClient } from './services/payos/payos-collection-client.service';
+import { WalletTopupReceiptService } from './services/topups/wallet-topup-receipt.service';
 
 @Controller('wallets/payos')
 export class PayosWebhookController {

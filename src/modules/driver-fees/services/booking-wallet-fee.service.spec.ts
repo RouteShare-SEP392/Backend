@@ -1,6 +1,6 @@
 import type { EntityManager } from 'typeorm';
 import { BookingWalletFeeService } from './booking-wallet-fee.service';
-import { WalletLedgerService } from '../../wallets/services/wallet-ledger.service';
+import { WalletLedgerService } from '../../wallets/services/accounts/wallet-ledger.service';
 
 describe('collectBookingWalletFee', () => {
   const ledger = new WalletLedgerService();

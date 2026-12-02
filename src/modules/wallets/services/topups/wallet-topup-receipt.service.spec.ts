@@ -1,6 +1,6 @@
 import type { DataSource } from 'typeorm';
 import { WalletTopupReceiptService } from './wallet-topup-receipt.service';
-import { WalletLedgerService } from './wallet-ledger.service';
+import { WalletLedgerService } from '../accounts/wallet-ledger.service';
 
 const transfer = {
   orderCode: 501,

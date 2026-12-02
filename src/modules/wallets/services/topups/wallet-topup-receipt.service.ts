@@ -1,7 +1,7 @@
 import { Injectable, ServiceUnavailableException } from '@nestjs/common';
 import { DataSource } from 'typeorm';
-import type { CollectionWebhook } from './payos-collection-client.service';
-import { WalletLedgerService } from './wallet-ledger.service';
+import type { CollectionWebhook } from '../payos/payos-collection-client.service';
+import { WalletLedgerService } from '../accounts/wallet-ledger.service';
 
 type TopupTransferResult =
   'CREDITED' | 'DUPLICATE' | 'RECONCILIATION' | 'IGNORED';

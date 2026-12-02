@@ -1,8 +1,8 @@
 import { ForbiddenException, Injectable } from '@nestjs/common';
 import { DataSource, EntityManager } from 'typeorm';
-import { VerificationStatus } from '../../../common/enums/verification-status.enum';
-import { DriverVerificationType } from '../../drivers/enums/driver-verification-type.enum';
-import { DriverWallet } from '../dto/driver-wallet.dto';
+import { VerificationStatus } from '../../../../common/enums/verification-status.enum';
+import { DriverVerificationType } from '../../../drivers/enums/driver-verification-type.enum';
+import { DriverWallet } from '../../dto/driver-wallet.dto';
 
 @Injectable()
 export class WalletAccountService {

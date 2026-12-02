@@ -1,6 +1,6 @@
 import { BookingWalletFeeService } from '../../driver-fees/services/booking-wallet-fee.service';
 import { BookingReceiptService } from "./booking-receipt.service";
-import { WalletLedgerService } from "../../wallets/services/wallet-ledger.service";
+import { WalletLedgerService } from "../../wallets/services/accounts/wallet-ledger.service";
 
 function fixture(patch: Record<string, unknown> = {}) {
   const row = {

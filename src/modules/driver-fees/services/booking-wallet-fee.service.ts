@@ -1,7 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import type { EntityManager } from 'typeorm';
 import { allocateWalletFee } from '../engines/wallet-fee.engine';
-import { WalletLedgerService } from '../../wallets/services/wallet-ledger.service';
+import { WalletLedgerService } from '../../wallets/services/accounts/wallet-ledger.service';
 
 @Injectable()
 export class BookingWalletFeeService {

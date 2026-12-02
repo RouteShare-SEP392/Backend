@@ -1,6 +1,6 @@
 import { ConfigService } from '@nestjs/config';
 import type { DataSource } from 'typeorm';
-import type { PayosCollectionClient } from './payos-collection-client.service';
+import type { PayosCollectionClient } from '../payos/payos-collection-client.service';
 import { WalletTopupRequestService } from './wallet-topup-request.service';
 
 const id = '11111111-1111-4111-8111-111111111111';

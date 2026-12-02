@@ -4,7 +4,7 @@ import { EntityManager } from 'typeorm';
 import {
   checkWalletPublication,
   DRIVER_FEE_BALANCE_EXHAUSTED,
-} from '../wallets/services/wallet-publication.service';
+} from '../wallets/services/accounts/wallet-publication.service';
 
 export { DRIVER_FEE_BALANCE_EXHAUSTED };
 

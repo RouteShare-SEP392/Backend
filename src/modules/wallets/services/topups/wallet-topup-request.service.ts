@@ -7,8 +7,8 @@ import {
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { DataSource } from 'typeorm';
-import { WalletTopup } from '../dto/wallet-topup.dto';
-import { PayosCollectionClient } from './payos-collection-client.service';
+import { WalletTopup } from '../../dto/wallet-topup.dto';
+import { PayosCollectionClient } from '../payos/payos-collection-client.service';
 
 interface TopupRow {
   id: string;

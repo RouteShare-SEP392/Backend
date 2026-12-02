@@ -1,7 +1,7 @@
 import { BookingWalletFeeService } from './services/booking-wallet-fee.service';
 import { AddDriverWalletJournal1795161615000 } from '../../core/database/migrations/1795161615000-AddDriverWalletJournal';
 import { AddWalletFeeReceivables1795161616000 } from '../../core/database/migrations/1795161616000-AddWalletFeeReceivables';
-import { WalletLedgerService } from '../wallets/services/wallet-ledger.service';
+import { WalletLedgerService } from '../wallets/services/accounts/wallet-ledger.service';
 import { randomUUID } from 'node:crypto';
 import { DataSource } from 'typeorm';
 import { ConfigService } from '@nestjs/config';
