@@ -1298,6 +1298,7 @@ input PublishRecurringBatchInput {
 
 type Query {
   myWalletBankAccounts: [WalletBankAccount!]!
+  myWalletTopup(id: ID!): WalletTopup!
   activeTrip(bookingId: ID, tripId: ID!): ActiveTripView!
   adminAccountConduct(page: Int! = 1, role: ConductAccountRole!, userId: ID!): ConductHistory!
   adminBookingIncidentReport(messageBefore: ID, reportId: ID!): BookingIncidentReportDetail!

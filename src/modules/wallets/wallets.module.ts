@@ -11,6 +11,7 @@ import { WalletBankAccountService } from './services/payouts/wallet-bank-account
 import { WalletEventStream } from './queues/wallet-event-stream';
 import { WalletOutboxDispatcher } from './queues/wallet-outbox-dispatcher';
 import { WalletOutboxWorker } from './queues/wallet-outbox-worker';
+import { WalletTopupReconciliationWorker } from './queues/wallet-topup-reconciliation.worker';
 
 @Module({
   controllers: [PayosWebhookController],
@@ -26,6 +27,7 @@ import { WalletOutboxWorker } from './queues/wallet-outbox-worker';
     WalletEventStream,
     WalletOutboxDispatcher,
     WalletOutboxWorker,
+    WalletTopupReconciliationWorker,
   ],
   exports: [WalletLedgerService],
 })

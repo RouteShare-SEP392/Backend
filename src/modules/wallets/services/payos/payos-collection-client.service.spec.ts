@@ -15,6 +15,34 @@ const sign = (message: string) =>
 
 afterEach(() => jest.restoreAllMocks());
 
+it('requires signed transaction details bound to the original link for reconciliation', async () => {
+  const data = {
+    id: 'link',
+    orderCode: 123,
+    amount: 50000,
+    amountPaid: 50000,
+    status: 'PAID',
+    transactions: [
+      { reference: 'bank-ref', accountNumber: '0123', amount: 50000 },
+    ],
+  };
+  const signature = sign(
+    'amount=50000&amountPaid=50000&id=link&orderCode=123&status=PAID&transactions=[{"accountNumber":"0123","amount":50000,"reference":"bank-ref"}]',
+  );
+  const reply = () =>
+    new Response(JSON.stringify({ code: '00', data, signature }));
+  jest.spyOn(globalThis, 'fetch').mockImplementation(async () => reply());
+  const client = new PayosCollectionClient(config);
+  await expect(client.lookup(123, 'link', 50000)).resolves.toMatchObject({
+    transfers: [
+      { accountNumber: '0123', reference: 'bank-ref', amount: 50000 },
+    ],
+  });
+  await expect(client.lookup(123, 'another-link', 50000)).rejects.toThrow();
+  data.transactions[0].reference = 'changed';
+  await expect(client.lookup(123, 'link', 50000)).rejects.toThrow();
+});
+
 it('signs the collection request using the documented field order', async () => {
   const fetch = jest.spyOn(globalThis, 'fetch').mockResolvedValue(
     new Response(

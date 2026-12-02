@@ -9,7 +9,8 @@ export class WalletTopup {
   amountVnd: string;
 
   @Field()
-  state: 'CREATING' | 'PENDING_PAYMENT' | 'CREDITED' | 'RECONCILIATION';
+  state:
+    'CREATING' | 'PENDING_PAYMENT' | 'CREDITED' | 'RECONCILIATION' | 'CLOSED';
 
   @Field(() => String, { nullable: true })
   qrCode: string | null;

@@ -17,6 +17,21 @@ const linked = {
   checkout_url: 'https://pay.payos.vn/web/link',
 };
 
+it('reads the persisted state only for the authenticated owner and requested id', async () => {
+  const f = fixture([], [{ ...linked, credited_at: new Date() }]);
+  await expect(f.service.status('other-driver', id)).rejects.toThrow(
+    'Không tìm thấy',
+  );
+  expect(f.query).toHaveBeenCalledWith(
+    expect.stringContaining('driver_id = $1 AND id = $2'),
+    ['other-driver', id],
+  );
+  await expect(f.service.status('driver', id)).resolves.toMatchObject({
+    state: 'CREDITED',
+    qrCode: null,
+  });
+});
+
 function fixture(...rows: unknown[]) {
   const query = jest.fn();
   rows.forEach((row) => query.mockResolvedValueOnce(row));

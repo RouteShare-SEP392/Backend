@@ -18,10 +18,11 @@ interface TopupRow {
   qr_code: string | null;
   checkout_url: string | null;
   created_at: Date;
+  provider_status?: string;
 }
 
 const COLUMNS =
-  'id, order_code, amount_vnd, credited_at, qr_code, checkout_url, created_at';
+  'id, order_code, amount_vnd, credited_at, qr_code, checkout_url, created_at, provider_status';
 
 @Injectable()
 export class WalletTopupRequestService {
@@ -92,6 +93,15 @@ export class WalletTopupRequestService {
     return this.view(linked);
   }
 
+  async status(driverId: string, id: string): Promise<WalletTopup> {
+    const [row] = await this.db.query(
+      `SELECT ${COLUMNS} FROM driver_wallet_topups WHERE driver_id = $1 AND id = $2`,
+      [driverId, id],
+    );
+    if (!row) throw new NotFoundException('Không tìm thấy yêu cầu nạp tiền.');
+    return this.view(row);
+  }
+
   private replay(row: TopupRow, amountVnd: string): WalletTopup {
     if (row.amount_vnd !== amountVnd) {
       throw new ConflictException(
@@ -104,6 +114,8 @@ export class WalletTopupRequestService {
   private view(row: TopupRow): WalletTopup {
     let state: WalletTopup['state'] = 'CREATING';
     if (row.credited_at) state = 'CREDITED';
+    else if (row.provider_status === 'CLOSED') state = 'CLOSED';
+    else if (row.provider_status === 'RECONCILIATION') state = 'RECONCILIATION';
     else if (row.checkout_url) state = 'PENDING_PAYMENT';
     else if (row.created_at && Date.now() - row.created_at.getTime() > 30_000)
       state = 'RECONCILIATION';

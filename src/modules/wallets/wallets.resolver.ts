@@ -57,4 +57,12 @@ export class WalletsResolver {
   ) {
     return this.topups.request(driverId, clientRequestId, amountVnd);
   }
+
+  @Query(() => WalletTopup)
+  myWalletTopup(
+    @CurrentUser('id') driverId: string,
+    @Args('id', { type: () => ID }, ParseUUIDPipe) id: string,
+  ) {
+    return this.topups.status(driverId, id);
+  }
 }

@@ -102,6 +102,68 @@ export class PayosCollectionClient {
     throw new ServiceUnavailableException('Chưa thể tạo mã nạp tiền.');
   }
 
+  async lookup(orderCode: number, linkId: string, amount: number) {
+    const response = await fetch(
+      `https://api-merchant.payos.vn/v2/payment-requests/${orderCode}`,
+      {
+        headers: {
+          'x-client-id': this.required('PAYOS_COLLECTION_CLIENT_ID'),
+          'x-api-key': this.required('PAYOS_COLLECTION_API_KEY'),
+        },
+        redirect: 'error',
+        signal: AbortSignal.timeout(5000),
+      },
+    );
+    const unavailable = () =>
+      new ServiceUnavailableException('Chưa thể đối soát giao dịch nạp ví.');
+    if (!response.ok) throw unavailable();
+    const result = await response.json();
+    const data = result?.data;
+    if (
+      result?.code !== '00' ||
+      data?.id !== linkId ||
+      data.orderCode !== orderCode ||
+      data.amount !== amount ||
+      !Array.isArray(data.transactions) ||
+      typeof result.signature !== 'string' ||
+      !/^[0-9a-f]{64}$/i.test(result.signature) ||
+      !Number.isSafeInteger(data.amountPaid) ||
+      data.amountPaid < 0 ||
+      !timingSafeEqual(
+        this.signature(data, this.required('PAYOS_COLLECTION_CHECKSUM_KEY')),
+        Buffer.from(result.signature, 'hex'),
+      )
+    )
+      throw unavailable();
+
+    const transfers: CollectionWebhook[] = [];
+    for (const item of data.transactions) {
+      if (
+        !Number.isSafeInteger(item?.amount) ||
+        item.amount <= 0 ||
+        typeof item.reference !== 'string' ||
+        !item.reference.trim() ||
+        typeof item.accountNumber !== 'string' ||
+        !/^\d+$/.test(item.accountNumber)
+      )
+        throw unavailable();
+      transfers.push({
+        orderCode,
+        paymentLinkId: linkId,
+        amount: item.amount,
+        reference: item.reference,
+        accountNumber: item.accountNumber,
+        currency: 'VND',
+        code: '00',
+      });
+    }
+    return {
+      status: String(data.status),
+      amountPaid: Number(data.amountPaid),
+      transfers,
+    };
+  }
+
   verifyWebhook(body: unknown): CollectionWebhook {
     const checksumKey = this.required('PAYOS_COLLECTION_CHECKSUM_KEY');
     const webhook = body as {
@@ -177,6 +239,16 @@ export class PayosCollectionClient {
       .sort()
       .map((name) => {
         const value = data[name];
+        if (Array.isArray(value)) {
+          const sorted = value.map((entry) =>
+            Object.fromEntries(
+              Object.keys(entry)
+                .sort()
+                .map((key) => [key, entry[key]]),
+            ),
+          );
+          return `${name}=${JSON.stringify(sorted)}`;
+        }
         return `${name}=${value == null || value === 'null' || value === 'undefined' ? '' : String(value)}`;
       })
       .join('&');
