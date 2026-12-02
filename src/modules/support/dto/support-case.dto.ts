@@ -85,6 +85,8 @@ export class SupportHandlingEvent {
 
 @ObjectType()
 export class AdminSupportCaseDetail extends AdminSupportCase {
+  @Field(() => ID, { nullable: true }) subjectTripId: string | null;
+  @Field(() => String, { nullable: true }) bookingStatus: string | null;
   @Field(() => String, { nullable: true }) reporterName: string | null;
   @Field(() => String, { nullable: true }) callbackPhone: string | null;
   @Field(() => [SupportHandlingEvent]) history: SupportHandlingEvent[];

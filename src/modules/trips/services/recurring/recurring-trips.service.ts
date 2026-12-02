@@ -1,5 +1,6 @@
 import { IsNull } from "typeorm";
 import { assertConductAllowed, CONDUCT_POINTS_EXHAUSTED } from '../../../conduct/conduct-gate';
+import { assertDriverFeePublishingAllowed, DRIVER_FEE_BALANCE_EXHAUSTED } from '../../../driver-fees/driver-fee-ledger';
 import { RecurringPriorityService } from './recurring-priority.service';
 import { RecurringWorkDispatcherService } from './recurring-work-dispatcher.service';
 import { nextRecurringCheck } from '../../engines/recurring-check.engine';
@@ -602,8 +603,10 @@ export class RecurringTripsService {
   if (chosen.some((row) => row.state === 'ELIGIBLE')) {
     try {
       await assertConductAllowed(manager, ownerId, 'DRIVER');
+      await assertDriverFeePublishingAllowed(manager, ownerId);
     } catch (error) {
-      if (!(error instanceof Error) || !('code' in error) || error.code !== CONDUCT_POINTS_EXHAUSTED) throw error;
+      if (!(error instanceof Error) || !('code' in error) ||
+        (error.code !== CONDUCT_POINTS_EXHAUSTED && error.code !== DRIVER_FEE_BALANCE_EXHAUSTED)) throw error;
       for (const row of chosen) {
         if (row.state === 'ELIGIBLE') {
           row.state = 'BLOCKED';

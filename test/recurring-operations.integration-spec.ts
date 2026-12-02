@@ -96,6 +96,9 @@ import { AddWeeklyRecurringNotices1794441602000 } from '../src/core/database/mig
 import { CreateBookingChat1794902400000 } from '../src/core/database/migrations/1794902400000-CreateBookingChat';
 import { CreateBookingIncidentReports1794902401000 } from '../src/core/database/migrations/1794902401000-CreateBookingIncidentReports';
 import { AddEnrollmentChatSubject1794902403000 } from '../src/core/database/migrations/1794902403000-AddEnrollmentChatSubject';
+import { CreateConductDecisions1795161609000 } from '../src/core/database/migrations/1795161609000-CreateConductDecisions';
+import { CreateAdminSettingChanges1795161611000 } from '../src/core/database/migrations/1795161611000-CreateAdminSettingChanges';
+import { CreateDriverFeeWallet1795161614000 } from '../src/core/database/migrations/1795161614000-CreateDriverFeeWallet';
 
 // Deliberately isolated fixture: never reads .env or connects to an application database.
 const schema = "recurring_test_" + randomUUID().replace(/-/g, "");
@@ -244,6 +247,14 @@ beforeAll(async () => {
     schedule,
   );
   trips = new TripsService(db, publication, schedule);
+  const policyRunner = db.createQueryRunner();
+  try {
+    await new CreateConductDecisions1795161609000().up(policyRunner);
+    await new CreateAdminSettingChanges1795161611000().up(policyRunner);
+    await new CreateDriverFeeWallet1795161614000().up(policyRunner);
+  } finally {
+    await policyRunner.release();
+  }
   const original = await trips.createTrip(driver.id, input()),
     oldBooking = await booking(original);
   await db.query(
@@ -343,6 +354,53 @@ async function batch() {
       .map((d) => d.localDate),
   };
 }
+it('applies the depleted wallet gate to both publication paths only in mode 1', async () => {
+  const request = await batch();
+  await db.query('UPDATE driver_fee_policy SET publish_mode=1,effective_at=clock_timestamp()');
+  try {
+    await expect(trips.createTrip(driver.id, input())).rejects.toThrow('Số dư phí nền tảng đã hết');
+    await expect(recurring.publishRecurringBatch(driver.id, request)).resolves.toMatchObject({
+      state: 'BLOCKED',
+      outcomes: expect.arrayContaining([expect.objectContaining({
+        state: 'BLOCKED', reason: expect.stringContaining('Số dư phí nền tảng đã hết'),
+      })]),
+    });
+    expect(await db.getRepository(Trip).count()).toBe(0);
+    await db.query('UPDATE driver_fee_policy SET publish_mode=0');
+    await expect(recurring.publishRecurringBatch(driver.id, {...request, clientRequestId: randomUUID()})).resolves.toMatchObject({state:'PUBLISHED'});
+  } finally {
+    await db.query('UPDATE driver_fee_policy SET publish_mode=0,effective_at=NULL');
+  }
+});
+
+it('snapshots the changed platform fee only on newly published single and recurring trips', async () => {
+  const settings = new SettingsService(db.getRepository(SystemSetting), db);
+  const before = await settings.getAppSettings();
+  const existing = await trips.createTrip(driver.id, input());
+  const admin = await db.getRepository(User).save({
+    phone: '0900000078', passwordHash: 'test-only', fullName: 'Admin phí local', role: UserRole.ADMIN,
+  });
+  try {
+    await settings.updateSettings(admin.id, { platformFeePercent: 12.25 });
+    const next = await trips.createTrip(driver.id, {
+      ...input(), departureTime: new Date(departure().getTime() + 4 * 3600000),
+    });
+    const request = await batch();
+    const published = await recurring.publishRecurringBatch(driver.id, request);
+    expect(published.state).toBe('PUBLISHED');
+    expect(published.tripIds.length).toBeGreaterThan(0);
+
+    const repo = db.getRepository(Trip);
+    expect((await repo.findOneByOrFail({ id: existing.id })).platformFeePercentSnapshot)
+      .toBe(before.platformFeePercent.toFixed(2));
+    for (const id of [next.id, ...published.tripIds]) {
+      expect((await repo.findOneByOrFail({ id })).platformFeePercentSnapshot).toBe('12.25');
+    }
+  } finally {
+    await settings.updateSettings(admin.id, { platformFeePercent: before.platformFeePercent });
+    await db.getRepository(User).delete(admin.id);
+  }
+});
 it("upgrades and round-trips the two additive migrations without losing baseline trip/booking times", async () => {
   expect(
     (

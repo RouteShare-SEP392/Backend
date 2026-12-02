@@ -21,6 +21,7 @@ function fixture(patch: Record<string, unknown> = {}) {
     ...patch,
   };
   const notices: unknown[] = [];
+  const feeWrites: string[][] = [];
   const manager = {
     query: async (sql: string, args: string[]) => {
       if (sql.includes("FROM trips"))
@@ -33,6 +34,10 @@ function fixture(patch: Record<string, unknown> = {}) {
       }
       if (sql.includes("FROM booking_transfer_destinations"))
         return row.transfer_destination ? [{ booking_id: row.id }] : [];
+      if (sql.includes("INSERT INTO driver_fee_ledger")) {
+        feeWrites.push(args);
+        return [];
+      }
       if (sql.includes("UPDATE bookings SET unpaid")) return [row];
       return [row];
     },
@@ -48,7 +53,7 @@ function fixture(patch: Record<string, unknown> = {}) {
       enqueueCreated: async () => {},
     } as never,
   );
-  return { service, row, notices };
+  return { service, row, notices, feeWrites };
 }
 describe("driver receipt acknowledgment", () => {
   it("records transfer only on owner-driver confirmation and does not duplicate receipt", async () => {
@@ -59,6 +64,16 @@ describe("driver receipt acknowledgment", () => {
     await f.service.confirmTransfer("d", "b");
     expect(f.row.receipt_method).toBe("BANK_TRANSFER");
     expect(f.notices).toHaveLength(1);
+    expect(f.feeWrites).toEqual([["d", "b", expect.any(String)]]);
+  });
+  it("writes the fee only after a cash receipt, not an unpaid report", async () => {
+    const f = fixture();
+    await f.service.reportUnpaid("d", "b");
+    expect(f.feeWrites).toHaveLength(0);
+    await f.service.confirm("d", "b");
+    await f.service.confirm("d", "b");
+    expect(f.row.receipt_method).toBe("CASH");
+    expect(f.feeWrites).toEqual([["d", "b", expect.any(String)]]);
   });
   it.each([{ transfer_destination: false }, { total_amount: "15749.99" }])(
     "does not confirm an ineligible bank transfer: %j",
