@@ -15,11 +15,12 @@ import { AssistantInterpretationClient } from './services/assistant-interpretati
 import { AssistantSearchService } from './services/assistant-search.service';
 import { AssistantBookingReadService } from './services/assistant-booking-read.service';
 import { DriversModule } from '../drivers/drivers.module';
+import { DriverFeesModule } from '../driver-fees/driver-fees.module';
 import { AssistantDriverReadService } from './services/assistant-driver-read.service';
 import { AssistantPublicationService } from './services/assistant-publication.service';
 
 @Module({
-  imports: [AuthModule, MapsModule, TripsModule, BookingsModule, UsersModule, SettingsModule, DriversModule],
+  imports: [AuthModule, MapsModule, TripsModule, BookingsModule, UsersModule, SettingsModule, DriversModule, DriverFeesModule],
   providers: [
     AssistantAuthResolver, AssistantTokenService, AssistantConversationResolver,
     AssistantConversationService, AssistantSessionService, AssistantInterpretationClient, AssistantSearchService,
