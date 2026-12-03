@@ -1310,7 +1310,32 @@ input PublishRecurringBatchInput {
   templateId: ID!
 }
 
+type AdminWalletFinancePeriod {
+  date: String!
+  endDate: String!
+  accrued: String!
+  collected: String!
+  outstanding: String!
+  deposits: String!
+  withdrawals: String!
+}
+
+type AdminWalletFinanceEntry {
+  id: String!
+  driverId: String!
+  kind: String!
+  amount: String!
+  createdAt: DateTime!
+  tripId: String
+  bookingId: String
+  feeDue: String
+  outstanding: String
+  passengerPaid: String
+}
+
 type Query {
+  adminWalletFinanceOverview(days: Int!, weekly: Boolean!): [AdminWalletFinancePeriod!]!
+  adminWalletFinanceTransactions(page: Int!, kind: String!): [AdminWalletFinanceEntry!]!
   myBookingReceipt(attachment: Boolean! = false, download: Boolean! = false, id: ID!): BookingReceiptDocumentView!
   myWalletHistory(bookingId: ID, kind: String! = "ALL", limit: Int! = 5, offset: Int! = 0): [WalletHistoryEntry!]!
   myWalletWithdrawals: [WalletWithdrawal!]!
