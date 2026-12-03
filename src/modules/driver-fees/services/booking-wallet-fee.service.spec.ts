@@ -28,6 +28,7 @@ describe('collectBookingWalletFee', () => {
     ]);
     expect(apply).toHaveBeenCalledWith(manager, 'driver', {
       operationId: 'booking-fee:booking',
+      bookingId: 'booking',
       availableDeltaVnd: -3000n,
       heldDeltaVnd: 0n,
     });

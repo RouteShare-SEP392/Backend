@@ -109,6 +109,8 @@ export class WalletTopupReceiptService {
       const applied = remaining < credited ? remaining : credited;
       await this.ledger.apply(manager, driverId, {
         operationId: `topup-fee:${topup.id}:${debt.booking_id}`,
+        bookingId: debt.booking_id,
+        topupId: topup.id,
         availableDeltaVnd: -applied,
         heldDeltaVnd: 0n,
       });

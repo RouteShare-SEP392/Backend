@@ -1,6 +1,8 @@
 import { BookingWalletFeeService } from './services/booking-wallet-fee.service';
 import { AddDriverWalletJournal1795161615000 } from '../../core/database/migrations/1795161615000-AddDriverWalletJournal';
 import { AddWalletFeeReceivables1795161616000 } from '../../core/database/migrations/1795161616000-AddWalletFeeReceivables';
+import { AddPayosWalletTopups1795161619000 } from '../../core/database/migrations/1795161619000-AddPayosWalletTopups';
+import { LinkWalletFeeEntries1795161629000 } from '../../core/database/migrations/1795161629000-LinkWalletFeeEntries';
 import { WalletLedgerService } from '../wallets/services/accounts/wallet-ledger.service';
 import { randomUUID } from 'node:crypto';
 import { DataSource } from 'typeorm';
@@ -34,6 +36,8 @@ const port = process.env.TRANSFER_TEST_LOCAL_PORT;
     await new CreateDriverFeeWallet1795161614000().up(r);
     await new AddDriverWalletJournal1795161615000().up(r);
     await new AddWalletFeeReceivables1795161616000().up(r);
+    await new AddPayosWalletTopups1795161619000().up(r);
+    await new LinkWalletFeeEntries1795161629000().up(r);
     const driver = randomUUID(), admin = randomUUID(), trip = randomUUID();
     await r.query('INSERT INTO users VALUES ($1),($2)', [driver,admin]);
     await r.query("INSERT INTO driver_profiles VALUES($1,'APPROVED')", [driver]);

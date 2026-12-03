@@ -9,6 +9,8 @@ interface WalletOperation {
   operationId: string;
   availableDeltaVnd: bigint;
   heldDeltaVnd: bigint;
+  bookingId?: string;
+  topupId?: string;
 }
 
 @Injectable()
@@ -32,14 +34,16 @@ export class WalletLedgerService {
     const availableVnd = BigInt(wallet.available_vnd);
     const heldVnd = BigInt(wallet.held_vnd);
     const [previous] = await manager.query(
-      `SELECT available_delta_vnd, held_delta_vnd FROM driver_wallet_journal
+      `SELECT available_delta_vnd, held_delta_vnd, booking_id, topup_id FROM driver_wallet_journal
        WHERE driver_id = $1 AND operation_id = $2`,
       [driverId, operationId],
     );
     if (previous) {
       if (
         BigInt(previous.available_delta_vnd) !== availableDeltaVnd ||
-        BigInt(previous.held_delta_vnd) !== heldDeltaVnd
+        BigInt(previous.held_delta_vnd) !== heldDeltaVnd ||
+        (previous.booking_id ?? null) !== (operation.bookingId ?? null) ||
+        (previous.topup_id ?? null) !== (operation.topupId ?? null)
       ) {
         throw new ConflictException(
           'Mã giao dịch ví đã được dùng với số tiền khác.',
@@ -55,13 +59,15 @@ export class WalletLedgerService {
     }
     await manager.query(
       `INSERT INTO driver_wallet_journal
-         (driver_id, operation_id, available_delta_vnd, held_delta_vnd)
-       VALUES ($1, $2, $3, $4)`,
+         (driver_id, operation_id, available_delta_vnd, held_delta_vnd, booking_id, topup_id)
+       VALUES ($1, $2, $3, $4, $5, $6)`,
       [
         driverId,
         operationId,
         availableDeltaVnd.toString(),
         heldDeltaVnd.toString(),
+        operation.bookingId ?? null,
+        operation.topupId ?? null,
       ],
     );
     await manager.query(

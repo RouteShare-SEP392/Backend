@@ -63,6 +63,8 @@ it('credits the transfer once after allocating outstanding fees', async () => {
   });
   expect(f.ledger.apply).toHaveBeenCalledWith(f.manager, 'driver', {
     operationId: 'topup-fee:request:booking',
+    bookingId: 'booking',
+    topupId: 'request',
     availableDeltaVnd: -8000n,
     heldDeltaVnd: 0n,
   });

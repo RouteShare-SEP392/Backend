@@ -2475,6 +2475,8 @@ type WalletHistoryEntry {
   createdAt: DateTime!
   reference: String
   feesVnd: String
+  bookingId: ID
+  tripId: ID
 }
 
 type WalletTopup {
