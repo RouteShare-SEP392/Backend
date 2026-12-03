@@ -1,4 +1,8 @@
 import { BookingWriterService } from "./services/booking-writer.service";
+import { BullModule } from "@nestjs/bullmq";
+import { BookingReceiptDocumentResolver } from "./booking-receipt-document.resolver";
+import { BookingReceiptDocumentService, BOOKING_RECEIPT_QUEUE } from "./services/receipts/booking-receipt-document.service";
+import { BookingReceiptProcessor, BookingReceiptRecovery } from "./queues/booking-receipt.processor";
 import { RecurringEnrollmentService } from "./services/recurring/recurring-enrollment.service";
 import { RecurringEnrollmentQueryService } from "./services/recurring/recurring-enrollment-query.service";
 import { RecurringEnrollmentCancellationService } from "./services/recurring/recurring-enrollment-cancellation.service";
@@ -44,6 +48,7 @@ import { RepeatPassengerPreferencesService } from "./services/repeat-passenger-p
 
 @Module({
   imports: [
+    BullModule.registerQueue({ name: BOOKING_RECEIPT_QUEUE }),
     TripsModule,
     DriverFeesModule,
     TypeOrmModule.forFeature([
@@ -60,6 +65,10 @@ import { RepeatPassengerPreferencesService } from "./services/repeat-passenger-p
     NotificationsModule,
   ],
   providers: [
+    BookingReceiptDocumentResolver,
+    BookingReceiptDocumentService,
+    BookingReceiptProcessor,
+    BookingReceiptRecovery,
     RepeatPassengerPreferencesResolver,
     RepeatPassengerPreferencesService,
     RecurringEnrollmentService,

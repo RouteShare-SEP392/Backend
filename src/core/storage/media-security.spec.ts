@@ -84,6 +84,17 @@ describe("Media ownership and private KYC reads", () => {
     expect(new URL(result.fileUrl).searchParams.get("sp")).toBe("r");
   });
 
+  it("only signs the passenger's receipt and controls the browser download mode", async () => {
+    const key = "uploads/owner/booking_receipt/document.pdf";
+    await expect(storage.getReadSasUrl(key, "other", "BOOKING_RECEIPT", true)).rejects.toThrow();
+    const link = new URL(await storage.getReadSasUrl(key, "owner", "BOOKING_RECEIPT", true));
+    expect(link.searchParams.get("sp")).toBe("r");
+    expect(link.searchParams.get("rscd")).toContain("attachment;");
+    expect(link.searchParams.get("rscc")).toBe("private, no-store");
+    const view = new URL(await storage.getReadSasUrl(key, "owner", "BOOKING_RECEIPT"));
+    expect(view.searchParams.has("rscd")).toBe(false);
+  });
+
   const docs = [
     {
       resolver: new DriverVerificationResolver(storage),

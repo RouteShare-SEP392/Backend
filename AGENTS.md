@@ -173,7 +173,7 @@
 - Track both passenger and driver support cases under "Tài khoản" > "Yêu cầu hỗ trợ". Trip history and case notifications link to the relevant case there.
 - SupportModule owns incident reports, support cases and the issue catalog. ChatModule owns conversations, message retention and the internal evidence reader.
 
-- Enable the existing passenger history “Xuất hóa đơn” PDF action per booking after recorded ALIGHT, fare finalization and driver receipt confirmation, independently of trip completion or driver fee balance.
+- Use “Tải biên nhận PDF” for eligible passenger bookings. Label the payment method from persisted booking payment evidence.
 - Use a fixed conversion of 1 VND per wallet unit.
 - On withdrawal request, move the requested wallet units from available to pending withdrawal. Only available units can cover fees or another withdrawal. Eligible drivers initiate automatic bank withdrawals through payOS Payout. Complete the withdrawal on confirmed transfer success and release the hold on confirmed terminal failure. Retain the hold while the outcome is unresolved.
 - The minimum per wallet withdrawal request defaults to 10,000 VND. Apply the configured minimum at submission; later changes apply to new requests.
@@ -182,7 +182,7 @@
 - Use payOS collection to create a unique VietQR payment request for each wallet top-up. Offer a bank app picker through Casso Deeplink with payOS checkout as fallback. On provider-confirmed receipt, record the full deposit, settle outstanding platform fees first, and credit the remainder to available balance.
 - Admin Finance has separate “Tổng quan”, “Giao dịch ví” and “Đối soát” views. Both wallet thresholds belong in system settings.
 
-- Use Redis Streams for receipt rendering and analytics work, backed by a transactional PostgreSQL outbox and durable retry and reconciliation state.
+- Use Redis Streams for analytics work, backed by a transactional PostgreSQL outbox and durable retry and reconciliation state.
 
 - Use BullMQ for payout processing and top-up reconciliation. Recover due jobs from PostgreSQL. After the submission window, release provably unsubmitted holds after a successful empty payOS lookup. Keep potentially submitted and legacy payouts under reconciliation.
 
@@ -190,7 +190,7 @@
 
 - Build daily finance projections asynchronously from Redis Streams financial events, using Vietnam calendar days and transactional consumer deduplication.
 
-- Generate passenger receipt PDFs on demand through Redis Streams and reuse one private PDF per booking and document version.
+- Generate passenger receipt PDFs on demand through BullMQ. Use the PostgreSQL receipt record as durable work state, recover due records when queue work is lost, and reuse one private PDF per booking and document version.
 
 - Use original RouteShare branding, icons and artwork in passenger receipt PDFs.
 

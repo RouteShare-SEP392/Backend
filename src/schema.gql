@@ -685,6 +685,12 @@ enum BookingRejectionReason {
   SEATS_UNAVAILABLE
 }
 
+type BookingReceiptDocumentView {
+  downloadUrl: String
+  id: ID!
+  state: String!
+}
+
 type BookingSettlementDto {
   bookingId: ID!
   collectionState: BookingCollectionState!
@@ -1075,6 +1081,7 @@ enum LuggageCapacity {
 }
 
 type Mutation {
+  requestBookingReceipt(bookingId: ID!): BookingReceiptDocumentView!
   submitWalletBankAccount(accountHolder: String!, accountNumber: String!, bankBin: String!): WalletBankAccount!
   lookupWalletBankBeneficiary(accountNumber: String!, bankBin: String!): String!
   acceptEarlyDropoff(quoteId: ID!, revision: String!): EarlyDropoffQuoteDto!
@@ -1302,6 +1309,7 @@ input PublishRecurringBatchInput {
 }
 
 type Query {
+  myBookingReceipt(attachment: Boolean! = false, download: Boolean! = false, id: ID!): BookingReceiptDocumentView!
   myWalletHistory(kind: String! = "ALL", limit: Int! = 5, offset: Int! = 0): [WalletHistoryEntry!]!
   myWalletWithdrawals: [WalletWithdrawal!]!
   myWalletBankAccounts: [WalletBankAccount!]!
