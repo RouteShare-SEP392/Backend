@@ -1,4 +1,12 @@
-import { allocateWalletFee } from './wallet-fee.engine';
+import { allocateWalletFee, estimatePublicationFeeVnd } from './wallet-fee.engine';
+
+describe('estimatePublicationFeeVnd', () => {
+  it('uses the configured percentage and the wallet rounding rule', () => {
+    expect(estimatePublicationFeeVnd(499, 10)).toBe(0n);
+    expect(estimatePublicationFeeVnd(500, 10)).toBe(100n);
+    expect(estimatePublicationFeeVnd(120000, 10.25)).toBe(12300n);
+  });
+});
 
 describe('allocateWalletFee', () => {
   it('rounds the fee to the nearest hundred and records the unpaid remainder', () => {

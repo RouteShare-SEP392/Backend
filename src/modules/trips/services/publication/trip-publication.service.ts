@@ -2,6 +2,7 @@ import { TripBaselineService } from "../../../maps/services/trip-baseline.servic
 import { RouteProximityService } from "../../../maps/services/route-proximity.service";
 import { assertConductAllowed } from '../../../conduct/conduct-gate';
 import { resolvePublicationFeePolicy } from '../../../driver-fees/driver-fee-ledger';
+import { estimatePublicationFeeVnd } from '../../../driver-fees/engines/wallet-fee.engine';
 import {
   Injectable,
   BadRequestException,
@@ -230,6 +231,7 @@ export class TripPublicationService {
         manager,
         driverId,
         settings.walletMinPublicationBalanceVnd,
+        estimatePublicationFeeVnd(prepared.totalEstimatedFare, settings.platformFeePercent),
       );
     }
     const {

@@ -25,6 +25,7 @@ export class RecurringDateView {
   @Field(() => Date) departureTime: Date;
   @Field() state: string;
   @Field({ nullable: true }) reason?: string;
+  @Field(() => String, { nullable: true }) reasonCode?: string;
   @Field(() => ID, { nullable: true }) tripId?: string;
 }
 @ObjectType()

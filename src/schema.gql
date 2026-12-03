@@ -1610,6 +1610,7 @@ type RecurringDateView {
   departureTime: DateTime!
   localDate: String!
   reason: String
+  reasonCode: String
   state: String!
   tripId: ID
 }

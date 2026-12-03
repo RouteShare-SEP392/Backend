@@ -41,12 +41,13 @@ export async function resolvePublicationFeePolicy(
   manager: EntityManager,
   driverId: string,
   minimumWalletBalanceVnd: number,
+  estimatedFeeVnd = 0n,
 ): Promise<boolean> {
   const [policy] = await manager.query(
     'SELECT wallet_effective_at <= clock_timestamp() AS active FROM driver_fee_policy',
   );
   if (policy?.active) {
-    await checkWalletPublication(manager, driverId, minimumWalletBalanceVnd);
+    await checkWalletPublication(manager, driverId, minimumWalletBalanceVnd, estimatedFeeVnd);
     return true;
   }
   await assertDriverFeePublishingAllowed(manager, driverId);
