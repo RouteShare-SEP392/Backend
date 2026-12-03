@@ -19,7 +19,7 @@ describe("atomic recurring confirmation", () => {
   const now = Date.parse("2026-11-04T02:00:00Z");
   beforeEach(() => jest.spyOn(Date, "now").mockReturnValue(now));
   afterEach(() => jest.restoreAllMocks());
-  function setup(existing?: any) {
+  function setup(existing?: any, walletBalance?: string) {
     const template: any = {
       id: "template",
       ownerId: "d",
@@ -28,6 +28,7 @@ describe("atomic recurring confirmation", () => {
       localTime: "08:00",
       prepared: {
         ownerId: "d",
+        totalEstimatedFare: 100000,
         input: {
           vehicleId: "v",
           departureTime: new Date("2026-11-05T01:00:00Z"),
@@ -42,7 +43,14 @@ describe("atomic recurring confirmation", () => {
       },
     };
     const manager: any = {
-      query: jest.fn(async sql=>sql.includes('SUM(decision.delta)')?[{delta:0}]:sql==='SELECT clock_timestamp() AS now'?[{now:new Date(Date.now())}]:[]),
+      query: jest.fn(async (sql: string) => {
+        if (sql.includes('SUM(decision.delta)')) return [{ delta: 0 }];
+        if (sql === 'SELECT clock_timestamp() AS now') return [{ now: new Date(Date.now()) }];
+        if (sql.includes('SELECT wallet_effective_at')) return [{ active: walletBalance !== undefined }];
+        if (sql.includes('SELECT available_vnd')) return [{ available_vnd: walletBalance }];
+        if (sql.includes('FROM driver_wallet_fee_receivables')) return [{ has_debt: false }];
+        return [];
+      }),
       findOne: jest.fn(async (entity) =>
         entity === RecurringTripTemplate
           ? template
@@ -55,7 +63,12 @@ describe("atomic recurring confirmation", () => {
       save: jest.fn(async (entity, data) => ({ id: "batch", ...(data??entity) })),
     };
     const publication: any = {
-      getPolicy: jest.fn().mockResolvedValue({ minDepartureLeadMinutes: 15,recurringDriverCheckLocalTime:'18:00' }),
+      getPolicy: jest.fn().mockResolvedValue({
+        minDepartureLeadMinutes: 15,
+        recurringDriverCheckLocalTime: '18:00',
+        platformFeePercent: 10,
+        walletMinPublicationBalanceVnd: 10000,
+      }),
       assertReady: jest.fn().mockResolvedValue({}),
       write: jest.fn().mockImplementation(async () => ({
         id: `trip-${publication.write.mock.calls.length}`,
@@ -81,6 +94,23 @@ describe("atomic recurring confirmation", () => {
     };
     return { service, manager, publication, lifecycle, input, template };
   }
+  it('blocks the whole batch below its estimated fee and accepts the same request after top-up', async () => {
+    const { service, manager, publication, input } = setup(undefined, '19999');
+    const blocked = await service.publishRecurringBatch('d', input);
+    expect(blocked.state).toBe('BLOCKED');
+    expect(blocked.outcomes.filter((row) => row.reasonCode === 'DRIVER_FEE_BALANCE_EXHAUSTED')).toHaveLength(2);
+    expect(publication.write).not.toHaveBeenCalled();
+    manager.query.mockImplementation(async (sql: string) => {
+      if (sql.includes('SELECT available_vnd')) return [{ available_vnd: '20000' }];
+      if (sql.includes('SELECT wallet_effective_at')) return [{ active: true }];
+      if (sql.includes('FROM driver_wallet_fee_receivables')) return [{ has_debt: false }];
+      if (sql.includes('SUM(decision.delta)')) return [{ delta: 0 }];
+      if (sql === 'SELECT clock_timestamp() AS now') return [{ now: new Date(Date.now()) }];
+      return [];
+    });
+    expect((await service.publishRecurringBatch('d', input)).state).toBe('PUBLISHED');
+    expect(publication.write).toHaveBeenCalledTimes(2);
+  });
   it("previews today once and blocks stale selected dates instead of substituting next week", async () => {
     const { service, template, input, publication } = setup();
     template.prepared.input.origin = { stopName: "A" };

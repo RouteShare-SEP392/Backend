@@ -37,3 +37,10 @@ it('blocks publication when the driver has not opened a wallet', async () => {
     checkWalletPublication(manager, 'driver', 0),
   ).rejects.toMatchObject({ code: 'DRIVER_FEE_BALANCE_EXHAUSTED' });
 });
+
+it('requires the estimated fee if higher than the configured minimum', async () => {
+  await expect(checkWalletPublication(managerFor('10000', false), 'driver', 10000, 12000n))
+    .rejects.toMatchObject({ code: 'DRIVER_FEE_BALANCE_EXHAUSTED', message: expect.stringContaining('nạp thêm 2.000 đ') });
+  await expect(checkWalletPublication(managerFor('12000', false), 'driver', 10000, 12000n))
+    .resolves.toBeUndefined();
+});

@@ -10,6 +10,7 @@ export interface RecurringDateOutcome {
   departureTime: Date;
   state: string;
   reason?: string;
+  reasonCode?: string;
   tripId?: string;
 }
 @Entity("recurring_trip_batches")
