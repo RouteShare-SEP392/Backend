@@ -12,7 +12,14 @@ export async function checkWalletPublication(
     'SELECT available_vnd FROM driver_wallets WHERE driver_id = $1 FOR UPDATE',
     [driverId],
   );
-  if (wallet && BigInt(wallet.available_vnd) >= BigInt(minimumVnd)) {
+  const available = wallet ? BigInt(wallet.available_vnd) : null;
+  const minimum = BigInt(minimumVnd);
+  let message: string;
+  if (available === null) {
+    message = 'Bạn chưa mở ví tài xế. Mở ví để đăng chuyến.';
+  } else if (available < minimum) {
+    message = `Số dư ví khả dụng tối thiểu để đăng chuyến là ${minimum.toLocaleString('vi-VN')} xu. Bạn cần nạp thêm ${(minimum - available).toLocaleString('vi-VN')} xu.`;
+  } else {
     const [debt] = await manager.query(
       `SELECT EXISTS (
          SELECT 1 FROM driver_wallet_fee_receivables
@@ -21,11 +28,10 @@ export async function checkWalletPublication(
       [driverId],
     );
     if (!debt.has_debt) return;
+    message = 'Ví còn phí nền tảng chưa thanh toán. Mở Ví để kiểm tra khoản phí và nạp tiền.';
   }
   throw Object.assign(
-    new ForbiddenException(
-      'Vui lòng mở ví, thanh toán phí còn nợ và nạp đủ số dư để đăng chuyến.',
-    ),
+    new ForbiddenException(message),
     { code: DRIVER_FEE_BALANCE_EXHAUSTED },
   );
 }
