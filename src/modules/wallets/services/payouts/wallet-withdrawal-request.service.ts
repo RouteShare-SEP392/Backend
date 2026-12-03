@@ -44,7 +44,7 @@ export class WalletWithdrawalRequestService {
     }
     return this.db.transaction(async (manager) => {
       const [wallet] = await manager.query(
-        'SELECT driver_id FROM driver_wallets WHERE driver_id = $1 FOR UPDATE',
+        'SELECT available_vnd FROM driver_wallets WHERE driver_id = $1 FOR UPDATE',
         [driverId],
       );
       if (!wallet) throw new NotFoundException('Không tìm thấy ví.');
@@ -68,8 +68,12 @@ export class WalletWithdrawalRequestService {
         throw new ServiceUnavailableException('Tính năng rút tiền chưa mở.');
       }
       const amount = BigInt(amountVnd);
+      const available = BigInt(wallet.available_vnd);
+      if (amount > available) {
+        throw new BadRequestException('Số dư khả dụng không đủ.');
+      }
       const settings = await this.settings.getAppSettings(manager);
-      if (amount < BigInt(settings.walletMinWithdrawalVnd)) {
+      if (amount < BigInt(settings.walletMinWithdrawalVnd) && amount !== available) {
         throw new BadRequestException('Số tiền rút nhỏ hơn mức tối thiểu.');
       }
       const [withdrawal]: WithdrawalRow[] = await manager.query(

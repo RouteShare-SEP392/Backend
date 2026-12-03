@@ -116,6 +116,7 @@ export class DirectBankTransferService {
         throw new NotFoundException("Tài xế chưa bật nhận chuyển khoản.");
       const amount = (moneyCents(row.total_amount) / 100n).toString();
       return {
+        bankBin: target.bankBin,
         bankName:
           RECEIVING_BANKS.find(({ bin }) => bin === target.bankBin)?.name ??
           target.bankBin,

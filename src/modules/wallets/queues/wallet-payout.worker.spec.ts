@@ -69,6 +69,54 @@ it('looks up an ambiguous payout with the same reference and settles it only onc
   });
 });
 
+it('returns the full small withdrawal to available balance after a confirmed payout failure', async () => {
+  const row = {
+    id: 'withdrawal',
+    driver_id: 'driver',
+    amount_vnd: '1500',
+    provider_payout_id: 'payout',
+  };
+  const manager = {
+    query: jest
+      .fn()
+      .mockResolvedValueOnce([{}])
+      .mockResolvedValueOnce([
+        { status: 'PROCESSING', provider_payout_id: 'payout', submission_started: true },
+      ]),
+  };
+  const apply = jest.fn();
+  const worker = new WalletPayoutWorker(
+    {
+      query: jest.fn().mockResolvedValue([row]),
+      transaction: (run: (m: typeof manager) => unknown) => run(manager),
+    } as unknown as DataSource,
+    new ConfigService(),
+    {
+      getById: jest.fn().mockResolvedValue({
+        id: 'payout',
+        referenceId: row.id,
+        approvalState: 'FAILED',
+        transactions: [{ state: 'FAILED' }],
+      }),
+    } as unknown as PayosPayoutClient,
+    { apply } as unknown as WalletLedgerService,
+  );
+
+  await worker.checkDue();
+
+  expect(apply).toHaveBeenCalledWith(manager, 'driver', {
+    operationId: 'withdrawal-settle:withdrawal',
+    availableDeltaVnd: 1500n,
+    heldDeltaVnd: -1500n,
+  });
+  expect(manager.query).toHaveBeenLastCalledWith(expect.any(String), [
+    row.id,
+    'payout',
+    'FAILED',
+    null,
+  ]);
+});
+
 it.each([
   { claimedSubmission: false, lockedSubmission: false, refunded: true },
   { claimedSubmission: true, lockedSubmission: true, refunded: false },

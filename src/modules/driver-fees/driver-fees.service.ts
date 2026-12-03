@@ -4,6 +4,7 @@ import { ConfigService } from '@nestjs/config';
 import { DataSource, EntityManager } from 'typeorm';
 import { lockDriverFees } from './driver-fee-ledger';
 import { FeePeriod } from './driver-fees.dto';
+import { WalletLedgerService } from '../wallets/services/accounts/wallet-ledger.service';
 
 const TOPUP = 'id, driver_id AS "driverId", amount, created_at AS "createdAt", confirmed_at AS "confirmedAt"';
 const validAmount = (x: string, signed = false) =>
@@ -11,7 +12,8 @@ const validAmount = (x: string, signed = false) =>
 
 @Injectable()
 export class DriverFeesService {
-  constructor(private readonly db: DataSource, private readonly config: ConfigService) {}
+  constructor(private readonly db: DataSource, private readonly config: ConfigService,
+    private readonly walletLedger: WalletLedgerService) {}
 
   private receivingAccount() {
     const bankName = this.config.get<string>('DRIVER_FEE_BANK_NAME')?.trim();
@@ -44,6 +46,37 @@ export class DriverFeesService {
   private offset(page: number) {
     if (!Number.isInteger(page) || page < 1 || page > 10000) throw new BadRequestException('Trang không hợp lệ.');
     return (page - 1) * 30;
+  }
+
+  walletAudit(page: number, exceptionsOnly: boolean, reference: string) {
+    if (reference.length > 150) throw new BadRequestException('Mã giao dịch quá dài.');
+    return this.db.query(`WITH entries AS (
+      SELECT t.id::text, t.driver_id, 'TOPUP' AS kind,
+        CASE WHEN t.credited_at IS NOT NULL THEN 'CREDITED'
+          ELSE COALESCE(t.provider_status, CASE WHEN t.payment_link_id IS NULL
+            AND t.created_at < now() - interval '30 seconds' THEN 'CHECKOUT_UNAVAILABLE'
+            ELSE 'PENDING_PAYMENT' END) END AS status,
+        t.amount_vnd::text AS amount, t.order_code::text AS reference, t.created_at
+      FROM driver_wallet_topups t
+      UNION ALL
+      SELECT t.id::text || ':' || x.provider_reference, t.driver_id, 'TOPUP_TRANSFER', x.status,
+        x.amount_vnd::text, x.provider_reference, x.recorded_at
+      FROM driver_wallet_topup_transfers x JOIN driver_wallet_topups t ON t.id=x.topup_id
+      WHERE x.status='RECONCILIATION'
+      UNION ALL
+      SELECT w.id::text, w.driver_id, 'WITHDRAWAL', w.status, w.amount_vnd::text,
+        w.id::text, w.created_at FROM driver_wallet_withdrawals w
+      UNION ALL
+      SELECT j.operation_id, j.driver_id, 'LEGACY_TRANSFER', 'CREDITED', j.available_delta_vnd::text,
+        substr(l.note, length('LEGACY_WALLET_TRANSFER:') + 1), j.created_at
+      FROM driver_fee_ledger l JOIN driver_wallet_journal j
+        ON j.driver_id=l.driver_id AND j.operation_id='legacy-transfer:' || l.id::text
+    ) SELECT id, driver_id AS "driverId", kind, status, amount, reference, created_at AS "createdAt"
+      FROM entries WHERE (NOT $2::boolean OR status IN ('RECONCILIATION','CHECKOUT_UNAVAILABLE')
+        OR (kind='WITHDRAWAL' AND status IN ('QUEUED','PROCESSING')))
+        AND ($3='' OR lower(reference)=lower($3) OR lower(id)=lower($3)
+          OR driver_id::text=lower($3))
+      ORDER BY created_at DESC,id DESC LIMIT 30 OFFSET $1`, [this.offset(page), exceptionsOnly, reference.trim()]);
   }
 
   async requestTopup(id: string, amount: string) {
@@ -104,13 +137,14 @@ export class DriverFeesService {
   }
 
   async readPolicy() {
-    const [row] = await this.db.query('SELECT publish_mode AS "publishMode", effective_at AS "effectiveAt" FROM driver_fee_policy');
+    const [row] = await this.db.query(`SELECT publish_mode AS "publishMode", effective_at AS "effectiveAt",
+      COALESCE(wallet_effective_at <= clock_timestamp(), false) AS "walletActive" FROM driver_fee_policy`);
     return row;
   }
 
   async adjust(admin: string, driver: string, id: string, amount: string, note: string) {
     const reason = note.trim();
-    if (!validAmount(amount, true) || !reason || reason.length > 200) throw new BadRequestException('Nhập số tiền điều chỉnh và lý do (tối đa 200 ký tự).');
+    if (!validAmount(amount, true) || !reason || reason.length > 200 || /^LEGACY_WALLET_TRANSFER:/i.test(reason)) throw new BadRequestException('Nhập số tiền điều chỉnh và lý do hợp lệ (tối đa 200 ký tự).');
     return this.db.transaction(async m => {
       await lockDriverFees(m, driver);
       await this.requireDriver(m, driver, false);
@@ -121,6 +155,45 @@ export class DriverFeesService {
           AND kind='ADJUSTMENT' AND amount=$3 AND actor_id=$4 AND note=$5`, [id, driver, amount, admin, reason]);
         if (!same) throw new ConflictException('Mã yêu cầu điều chỉnh đã được sử dụng.');
       }
+      return id;
+    });
+  }
+
+  async transferLegacyBalance(admin: string, driver: string, id: string, amount: string, reference: string) {
+    const evidence = reference.trim().toUpperCase();
+    if (!validAmount(amount) || !/^[A-Z0-9._:/-]{3,100}$/.test(evidence)) {
+      throw new BadRequestException('Nhập số tiền nguyên dương và mã đối soát hợp lệ.');
+    }
+    const note = `LEGACY_WALLET_TRANSFER:${evidence}`;
+    return this.db.transaction(async m => {
+      await lockDriverFees(m, driver);
+      const [previous] = await m.query(`SELECT 1 FROM driver_fee_ledger l
+        JOIN driver_wallet_journal j ON j.driver_id=l.driver_id AND j.operation_id='legacy-transfer:' || l.id::text
+        WHERE l.id=$1 AND l.driver_id=$2 AND l.actor_id=$3 AND l.amount=-$4::numeric AND l.note=$5`,
+        [id, driver, admin, amount, note]);
+      if (previous) return id;
+      if (this.config.get<string>('DRIVER_FEE_ALLOW_LEGACY_TRANSFER') !== 'true') {
+        throw new ConflictException('Chưa mở chuyển số dư ví phí cũ.');
+      }
+      await m.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [note]);
+      const [used] = await m.query('SELECT 1 FROM driver_fee_ledger WHERE note=$1', [note]);
+      if (used) throw new ConflictException('Mã đối soát đã dùng.');
+      const [wallet] = await m.query('SELECT driver_id FROM driver_wallets WHERE driver_id=$1 FOR UPDATE', [driver]);
+      if (!wallet) throw new ConflictException('Tài xế chưa mở ví mới.');
+      const [debt] = await m.query(`SELECT 1 FROM driver_wallet_fee_receivables
+        WHERE driver_id=$1 AND collected_vnd<due_vnd LIMIT 1`, [driver]);
+      if (debt) throw new ConflictException('Cần xử lý phí còn nợ trước khi chuyển số dư.');
+      const [balance] = await m.query(`SELECT
+        $2::numeric <= LEAST(COALESCE(SUM(l.amount),0), COALESCE(SUM(l.amount) FILTER (
+          WHERE (l.kind='TOP_UP' AND EXISTS (SELECT 1 FROM driver_fee_topups t
+            WHERE t.id=l.id AND t.driver_id=l.driver_id AND t.confirmed_at IS NOT NULL)) OR l.amount<0),0)) AS eligible
+        FROM driver_fee_ledger l WHERE l.driver_id=$1`, [driver, amount]);
+      if (!balance.eligible) throw new ConflictException('Số dư đã đối soát không đủ để chuyển.');
+      await m.query(`INSERT INTO driver_fee_ledger(id,driver_id,kind,amount,actor_id,note)
+        VALUES($1,$2,'ADJUSTMENT',-$3::numeric,$4,$5)`, [id, driver, amount, admin, note]);
+      await this.walletLedger.apply(m, driver, {
+        operationId: `legacy-transfer:${id}`, availableDeltaVnd: BigInt(amount), heldDeltaVnd: 0n,
+      });
       return id;
     });
   }
@@ -163,7 +236,15 @@ export class DriverFeesService {
     ), ledger AS (
       SELECT coalesce(-sum(amount) FILTER (WHERE kind='BOOKING_FEE'),0) AS fees,
         coalesce(sum(amount) FILTER (WHERE kind='TOP_UP'),0) AS topups
-      FROM driver_fee_ledger l CROSS JOIN span s WHERE (l.driver_id=$3 OR $3::uuid IS NULL)
+       FROM (
+         SELECT driver_id, kind, amount, created_at FROM driver_fee_ledger
+         UNION ALL
+         SELECT driver_id, 'BOOKING_FEE', available_delta_vnd, created_at FROM driver_wallet_journal
+           WHERE operation_id LIKE 'booking-fee:%' OR operation_id LIKE 'topup-fee:%'
+         UNION ALL
+         SELECT driver_id, 'TOP_UP', amount_vnd, credited_at FROM driver_wallet_topups
+           WHERE credited_at IS NOT NULL
+       ) l CROSS JOIN span s WHERE (l.driver_id=$3 OR $3::uuid IS NULL)
         AND l.created_at>=s.start AND l.created_at<s."end"
     ) SELECT s.start,s."end",r.*,o.unpaid,l.*,cash+transfer+other-fees AS net
       FROM span s CROSS JOIN rides r CROSS JOIN outstanding o CROSS JOIN ledger l`, [period, date, driver ?? null]);

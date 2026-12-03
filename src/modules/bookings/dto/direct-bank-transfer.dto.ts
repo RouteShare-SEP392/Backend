@@ -32,6 +32,7 @@ export class ReceivingAccountInput {
 
 @ObjectType()
 export class BookingTransferDto {
+  @Field() bankBin: string;
   @Field() bankName: string;
   @Field() accountNumber: string;
   @Field() accountHolder: string;

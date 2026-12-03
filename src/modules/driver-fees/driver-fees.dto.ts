@@ -33,6 +33,7 @@ export class FeeEntry {
 export class FeePolicy {
   @Field(() => Int) publishMode: number;
   @Field({ nullable: true }) effectiveAt?: Date;
+  @Field(() => Boolean) walletActive: boolean;
 }
 
 @ObjectType()
@@ -67,4 +68,15 @@ export class FeeReport {
   @Field() fees: string;
   @Field() net: string;
   @Field() topups: string;
+}
+
+@ObjectType()
+export class WalletAuditEntry {
+  @Field(() => ID) id: string;
+  @Field(() => ID) driverId: string;
+  @Field() kind: string;
+  @Field() status: string;
+  @Field() amount: string;
+  @Field() reference: string;
+  @Field() createdAt: Date;
 }

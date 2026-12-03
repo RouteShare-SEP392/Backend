@@ -28,7 +28,7 @@ function fixture(...results: unknown[][]) {
 }
 
 it('reserves the full withdrawal against an approved owner destination', async () => {
-  const f = fixture([{}], [], [withdrawal]);
+  const f = fixture([{ available_vnd: '100000' }], [], [withdrawal]);
   await expect(
     f.service.reserve('driver', 'request', 'bank', '50000'),
   ).resolves.toEqual({
@@ -63,10 +63,22 @@ it('rejects a conflicting replay and a new request below the threshold', async (
   await expect(
     replay.service.reserve('driver', 'request', 'bank', '60000'),
   ).rejects.toThrow();
-  const below = fixture([{}], []);
+  const below = fixture([{ available_vnd: '50000' }], []);
   await expect(
     below.service.reserve('driver', 'request', 'bank', '49999'),
   ).rejects.toThrow();
   expect(replay.apply).not.toHaveBeenCalled();
   expect(below.apply).not.toHaveBeenCalled();
+});
+
+it('can withdraw the entire remainder below the minimum, but never more than is available', async () => {
+  const f = fixture([{ available_vnd: '1500' }], [], [{ ...withdrawal, amount_vnd: '1500' }]);
+  await expect(f.service.reserve('driver', 'request', 'bank', '1500')).resolves.toMatchObject({ amountVnd: '1500' });
+  expect(f.apply).toHaveBeenCalledWith(f.manager, 'driver', expect.objectContaining({
+    availableDeltaVnd: -1500n,
+    heldDeltaVnd: 1500n,
+  }));
+  const insufficient = fixture([{ available_vnd: '1500' }], []);
+  await expect(insufficient.service.reserve('driver', 'request', 'bank', '1501')).rejects.toThrow('Số dư khả dụng');
+  expect(insufficient.apply).not.toHaveBeenCalled();
 });
