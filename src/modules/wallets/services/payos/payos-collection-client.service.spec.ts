@@ -43,38 +43,44 @@ it('requires signed transaction details bound to the original link for reconcili
   await expect(client.lookup(123, 'link', 50000)).rejects.toThrow();
 });
 
-it('signs the collection request using the documented field order', async () => {
-  const fetch = jest.spyOn(globalThis, 'fetch').mockResolvedValue(
-    new Response(
-      JSON.stringify({
-        code: '00',
-        data: {
-          orderCode: 123,
-          amount: 50000,
-          currency: 'VND',
-          status: 'PENDING',
-          paymentLinkId: 'link-1',
-          accountNumber: '0123456789',
-          bin: '970422',
-          qrCode: 'qr',
-          checkoutUrl: 'https://pay.payos.vn/web/link-1',
-        },
-      }),
-    ),
-  );
-  await expect(
-    new PayosCollectionClient(config).create(123, 50000, 'NAPVI'),
-  ).resolves.toMatchObject({
-    paymentLinkId: 'link-1',
-    accountNumber: '0123456789',
-  });
-  const request = fetch.mock.calls[0][1];
-  expect(JSON.parse(String(request?.body)).signature).toBe(
-    sign(
-      'amount=50000&cancelUrl=https://example.com/cancel&description=NAPVI&orderCode=123&returnUrl=https://example.com/return',
-    ),
-  );
-});
+it.each([
+  ['MB01 2345 6789', 'MB0123456789'],
+  ['00 123 456 789', '00123456789'],
+])(
+  'signs checkout requests and preserves the account identifier %s',
+  async (rawAccount, accountNumber) => {
+    const fetch = jest.spyOn(globalThis, 'fetch').mockResolvedValue(
+      new Response(
+        JSON.stringify({
+          code: '00',
+          data: {
+            orderCode: 123,
+            amount: 50000,
+            currency: 'VND',
+            status: 'PENDING',
+            paymentLinkId: 'link-1',
+            accountNumber: rawAccount,
+            bin: '970422',
+            qrCode: 'qr',
+            checkoutUrl: 'https://pay.payos.vn/web/link-1',
+          },
+        }),
+      ),
+    );
+    await expect(
+      new PayosCollectionClient(config).create(123, 50000, 'NAPVI'),
+    ).resolves.toMatchObject({
+      paymentLinkId: 'link-1',
+      accountNumber,
+    });
+    const request = fetch.mock.calls[0][1];
+    expect(JSON.parse(String(request?.body)).signature).toBe(
+      sign(
+        'amount=50000&cancelUrl=https://example.com/cancel&description=NAPVI&orderCode=123&returnUrl=https://example.com/return',
+      ),
+    );
+  },
+);
 
 it('accepts a verified transfer and rejects a modified amount', () => {
   const client = new PayosCollectionClient(config);

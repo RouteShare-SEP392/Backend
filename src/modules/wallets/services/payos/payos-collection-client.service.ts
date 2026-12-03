@@ -8,6 +8,12 @@ import {
 import { ConfigService } from '@nestjs/config';
 import { createHmac, timingSafeEqual } from 'node:crypto';
 
+function normalizeAccountNumber(value: unknown): string {
+  // VietQR Pro can return alphanumeric virtual account identifiers.
+  const account = typeof value === 'string' ? value.replace(/\s+/g, '') : '';
+  return /^[a-z0-9]{1,32}$/i.test(account) ? account : '';
+}
+
 interface CollectionLink {
   orderCode: number;
   amount: number;
@@ -25,6 +31,7 @@ export interface CollectionWebhook {
   currency: string;
   paymentLinkId: string;
   accountNumber: string;
+  virtualAccountNumber?: string;
   reference: string;
   code: string;
 }
@@ -79,23 +86,21 @@ export class PayosCollectionClient {
           data?: CollectionLink;
         } | null;
         const link = result?.data;
-        if (
-          result?.code === '00' &&
-          link?.orderCode === orderCode &&
-          link.amount === amount &&
-          link.currency === 'VND' &&
-          typeof link.paymentLinkId === 'string' &&
-          link.paymentLinkId &&
-          typeof link.accountNumber === 'string' &&
-          /^\d+$/.test(link.accountNumber) &&
-          typeof link.bin === 'string' &&
-          /^\d{6}$/.test(link.bin) &&
-          typeof link.qrCode === 'string' &&
-          link.qrCode &&
-          typeof link.checkoutUrl === 'string' &&
-          new URL(link.checkoutUrl).origin === 'https://pay.payos.vn'
-        ) {
-          return link;
+        if (result?.code === '00') {
+          const invalid = this.invalidCheckoutFields(link, orderCode, amount);
+          if (link && invalid.length === 0) {
+            return {
+              ...link,
+              accountNumber: normalizeAccountNumber(link.accountNumber),
+            };
+          }
+          this.logger.warn(
+            `payOS created order ${orderCode}, but checkout validation rejected: ${invalid.join(', ')}.` +
+              (invalid.includes('accountNumber')
+                ? ` accountNumber format: ${typeof link?.accountNumber === 'string' ? (link.accountNumber.trim() ? 'non-digit characters' : 'empty string') : typeof link?.accountNumber}.`
+                : ''),
+          );
+          throw new ServiceUnavailableException('Chưa thể tạo mã nạp tiền.');
         }
         const code =
           typeof result?.code === 'string' && /^\d{2,4}$/.test(result.code)
@@ -109,10 +114,40 @@ export class PayosCollectionClient {
           `payOS checkout HTTP ${response.status} for order ${orderCode}.`,
         );
       }
-    } catch {
+    } catch (error) {
+      if (error instanceof ServiceUnavailableException) throw error;
       this.logger.warn(`payOS checkout request failed for order ${orderCode}.`);
     }
     throw new ServiceUnavailableException('Chưa thể tạo mã nạp tiền.');
+  }
+
+  private invalidCheckoutFields(
+    link: CollectionLink | undefined,
+    orderCode: number,
+    amount: number,
+  ) {
+    if (!link) return ['data'];
+    const invalid: string[] = [];
+    if (link.orderCode !== orderCode) invalid.push('orderCode');
+    if (link.amount !== amount) invalid.push('amount');
+    if (link.currency !== 'VND') invalid.push('currency');
+    if (typeof link.paymentLinkId !== 'string' || !link.paymentLinkId)
+      invalid.push('paymentLinkId');
+    if (!normalizeAccountNumber(link.accountNumber))
+      invalid.push('accountNumber');
+    if (typeof link.bin !== 'string' || !/^\d{6}$/.test(link.bin))
+      invalid.push('bin');
+    if (typeof link.qrCode !== 'string' || !link.qrCode) invalid.push('qrCode');
+    try {
+      if (
+        typeof link.checkoutUrl !== 'string' ||
+        new URL(link.checkoutUrl).origin !== 'https://pay.payos.vn'
+      )
+        invalid.push('checkoutUrl');
+    } catch {
+      invalid.push('checkoutUrl');
+    }
+    return invalid;
   }
 
   async lookup(orderCode: number, linkId: string | null, amount: number) {
@@ -158,8 +193,7 @@ export class PayosCollectionClient {
         item.amount <= 0 ||
         typeof item.reference !== 'string' ||
         !item.reference.trim() ||
-        typeof item.accountNumber !== 'string' ||
-        !/^\d+$/.test(item.accountNumber)
+        !normalizeAccountNumber(item.accountNumber)
       )
         throw unavailable();
       transfers.push({
@@ -167,7 +201,12 @@ export class PayosCollectionClient {
         paymentLinkId: data.id,
         amount: item.amount,
         reference: item.reference,
-        accountNumber: item.accountNumber,
+        accountNumber: normalizeAccountNumber(item.accountNumber),
+        ...(normalizeAccountNumber(item.virtualAccountNumber) && {
+          virtualAccountNumber: normalizeAccountNumber(
+            item.virtualAccountNumber,
+          ),
+        }),
         currency: 'VND',
         code: '00',
       });
@@ -208,6 +247,7 @@ export class PayosCollectionClient {
       currency,
       paymentLinkId,
       accountNumber,
+      virtualAccountNumber,
       reference,
       code,
     } = data;
@@ -221,8 +261,7 @@ export class PayosCollectionClient {
       currency !== 'VND' ||
       typeof paymentLinkId !== 'string' ||
       !paymentLinkId ||
-      typeof accountNumber !== 'string' ||
-      !/^\d+$/.test(accountNumber) ||
+      !normalizeAccountNumber(accountNumber) ||
       typeof reference !== 'string' ||
       !reference ||
       typeof code !== 'string'
@@ -234,7 +273,10 @@ export class PayosCollectionClient {
       amount,
       currency,
       paymentLinkId,
-      accountNumber,
+      accountNumber: normalizeAccountNumber(accountNumber),
+      ...(normalizeAccountNumber(virtualAccountNumber) && {
+        virtualAccountNumber: normalizeAccountNumber(virtualAccountNumber),
+      }),
       reference,
       code,
     };

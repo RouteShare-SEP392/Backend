@@ -45,7 +45,8 @@ export class WalletTopupReceiptService {
     const status =
       !topup.credited_at &&
       topup.payment_link_id === transfer.paymentLinkId &&
-      topup.account_number === transfer.accountNumber &&
+      (topup.account_number === transfer.accountNumber ||
+        topup.account_number === transfer.virtualAccountNumber) &&
       BigInt(topup.amount_vnd) === amount
         ? 'CREDITED'
         : 'RECONCILIATION';
