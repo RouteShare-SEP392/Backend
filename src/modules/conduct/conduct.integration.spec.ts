@@ -10,7 +10,7 @@ import { JwtStrategy } from '../auth/strategies/jwt.strategy';
 import { UsersService } from '../users/services/users.service';
 import { ConductResolver } from './conduct.resolver';
 import { CreateConductDecisions1795161609000 } from '../../core/database/migrations/1795161609000-CreateConductDecisions';
-import { LinkConductDecisionToSupportCase1795161615000 } from '../../core/database/migrations/1795161615000-LinkConductDecisionToSupportCase';
+import { LinkConductDecisionToSupportCase1795161629000 } from '../../core/database/migrations/1795161629000-LinkConductDecisionToSupportCase';
 import { ConductAccountRole } from './conduct.dto';
 import { assertConductAllowed, readMonthlyConductBalance } from './conduct-gate';
 import { ConductService } from './conduct.service';
@@ -43,7 +43,7 @@ const port = Number(process.env.ROUTESHARE_CONDUCT_TEST_PORT);
     const runner = db.createQueryRunner();
     try { await new CreateConductDecisions1795161609000().up(runner); } finally { await runner.release(); }
     const linkRunner = db.createQueryRunner();
-    try { await new LinkConductDecisionToSupportCase1795161615000().up(linkRunner); } finally { await linkRunner.release(); }
+    try { await new LinkConductDecisionToSupportCase1795161629000().up(linkRunner); } finally { await linkRunner.release(); }
     for (const c of cases) {
       await db.query("INSERT INTO trips VALUES($1,$2,'COMPLETED')", [c.tripId,driver]);
       await db.query("INSERT INTO bookings VALUES($1,$2,$3,'COMPLETED')", [c.bookingId,c.tripId,subject]);

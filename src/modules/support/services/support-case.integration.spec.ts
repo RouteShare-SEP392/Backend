@@ -11,7 +11,7 @@ import { CreatePostTripSupportCases1795161604000 } from "../../../core/database/
 import { CreatePostTripSupportCatalog1795161603000 } from "../../../core/database/migrations/1795161603000-CreatePostTripSupportCatalog";
 import { CreateSupportCaseEvidence1795161607000 } from "../../../core/database/migrations/1795161607000-CreateSupportCaseEvidence";
 import { CreateConductDecisions1795161609000 } from "../../../core/database/migrations/1795161609000-CreateConductDecisions";
-import { LinkConductDecisionToSupportCase1795161615000 } from "../../../core/database/migrations/1795161615000-LinkConductDecisionToSupportCase";
+import { LinkConductDecisionToSupportCase1795161629000 } from "../../../core/database/migrations/1795161629000-LinkConductDecisionToSupportCase";
 import { ConductService } from "../../conduct/conduct.service";
 import { ConductAccountRole } from "../../conduct/conduct.dto";
 import { ChatReportEvidenceReader } from "../../chat/services/chat-report-evidence.reader";
@@ -46,7 +46,7 @@ local("post-trip support PostgreSQL flow", () => {
       CreateConductDecisions1795161609000,
       ExpandPickupDropoffSupportIssues1795161612000,
       AddSupportCasePhotos1795161613000,
-      LinkConductDecisionToSupportCase1795161615000,
+      LinkConductDecisionToSupportCase1795161629000,
     ],
   });
   const passenger = randomUUID();
