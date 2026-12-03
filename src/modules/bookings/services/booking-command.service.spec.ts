@@ -26,7 +26,7 @@ describe("BookingCommandService.create", () => {
   ) {
     const save = jest.fn(async (value) => value);
     const query = jest.fn(async (sql: string) => {
-      if (sql.includes('SUM(delta)')) return [{ delta: conductDelta }];
+      if (sql.includes('SUM(decision.delta)')) return [{ delta: conductDelta }];
       if (sql.includes("clock_timestamp"))
         return [{ now: new Date("2030-01-01T00:00:00Z") }];
       if (sql.includes("cost_per_km"))

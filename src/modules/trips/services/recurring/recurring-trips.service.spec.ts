@@ -42,7 +42,7 @@ describe("atomic recurring confirmation", () => {
       },
     };
     const manager: any = {
-      query: jest.fn(async sql=>sql.includes('SUM(delta)')?[{delta:0}]:sql==='SELECT clock_timestamp() AS now'?[{now:new Date(Date.now())}]:[]),
+      query: jest.fn(async sql=>sql.includes('SUM(decision.delta)')?[{delta:0}]:sql==='SELECT clock_timestamp() AS now'?[{now:new Date(Date.now())}]:[]),
       findOne: jest.fn(async (entity) =>
         entity === RecurringTripTemplate
           ? template
@@ -147,7 +147,7 @@ describe("atomic recurring confirmation", () => {
   it("blocks all selected dates at zero driver points before creating trips", async () => {
     const { service, manager, publication, lifecycle, input } = setup();
     const original = manager.query.getMockImplementation();
-    manager.query.mockImplementation((sql: string) => sql.includes('SUM(delta)') ? [{ delta: -12 }] : original(sql));
+    manager.query.mockImplementation((sql: string) => sql.includes('SUM(decision.delta)') ? [{ delta: -12 }] : original(sql));
     const result = await service.publishRecurringBatch('d', input);
     expect(result.state).toBe('BLOCKED');
     for (const localDate of input.dates) {

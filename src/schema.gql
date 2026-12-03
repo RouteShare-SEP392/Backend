@@ -135,6 +135,7 @@ type AdminJourneyBooking {
   explanation: String
   finalizedAmount: String
   id: ID!
+  passengerId: ID!
   passengerName: String!
   pickupLabel: String
   plannedDropoffAt: DateTime
@@ -222,9 +223,13 @@ type AdminSupportCase {
 type AdminSupportCaseDetail {
   answer: String!
   assignedAdminId: ID
+  bookingCode: String
   bookingId: ID
   bookingStatus: String
   callbackPhone: String
+  conductDecision: SupportConductDecision
+  conductGuidance: SupportConductGuidance!
+  conductSubjectName: String
   createdAt: DateTime!
   finalizedFare: String
   handlingIssueKey: String!
@@ -233,6 +238,7 @@ type AdminSupportCaseDetail {
   issueLabel: String!
   journeyEvents: [SupportJourneyEvent!]!
   messages: [SupportEvidenceMessage!]!
+  photoLinksUnavailable: Boolean
   photoUrls: [String!]
   priority: Int!
   prompt: String!
@@ -832,6 +838,7 @@ type ConductDecision {
   reverses: ID
   role: ConductAccountRole!
   title: String!
+  topicLabel: String
   tripId: ID!
 }
 
@@ -839,6 +846,21 @@ type ConductHistory {
   balance: Int!
   hasMore: Boolean!
   items: [ConductDecision!]!
+}
+
+type ConductRule {
+  code: String!
+  guidance: String!
+  points: Int!
+  role: String!
+  title: String!
+  topicLabel: String!
+}
+
+type ConductTopic {
+  id: ID!
+  label: String!
+  rules: [ConductRule!]!
 }
 
 input CreateBookingInput {
@@ -1088,6 +1110,7 @@ type Mutation {
   acceptRecurringInvitation(input: RecurringInvitationActionInput!): RecurringEnrollmentOutcomeView!
   acknowledgeReviewInvitation(invitationId: ID!): Boolean!
   adminDeductConduct(input: DeductConductInput!): ID!
+  adminDeductSupportCaseConduct(caseId: ID!, code: String!, reason: String!): ID!
   adminReverseConduct(decisionId: ID!, reason: String!): ID!
 
   """Dành cho Admin: Phê duyệt hoặc từ chối giấy tờ xác thực tài xế"""
@@ -1318,6 +1341,7 @@ type Query {
   adminAccountConduct(page: Int! = 1, role: ConductAccountRole!, userId: ID!): ConductHistory!
   adminBookingIncidentReport(messageBefore: ID, reportId: ID!): BookingIncidentReportDetail!
   adminBookingIncidentReports(before: ID, first: Int! = 20): [BookingIncidentReport!]!
+  adminConductCatalog: [ConductTopic!]!
   adminConductHistory(page: Int! = 1): AdminConductPage!
   adminDashboardStats: AdminDashboardStats!
   adminDriverVerification(id: ID!): DriverVerification!
@@ -1388,6 +1412,7 @@ type Query {
   """Danh sách chuyến đi của tài xế hiện tại"""
   myPublishedTrips(status: TripStatus): [Trip!]!
   myReceivingAccount: ReceivingAccountDto
+  myRecentSupportSubjects(role: String!): [RecentSupportSubject!]!
   myRecurringEnrollments(after: String, first: Int! = 20): RecurringEnrollmentPage!
   myRecurringTripTemplates: [RecurringTemplateView!]!
   myReviewInvitations(bookingId: ID): [ReviewOpportunity!]!
@@ -1469,6 +1494,14 @@ type RecentRepeatPassenger {
   passengerId: ID!
   pickupLabel: String!
   sharedRideCount: Int!
+}
+
+type RecentSupportSubject {
+  bookingCode: String
+  departure: String!
+  dropoff: String
+  id: ID!
+  pickup: String
 }
 
 type RecurringBatchAudit {
@@ -2108,7 +2141,9 @@ type SupportAdmin {
 
 type SupportCase {
   answer: String!
+  bookingCode: String
   bookingId: ID
+  counterpartName: String
   createdAt: DateTime!
   id: ID!
   issueLabel: String!
@@ -2124,6 +2159,20 @@ type SupportCatalog {
   issues: [SupportIssue!]!
   phoneSuffix: String
   subject: SupportSubjectSummary!
+}
+
+type SupportConductDecision {
+  code: String!
+  delta: Int!
+  id: ID!
+  reversed: Boolean!
+  title: String!
+}
+
+type SupportConductGuidance {
+  note: String!
+  reportedRole: String
+  rules: [ConductRule!]!
 }
 
 type SupportEvidenceMessage {
