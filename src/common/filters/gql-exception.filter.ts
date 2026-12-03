@@ -25,7 +25,10 @@ export class AppGqlExceptionFilter implements GqlExceptionFilter {
     if (status >= 400 && status < 500) {
       return new GraphQLError(message, {
         extensions: {
-          code: exception?.code || 'BAD_REQUEST',
+          code:
+            status === 401
+              ? 'UNAUTHENTICATED'
+              : exception?.code || 'BAD_REQUEST',
           status,
           details: exception?.response?.message || null,
         },
