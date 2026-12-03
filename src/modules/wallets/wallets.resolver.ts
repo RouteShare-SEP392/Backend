@@ -36,8 +36,10 @@ export class WalletsResolver {
     @Args('kind', { defaultValue: 'ALL' }) kind: string,
     @Args('offset', { type: () => Int, defaultValue: 0 }) offset: number,
     @Args('limit', { type: () => Int, defaultValue: 5 }) limit: number,
+    @Args('bookingId', { type: () => ID, nullable: true }, new ParseUUIDPipe({ optional: true }))
+    bookingId?: string,
   ) {
-    return this.history.list(driverId, kind, offset, limit);
+    return this.history.list(driverId, kind, offset, limit, bookingId);
   }
 
   @Query(() => [WalletWithdrawal])

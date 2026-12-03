@@ -33,6 +33,8 @@ describe('WalletLedgerService', () => {
       'withdrawal-hold:1',
       '-50000',
       '50000',
+      null,
+      null,
     ]);
     expect(query.mock.calls[3][1]).toEqual(['driver', '0', '50000']);
   });

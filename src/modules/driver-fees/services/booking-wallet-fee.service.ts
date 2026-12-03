@@ -43,6 +43,7 @@ export class BookingWalletFeeService {
     if (collectedVnd > 0n) {
       await this.ledger.apply(manager, driverId, {
         operationId,
+        bookingId,
         availableDeltaVnd: -collectedVnd,
         heldDeltaVnd: 0n,
       });

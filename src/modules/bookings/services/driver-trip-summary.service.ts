@@ -1,4 +1,4 @@
-import { DRIVER_RECEIPT_TOTALS } from '../engines/driver-receipt-totals';
+import { DRIVER_RECEIPT_BOOKINGS, DRIVER_RECEIPT_TOTALS } from '../engines/driver-receipt-totals';
 import { Injectable, NotFoundException } from "@nestjs/common";
 import { DataSource } from "typeorm";
 import { buildSeatMap, SeatMapReservation } from "../engines/seat-map.engine";
@@ -38,9 +38,11 @@ export class DriverTripSummaryService {
         coalesce(sum(driver_earnings) FILTER (WHERE status='COMPLETED' AND fare_status='FINALIZED'),0)::text AS "driverEarnings",
         coalesce(sum(receipt_confirmed_amount) FILTER (WHERE receipt_confirmed_at IS NOT NULL),0)::text AS "collectedAmount",
         ${DRIVER_RECEIPT_TOTALS},
+        sum(wallet_fee_debited) FILTER (WHERE wallet_fee_collection_enabled AND receipt_confirmed_at IS NOT NULL)::text AS "walletFeeDebited",
+        sum(wallet_fee_outstanding) FILTER (WHERE wallet_fee_collection_enabled AND receipt_confirmed_at IS NOT NULL)::text AS "walletFeeOutstanding",
         coalesce(sum(total_amount) FILTER (WHERE fare_status='FINALIZED' AND total_amount>0 AND receipt_confirmed_at IS NULL AND no_payment_reason IS NULL),0)::text AS "uncollectedAmount",
         coalesce(sum(seats_booked) FILTER (WHERE status IN ('CONFIRMED','COMPLETED')),0)::int AS "passengerJourneys"
-        FROM bookings WHERE trip_id=$1`,
+        FROM ${DRIVER_RECEIPT_BOOKINGS} WHERE trip_id=$1`,
         [tripId],
       ),
       this.db.query(

@@ -1,5 +1,5 @@
 import { BadRequestException, Injectable } from '@nestjs/common';
-import { Field, ObjectType } from '@nestjs/graphql';
+import { Field, ID, ObjectType } from '@nestjs/graphql';
 import { DataSource } from 'typeorm';
 
 @ObjectType()
@@ -11,6 +11,8 @@ export class WalletHistoryEntry {
   @Field() createdAt: Date;
   @Field(() => String, { nullable: true }) reference: string | null;
   @Field(() => String, { nullable: true }) feesVnd: string | null;
+  @Field(() => ID, { nullable: true }) bookingId: string | null;
+  @Field(() => ID, { nullable: true }) tripId: string | null;
 }
 
 @Injectable()
@@ -22,6 +24,7 @@ export class WalletHistoryService {
     kind: string,
     offset: number,
     limit: number,
+    bookingId?: string,
   ): Promise<WalletHistoryEntry[]> {
     if (
       !['ALL', 'TOPUP', 'WITHDRAWAL', 'FEE'].includes(kind) ||
@@ -34,7 +37,7 @@ export class WalletHistoryService {
     return this.db.query(
       `
       SELECT id, kind, amount AS "amountVnd", status, created_at AS "createdAt",
-        reference, fees AS "feesVnd"
+        reference, fees AS "feesVnd", booking_id AS "bookingId", trip_id AS "tripId"
       FROM (
         SELECT t.id::text, 'TOPUP' AS kind, t.amount_vnd::text AS amount,
           CASE WHEN t.credited_at IS NOT NULL THEN 'CREDITED'
@@ -45,18 +48,23 @@ export class WalletHistoryService {
           CASE WHEN t.credited_at IS NOT NULL THEN
             (SELECT COALESCE(-sum(j.available_delta_vnd), 0)::text FROM driver_wallet_journal j
              WHERE j.driver_id = $1 AND j.operation_id LIKE 'topup-fee:' || t.id::text || ':%')
-          END AS fees
+          END AS fees, NULL::uuid AS booking_id, NULL::uuid AS trip_id
         FROM driver_wallet_topups t WHERE t.driver_id = $1 AND $2 IN ('ALL', 'TOPUP')
         UNION ALL
-        SELECT id::text, 'WITHDRAWAL', amount_vnd::text, status, created_at, id::text, NULL
+        SELECT id::text, 'WITHDRAWAL', amount_vnd::text, status, created_at, id::text, NULL, NULL::uuid, NULL::uuid
         FROM driver_wallet_withdrawals WHERE driver_id = $1 AND $2 IN ('ALL', 'WITHDRAWAL')
         UNION ALL
-        SELECT operation_id, 'FEE', (-available_delta_vnd)::text, 'SUCCEEDED', created_at, NULL, NULL
-        FROM driver_wallet_journal WHERE driver_id = $1 AND $2 IN ('ALL', 'FEE')
-          AND (operation_id LIKE 'booking-fee:%' OR operation_id LIKE 'topup-fee:%')
-      ) entries ORDER BY created_at DESC, kind, id DESC LIMIT $3 OFFSET $4
+        SELECT j.operation_id, 'FEE', (-j.available_delta_vnd)::text, 'SUCCEEDED',
+          j.created_at, NULL, NULL, CASE WHEN t.id IS NOT NULL THEN b.id END, t.id
+        FROM driver_wallet_journal j
+        LEFT JOIN bookings b ON b.id = j.booking_id
+        LEFT JOIN trips t ON t.id = b.trip_id AND t.driver_id = j.driver_id
+        WHERE j.driver_id = $1 AND $2 IN ('ALL', 'FEE')
+          AND (j.booking_id IS NOT NULL OR j.operation_id LIKE 'booking-fee:%' OR j.operation_id LIKE 'topup-fee:%')
+      ) entries WHERE ($5::uuid IS NULL OR booking_id = $5)
+      ORDER BY created_at DESC, kind, id DESC LIMIT $3 OFFSET $4
     `,
-      [driverId, kind, limit, offset],
+      [driverId, kind, limit, offset, bookingId ?? null],
     );
   }
 }

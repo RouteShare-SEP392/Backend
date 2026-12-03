@@ -997,6 +997,8 @@ type DriverTripSummary {
   platformFee: String
   totalSeats: Int!
   uncollectedAmount: String
+  walletFeeDebited: String
+  walletFeeOutstanding: String
 }
 
 type DriverWallet {
@@ -1331,9 +1333,34 @@ input PublishRecurringBatchInput {
   templateId: ID!
 }
 
+type AdminWalletFinancePeriod {
+  date: String!
+  endDate: String!
+  accrued: String!
+  collected: String!
+  outstanding: String!
+  deposits: String!
+  withdrawals: String!
+}
+
+type AdminWalletFinanceEntry {
+  id: String!
+  driverId: String!
+  kind: String!
+  amount: String!
+  createdAt: DateTime!
+  tripId: String
+  bookingId: String
+  feeDue: String
+  outstanding: String
+  passengerPaid: String
+}
+
 type Query {
+  adminWalletFinanceOverview(days: Int!, weekly: Boolean!): [AdminWalletFinancePeriod!]!
+  adminWalletFinanceTransactions(page: Int!, kind: String!): [AdminWalletFinanceEntry!]!
   myBookingReceipt(attachment: Boolean! = false, download: Boolean! = false, id: ID!): BookingReceiptDocumentView!
-  myWalletHistory(kind: String! = "ALL", limit: Int! = 5, offset: Int! = 0): [WalletHistoryEntry!]!
+  myWalletHistory(bookingId: ID, kind: String! = "ALL", limit: Int! = 5, offset: Int! = 0): [WalletHistoryEntry!]!
   myWalletWithdrawals: [WalletWithdrawal!]!
   myWalletBankAccounts: [WalletBankAccount!]!
   myWalletTopup(id: ID!): WalletTopup!
@@ -2524,6 +2551,8 @@ type WalletHistoryEntry {
   createdAt: DateTime!
   reference: String
   feesVnd: String
+  bookingId: ID
+  tripId: ID
 }
 
 type WalletTopup {
