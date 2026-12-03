@@ -11,7 +11,6 @@ const green = "#145844";
 const ink = "#172A25";
 const muted = "#4F635C";
 const soft = "#EDF6F1";
-const amber = "#E1AE49";
 const money = formatRecordedVnd;
 const dateTime = new Intl.DateTimeFormat("vi-VN", {
   timeZone: "Asia/Ho_Chi_Minh",
@@ -25,23 +24,33 @@ const time = new Intl.DateTimeFormat("vi-VN", {
   hour12: false,
 });
 
-function drawJourney(doc: PDFKit.PDFDocument, x: number, y: number) {
-  doc.save().translate(x, y);
-  doc.circle(71, 28, 25).fill("#28755B");
-  doc.circle(27, 20, 5).fill("#F4CB97");
-  doc.circle(94, 13, 5).fill("#F4CB97");
-  doc.roundedRect(21, 26, 12, 19, 5).fill("#F6D47F");
-  doc.roundedRect(88, 19, 12, 22, 5).fill("#95D7B9");
-  doc
-    .moveTo(42, 38)
-    .lineTo(52, 24)
-    .lineTo(73, 24)
-    .lineTo(83, 38)
-    .closePath()
-    .fill("#B1E5CC");
-  doc.roundedRect(34, 35, 61, 18, 7).fill("#FFFFFF");
-  doc.circle(47, 53, 6).fill("#233E36");
-  doc.circle(82, 53, 6).fill("#233E36");
+function drawStar(
+  doc: PDFKit.PDFDocument,
+  x: number,
+  y: number,
+  filled: boolean,
+) {
+  for (let i = 0; i < 10; i++) {
+    const angle = (i * Math.PI) / 5 - Math.PI / 2;
+    const radius = i % 2 ? 2.5 : 5.5;
+    const px = x + Math.cos(angle) * radius;
+    const py = y + Math.sin(angle) * radius;
+    if (!i) doc.moveTo(px, py);
+    else doc.lineTo(px, py);
+  }
+  doc.closePath().fill(filled ? "#B87615" : "#CDD9D3");
+}
+
+function drawDriver(doc: PDFKit.PDFDocument, x: number, y: number) {
+  doc.circle(x, y, 14).fill("#DCEFE6");
+  doc.circle(x, y - 4, 3.5).fill(green);
+  doc.roundedRect(x - 7, y + 1, 14, 7, 3).fill(green);
+}
+
+function drawDiscount(doc: PDFKit.PDFDocument, x: number, y: number) {
+  doc.save().translate(x, y).lineWidth(1).strokeColor(green);
+  doc.path("M1 2H8L14 8L8 14L1 7Z").stroke();
+  doc.circle(4, 5, 0.9).fill(green);
   doc.restore();
 }
 
@@ -107,13 +116,16 @@ export async function renderBookingReceipt(
     doc.text(value, x, y, { width });
     y = doc.y + 8;
   };
-  const line = (label: string, value: string) => {
+  const line = (label: string, value: string, discountIcon = false) => {
     ensure(24);
+    if (discountIcon) drawDiscount(doc, x, y);
     doc
       .font("regular")
       .fontSize(10.5)
       .fillColor(muted)
-      .text(label, x, y, { width: width * 0.58 });
+      .text(label, x + (discountIcon ? 19 : 0), y, {
+        width: width * 0.58 - 19,
+      });
     doc
       .font("bold")
       .fillColor(ink)
@@ -124,7 +136,7 @@ export async function renderBookingReceipt(
     y += 22;
   };
 
-  doc.roundedRect(x, y, width, 126, 16).fill(green);
+  doc.roundedRect(x, y, width, 151, 16).fill(green);
   doc
     .font("bold")
     .fontSize(13)
@@ -134,10 +146,19 @@ export async function renderBookingReceipt(
     .fontSize(21)
     .fillColor("#FFFFFF")
     .text("Biên nhận thanh toán\nchuyến đi", x + 20, y + 40, {
-      width: width - 160,
+      width: width - 241,
     });
-  drawJourney(doc, x + width - 128, y + 37);
-  y += 142;
+  doc.image(
+    join(__dirname, "assets", "receipt-carpool.png"),
+    x + width - 239,
+    y + 8,
+    {
+      fit: [232, 138],
+      align: "center",
+      valign: "center",
+    },
+  );
+  y += 164;
 
   doc.roundedRect(x, y, width, 73, 12).fill(soft);
   doc
@@ -156,8 +177,32 @@ export async function renderBookingReceipt(
 
   if (snapshot.rating) {
     y += 4;
-    text(`Đánh giá của bạn  ${snapshot.rating}/5`, 11, true);
-    if (snapshot.comment) text(snapshot.comment, 10, false, muted);
+    ensure(43);
+    drawDriver(doc, x + 14, y + 15);
+    doc
+      .font("bold")
+      .fontSize(11)
+      .fillColor(ink)
+      .text("Đánh giá tài xế", x + 36, y);
+    for (let i = 0; i < 5; i++)
+      drawStar(doc, x + 41 + i * 14, y + 22, i < snapshot.rating);
+    doc
+      .font("bold")
+      .fontSize(9)
+      .fillColor(muted)
+      .text(`${snapshot.rating}/5`, x + 115, y + 16);
+    y += 36;
+    if (snapshot.comment?.trim()) {
+      const comment = `“${snapshot.comment.trim()}”`;
+      const commentWidth = width - 24;
+      doc.font("regular").fontSize(10);
+      const height = doc.heightOfString(comment, { width: commentWidth }) + 16;
+      ensure(height + 6);
+      if (height <= doc.page.height - 84)
+        doc.roundedRect(x, y, width, height, 8).fill(soft);
+      doc.fillColor(ink).text(comment, x + 12, y + 8, { width: commentWidth });
+      y = doc.y + 11;
+    }
   }
 
   y += 8;
@@ -182,7 +227,8 @@ export async function renderBookingReceipt(
   ) {
     line("Chi phí chuyến đi", money(snapshot.base_amount!));
     if (fee > 0n) line("Phí nền tảng", money(moneyText(fee)));
-    if (discount > 0n) line("Ưu đãi", `−${money(snapshot.discount_amount!)}`);
+    if (discount > 0n)
+      line("Ưu đãi", `−${money(snapshot.discount_amount!)}`, true);
     if (adjustment !== 0n)
       line(
         "Làm tròn",
@@ -222,13 +268,31 @@ export async function renderBookingReceipt(
       muted,
     );
   }
-  for (const [label, address, at, color] of [
+  const stops = [
     ["Điểm đón", snapshot.pickup, snapshot.boarded_at, green],
-    ["Điểm trả", snapshot.dropoff, snapshot.alighted_at, amber],
-  ] as const) {
+    ["Điểm trả", snapshot.dropoff, snapshot.alighted_at, "#C25642"],
+  ] as const;
+  doc.font("bold").fontSize(11);
+  const pickupHeight =
+    doc.heightOfString(snapshot.pickup, { width: width - 18 }) + 25;
+  const dropoffHeight =
+    doc.heightOfString(snapshot.dropoff, { width: width - 18 }) + 30;
+  if (pickupHeight + dropoffHeight <= doc.page.height - 84) {
+    ensure(pickupHeight + dropoffHeight);
+    doc
+      .save()
+      .strokeColor("#B7CFC4")
+      .lineWidth(1.15)
+      .moveTo(x + 4, y + 7)
+      .lineTo(x + 4, y + pickupHeight + 7)
+      .stroke()
+      .restore();
+  }
+  for (const [label, address, at, color] of stops) {
     doc.font("bold").fontSize(11);
     ensure(doc.heightOfString(address, { width: width - 18 }) + 30);
-    doc.circle(x + 4, y + 7, 4).fill(color);
+    doc.circle(x + 4, y + 7, 4.5).fill(color);
+    doc.circle(x + 4, y + 7, 1.6).fill("#FFFFFF");
     doc
       .font("regular")
       .fontSize(9)
