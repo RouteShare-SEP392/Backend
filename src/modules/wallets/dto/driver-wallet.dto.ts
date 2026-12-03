@@ -7,4 +7,10 @@ export class DriverWallet {
 
   @Field()
   heldVnd: string;
+
+  @Field()
+  withdrawnVnd: string;
+
+  @Field()
+  depositedVnd: string;
 }

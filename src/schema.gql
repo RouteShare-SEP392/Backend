@@ -973,7 +973,9 @@ type DriverTripSummary {
 
 type DriverWallet {
   availableVnd: String!
+  depositedVnd: String!
   heldVnd: String!
+  withdrawnVnd: String!
 }
 
 type DriverVerification {

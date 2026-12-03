@@ -48,7 +48,11 @@ export class WalletAccountService {
     driverId: string,
   ): Promise<DriverWallet | null> {
     const [wallet] = await manager.query(
-      `SELECT available_vnd::text AS "availableVnd", held_vnd::text AS "heldVnd"
+      `SELECT available_vnd::text AS "availableVnd", held_vnd::text AS "heldVnd",
+         (SELECT COALESCE(SUM(amount_vnd), 0)::text FROM driver_wallet_withdrawals
+          WHERE driver_id = $1 AND status = 'SUCCEEDED') AS "withdrawnVnd",
+         (SELECT COALESCE(SUM(amount_vnd), 0)::text FROM driver_wallet_topups
+          WHERE driver_id = $1 AND credited_at IS NOT NULL) AS "depositedVnd"
        FROM driver_wallets WHERE driver_id = $1`,
       [driverId],
     );
