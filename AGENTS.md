@@ -134,6 +134,7 @@
 - Apply the additive settlement migration before upgraded writers; retain legacy behavior for existing versionless active trips. Native two-device acceptance remains required; do not imply the application/cloud DB was migrated.
 
 - Rating visibility uses persisted per-role review counts, never ride counts. Batch counts per GraphQL request; keep missing counts distinct from zero and refresh rating data after review submission without polling.
+- Conduct balances reset to 12 per role each Vietnam calendar month; preserve all decisions and never credit a prior-month reversal to the current month.
 
 - Sent-review history is JWT-owner-only, read-only and cursor-paginated. Ratings of 1-2 stars require a trimmed written reason in both app and backend before any review write; preserve existing review eligibility and deduplication.
 
@@ -167,8 +168,10 @@
 - The assigned admin may reclassify a post-trip support case with a recorded reason while preserving the original reported issue.
 - Post-trip support intake accepts a description and up to three optional private photos. Keep submitted photos with the case and restrict reads to the reporter and assigned admin.
 - Post-trip support records admin handling and results. Contact takes place outside the case workflow. Case actions leave fare, receipt and account state intact.
+- An assigned Admin may explicitly record a linked conduct decision for the other participant from an open booking-scoped case. Reporting, reclassifying and publishing support results do not deduct points.
 - Publishing a post-trip support result requires a reporter-visible response and allows an optional admin-only note.
 - Allow post-trip reports for eligible trips and bookings in history without a separate submission deadline.
+- Return at most five eligible recent incident subjects per role, scoped to the authenticated account.
 - Allow booking-scoped post-trip support for previously confirmed bookings with a scheduled pickup, including later cancellations and recorded absence. A verified ALIGHT makes the booking eligible for post-trip support even while the trip remains active.
 - Track both passenger and driver support cases under "Tài khoản" > "Yêu cầu hỗ trợ". Trip history and case notifications link to the relevant case there.
 - SupportModule owns incident reports, support cases and the issue catalog. ChatModule owns conversations, message retention and the internal evidence reader.

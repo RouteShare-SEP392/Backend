@@ -8,9 +8,32 @@ import { DataSource, EntityManager } from "typeorm";
 import { SupportSubjectSummary } from "../dto/support-case.dto";
 import { SupportIssue } from "../dto/support-catalog.dto";
 
+const REPORTABLE_BOOKING = `(b.confirmed_at IS NOT NULL OR b.status IN ('CONFIRMED', 'COMPLETED'))
+  AND b.planned_pickup_time IS NOT NULL
+  AND (b.status = 'CANCELLED' OR t.status IN ('COMPLETED', 'CANCELLED', 'EXPIRED')
+    OR EXISTS (SELECT 1 FROM booking_stop_events e WHERE e.booking_id = b.id AND e.event_type = 'ALIGHT'))`;
+const REPORTABLE_TRIP = `t.actual_started_at IS NOT NULL AND t.status IN ('COMPLETED', 'CANCELLED')`;
+const TRIP_ENDPOINTS = `
+  (SELECT s.stop_address FROM trip_stops s WHERE s.trip_id = t.id AND s.stop_type = 'ORIGIN' ORDER BY s.sequence_order LIMIT 1) AS pickup,
+  (SELECT s.stop_address FROM trip_stops s WHERE s.trip_id = t.id AND s.stop_type = 'DESTINATION' ORDER BY s.sequence_order DESC LIMIT 1) AS dropoff`;
+
 @Injectable()
 export class SupportCatalogService {
   constructor(private readonly db: DataSource) {}
+
+  async recentSubjects(actor: string, role: string, manager: EntityManager = this.db.manager) {
+    if (role !== 'PASSENGER' && role !== 'DRIVER') throw new BadRequestException('Vai trò không hợp lệ.');
+    const rows: { id: string; departure: Date; pickup: string | null; dropoff: string | null; bookingCode: string | null }[] = role === 'PASSENGER'
+      ? await manager.query(`SELECT b.id, b.planned_pickup_time AS departure, b.pickup_label AS pickup,
+          b.dropoff_label AS dropoff, b.booking_code AS "bookingCode"
+        FROM bookings b JOIN trips t ON t.id = b.trip_id WHERE b.passenger_id = $1 AND ${REPORTABLE_BOOKING}
+        ORDER BY departure DESC, b.id DESC LIMIT 5`, [actor])
+      : await manager.query(`SELECT t.id, t.departure_time AS departure, ${TRIP_ENDPOINTS}, NULL AS "bookingCode"
+        FROM trips t WHERE t.driver_id = $1 AND (
+          (${REPORTABLE_TRIP}) OR EXISTS (SELECT 1 FROM bookings b WHERE b.trip_id = t.id AND ${REPORTABLE_BOOKING}))
+        ORDER BY departure DESC, t.id DESC LIMIT 5`, [actor]);
+    return rows.map((row) => ({ ...row, departure: row.departure.toISOString() }));
+  }
 
   async subject(
     actor: string,
@@ -32,28 +55,21 @@ export class SupportCatalogService {
             EXISTS (SELECT 1 FROM booking_stop_events e WHERE e.booking_id = b.id AND e.event_type = 'BOARD') AS boarded,
             COALESCE(b.cancellation_reason_code = 'PASSENGER_ABSENCE_REPORTED', false) AS absent,
             CASE WHEN u.is_phone_verified THEN right(u.phone, 4) END AS "phoneSuffix",
-            b.planned_pickup_time AS departure, b.pickup_label AS pickup, b.dropoff_label AS dropoff
+            b.planned_pickup_time AS departure, b.pickup_label AS pickup, b.dropoff_label AS dropoff,
+            b.booking_code AS "bookingCode", counterpart.full_name AS "counterpartName"
            FROM bookings b JOIN trips t ON t.id = b.trip_id JOIN users u ON u.id = $2
+           JOIN users counterpart ON counterpart.id = CASE WHEN b.passenger_id = $2 THEN t.driver_id ELSE b.passenger_id END
            WHERE b.id = $1 AND $2 IN (b.passenger_id, t.driver_id)
-             AND (b.confirmed_at IS NOT NULL OR b.status IN ('CONFIRMED', 'COMPLETED'))
-             AND b.planned_pickup_time IS NOT NULL
-             AND (
-               b.status = 'CANCELLED' OR t.status IN ('COMPLETED', 'CANCELLED', 'EXPIRED')
-               OR EXISTS (
-                 SELECT 1 FROM booking_stop_events e WHERE e.booking_id = b.id AND e.event_type = 'ALIGHT'
-               )
-             )`,
+              AND ${REPORTABLE_BOOKING}`,
           [bookingId, actor],
         )
       : await manager.query(
           `SELECT 'DRIVER' AS audience, false AS boarded, false AS absent,
              CASE WHEN u.is_phone_verified THEN right(u.phone, 4) END AS "phoneSuffix",
              t.departure_time AS departure,
-             (SELECT s.stop_address FROM trip_stops s WHERE s.trip_id = t.id AND s.stop_type = 'ORIGIN' ORDER BY s.sequence_order LIMIT 1) AS pickup,
-             (SELECT s.stop_address FROM trip_stops s WHERE s.trip_id = t.id AND s.stop_type = 'DESTINATION' ORDER BY s.sequence_order DESC LIMIT 1) AS dropoff
+              ${TRIP_ENDPOINTS}
            FROM trips t JOIN users u ON u.id = t.driver_id
-           WHERE t.id = $1 AND t.driver_id = $2 AND t.actual_started_at IS NOT NULL
-             AND t.status IN ('COMPLETED', 'CANCELLED')`,
+            WHERE t.id = $1 AND t.driver_id = $2 AND ${REPORTABLE_TRIP}`,
           [tripId, actor],
         );
     if (!subject)
@@ -66,6 +82,8 @@ export class SupportCatalogService {
       boarded: boolean;
       absent: boolean;
       phoneSuffix: string | null;
+      bookingCode?: string | null;
+      counterpartName?: string | null;
     };
   }
 
@@ -102,6 +120,8 @@ export class SupportCatalogService {
     const { departure, pickup, dropoff, audience, phoneSuffix } = subject;
     return {
       phoneSuffix,
+      bookingCode: subject.bookingCode ?? null,
+      counterpartName: subject.counterpartName ?? null,
       issues,
       subject: {
         departure: departure.toISOString(),

@@ -197,7 +197,7 @@ export class AdminReadService {
         'SELECT count(*)::int AS total FROM bookings WHERE trip_id = $1', [tripId],
       );
       const items = await manager.query(`SELECT b.id, b.booking_code AS "bookingCode",
-        u.full_name AS "passengerName", b.status, b.seats_booked AS seats,
+        b.passenger_id AS "passengerId", u.full_name AS "passengerName", b.status, b.seats_booked AS seats,
         b.pickup_label AS "pickupLabel", b.dropoff_label AS "dropoffLabel",
         b.planned_pickup_time AS "plannedPickupAt", b.planned_dropoff_time AS "plannedDropoffAt",
         b.arrived_at AS "arrivedAt", events."boardedAt", events."alightedAt",

@@ -5,11 +5,29 @@ export enum ConductAccountRole { PASSENGER = 'PASSENGER', DRIVER = 'DRIVER' }
 registerEnumType(ConductAccountRole, { name: 'ConductAccountRole' });
 
 @ObjectType()
+export class ConductRule {
+  @Field() code: string;
+  @Field(() => String) role: ConductAccountRole | 'BOTH';
+  @Field() title: string;
+  @Field(() => Int) points: number;
+  @Field() guidance: string;
+  @Field() topicLabel: string;
+}
+
+@ObjectType()
+export class ConductTopic {
+  @Field(() => ID) id: string;
+  @Field() label: string;
+  @Field(() => [ConductRule]) rules: ConductRule[];
+}
+
+@ObjectType()
 export class ConductDecision {
   @Field(() => ID) id: string;
   @Field(() => ConductAccountRole) role: ConductAccountRole;
   @Field() title: string;
   @Field() code: string;
+  @Field(() => String, { nullable: true }) topicLabel: string | null;
   @Field(() => Int) delta: number;
   @Field() reason: string;
   @Field(() => Date) createdAt: Date;

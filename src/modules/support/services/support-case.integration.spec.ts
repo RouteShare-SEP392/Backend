@@ -10,6 +10,10 @@ import { AddSupportNotificationSubject1795161605000 } from "../../../core/databa
 import { CreatePostTripSupportCases1795161604000 } from "../../../core/database/migrations/1795161604000-CreatePostTripSupportCases";
 import { CreatePostTripSupportCatalog1795161603000 } from "../../../core/database/migrations/1795161603000-CreatePostTripSupportCatalog";
 import { CreateSupportCaseEvidence1795161607000 } from "../../../core/database/migrations/1795161607000-CreateSupportCaseEvidence";
+import { CreateConductDecisions1795161609000 } from "../../../core/database/migrations/1795161609000-CreateConductDecisions";
+import { LinkConductDecisionToSupportCase1795161615000 } from "../../../core/database/migrations/1795161615000-LinkConductDecisionToSupportCase";
+import { ConductService } from "../../conduct/conduct.service";
+import { ConductAccountRole } from "../../conduct/conduct.dto";
 import { ChatReportEvidenceReader } from "../../chat/services/chat-report-evidence.reader";
 import { NotificationDeliveryService } from "../../notifications/services/notification-delivery.service";
 import { NotificationInbox } from "../../notifications/services/notification-inbox.service";
@@ -39,8 +43,10 @@ local("post-trip support PostgreSQL flow", () => {
       AddSupportCaseRequestAliases1795161606000,
       CreateSupportCaseEvidence1795161607000,
       AllowSupportCaseRequeueEvent1795161608000,
+      CreateConductDecisions1795161609000,
       ExpandPickupDropoffSupportIssues1795161612000,
       AddSupportCasePhotos1795161613000,
+      LinkConductDecisionToSupportCase1795161615000,
     ],
   });
   const passenger = randomUUID();
@@ -54,6 +60,7 @@ local("post-trip support PostgreSQL flow", () => {
   const cases = new SupportCaseService(db, catalog, storage);
   const dispatcher = { enqueueCreated: jest.fn(async () => undefined) };
   const delivery = new NotificationDeliveryService(dispatcher as never);
+  const conduct = new ConductService(db, delivery);
   const adminCases = new AdminSupportCaseService(
     db,
     delivery,
@@ -72,7 +79,8 @@ local("post-trip support PostgreSQL flow", () => {
         actual_started_at timestamptz, actual_completed_at timestamptz);
       CREATE TABLE bookings (id uuid PRIMARY KEY, trip_id uuid, passenger_id uuid, status text,
         confirmed_at timestamptz, planned_pickup_time timestamptz, pickup_label text, dropoff_label text,
-        cancellation_reason_code text, fare_status text, total_amount numeric, receipt_confirmed_at timestamptz);
+        cancellation_reason_code text, fare_status text, total_amount numeric, receipt_confirmed_at timestamptz,
+        booking_code text DEFAULT 'RS-TEST');
       CREATE TABLE trip_stops (trip_id uuid, stop_type text, stop_address text, sequence_order int);
       CREATE TABLE booking_stop_events (booking_id uuid, event_type text, occurred_at timestamptz);
       CREATE TABLE booking_chat_conversations (id uuid PRIMARY KEY, booking_id uuid, enrollment_id uuid);
@@ -121,6 +129,9 @@ local("post-trip support PostgreSQL flow", () => {
     );
     const initial = await catalog.list(passenger, bookingId);
     expect(initial.phoneSuffix).toBe("1234");
+    await db.query("UPDATE users SET full_name = 'Tài xế thử' WHERE id = $1", [driver]);
+    expect(await catalog.list(passenger, bookingId)).toMatchObject({ bookingCode: "RS-TEST", counterpartName: "Tài xế thử" });
+    expect(await catalog.list(driver, bookingId)).toMatchObject({ bookingCode: "RS-TEST", counterpartName: "Người dùng thử" });
     expect(initial.issues.some((issue) => issue.key === "left_item")).toBe(
       false,
     );
@@ -138,6 +149,67 @@ local("post-trip support PostgreSQL flow", () => {
         (issue) => issue.key,
       ),
     ).toEqual(["accident", "unsafe_vehicle"]);
+  });
+
+  it("returns the five newest eligible entries by role, without another account's bookings", async () => {
+    const ids = Array.from({ length: 7 }, () => randomUUID());
+    await db.transaction(async (manager) => {
+      for (const [index, id] of ids.entries()) {
+        await manager.query(`INSERT INTO bookings (id, trip_id, passenger_id, status, confirmed_at, planned_pickup_time)
+          VALUES ($1, $2, $3, $4, CASE WHEN $4 = 'COMPLETED' THEN now() END, now() + $5 * interval '1 day')`,
+          [id, tripId, passenger, index === 6 ? 'REJECTED' : 'COMPLETED', index + 1]);
+      }
+      expect((await catalog.recentSubjects(passenger, 'PASSENGER', manager)).map(({ id }) => id))
+        .toEqual(ids.slice(1, 6).reverse());
+      expect(await catalog.recentSubjects(driver, 'PASSENGER')).toEqual([]);
+      expect((await catalog.recentSubjects(driver, 'DRIVER')).map(({ id }) => id)).toEqual([tripId]);
+      expect(await catalog.recentSubjects(passenger, 'DRIVER')).toEqual([]);
+      await manager.query('DELETE FROM bookings WHERE id = ANY($1::uuid[])', [ids]);
+    });
+  });
+
+  it("links one explicit deduction to an assigned case and exposes it only in Admin and the affected ledger", async () => {
+    const report = await cases.submit(passenger, {
+      bookingId, issueKey: "offensive_behavior", answer: "Hành vi đã được đối chiếu", clientRequestId: randomUUID(),
+    });
+    const reason = "Đã xác minh nội dung xúc phạm";
+    await expect(conduct.deductFromCase(admin, report.id, "D04", reason)).rejects.toThrow("giao cho bạn");
+    await adminCases.claim(admin, report.id);
+    await expect(conduct.deductFromCase(secondAdmin, report.id, "D04", reason)).rejects.toThrow("giao cho bạn");
+    await expect(conduct.deductFromCase(admin, report.id, "P04", reason)).rejects.toThrow("Quy tắc");
+    const attempts = await Promise.allSettled([
+      conduct.deductFromCase(admin, report.id, "D04", reason),
+      conduct.deductFromCase(admin, report.id, "D04", reason),
+    ]);
+    const decision = attempts.find((attempt) => attempt.status === "fulfilled");
+    expect(attempts.filter((attempt) => attempt.status === "fulfilled")).toHaveLength(1);
+    if (!decision) throw new Error("Missing linked decision");
+    expect(await adminCases.detail(admin, report.id)).toMatchObject({
+      status: "ASSIGNED", conductDecision: { id: decision.value, code: "D04", delta: -1, reversed: false },
+    });
+    expect(await conduct.history(driver, ConductAccountRole.DRIVER, 1)).toMatchObject({ balance: 11, items: [{ id: decision.value, reason }] });
+    expect(await conduct.history(passenger, ConductAccountRole.PASSENGER, 1)).toMatchObject({ balance: 12, items: [] });
+    expect(await cases.detail(passenger, report.id)).not.toHaveProperty("conductDecision");
+    await adminCases.publish(admin, report.id, "Đã kiểm tra sự việc.");
+    await expect(conduct.deductFromCase(admin, report.id, "D04", reason)).rejects.toThrow("giao cho bạn");
+    await conduct.reverse(admin, decision.value, "Cập nhật sau khi xác minh lại");
+    expect(await adminCases.detail(admin, report.id)).toMatchObject({
+      status: "RESOLVED", conductDecision: { id: decision.value, reversed: true },
+    });
+    expect(await conduct.history(driver, ConductAccountRole.DRIVER, 1)).toMatchObject({ balance: 12 });
+
+    const driverReport = await cases.submit(driver, {
+      bookingId, issueKey: "offensive_behavior", answer: "Đối chiếu lời lẽ của khách", clientRequestId: randomUUID(),
+    });
+    await adminCases.claim(admin, driverReport.id);
+    const passengerDecision = await conduct.deductFromCase(admin, driverReport.id, "P04", reason);
+    expect(await conduct.history(passenger, ConductAccountRole.PASSENGER, 1)).toMatchObject({
+      balance: 11, items: [{ id: passengerDecision, bookingId }],
+    });
+    expect(await db.query(`SELECT recipient_id AS "recipientId" FROM notifications
+      WHERE event_id IN ($1, $2) ORDER BY event_id`, [decision.value, passengerDecision])).toEqual(
+      expect.arrayContaining([{ recipientId: driver }, { recipientId: passenger }]),
+    );
   });
 
   it("persists photos once and signs them only for the reporter and assigned admin", async () => {
@@ -162,6 +234,16 @@ local("post-trip support PostgreSQL flow", () => {
       await adminCases.claim(admin, created.id);
       expect((await adminCases.detail(admin, created.id)).photoUrls).toHaveLength(1);
       expect((await adminCases.detail(secondAdmin, created.id)).photoUrls).toEqual([]);
+      sign.mockRejectedValueOnce(new Error("Storage unavailable"));
+      await expect(adminCases.detail(admin, created.id)).resolves.toMatchObject({
+        id: created.id,
+        photoUrls: [],
+        photoLinksUnavailable: true,
+      });
+      await expect(adminCases.detail(secondAdmin, created.id)).resolves.toMatchObject({
+        photoUrls: [],
+        photoLinksUnavailable: false,
+      });
     } finally {
       validate.mockRestore();
       sign.mockRestore();
@@ -290,6 +372,10 @@ local("post-trip support PostgreSQL flow", () => {
       "0900001234",
     );
     expect((await adminCases.detail(other, first.id)).callbackPhone).toBeNull();
+    expect((await adminCases.detail(owner, first.id)).conductGuidance).toMatchObject({
+      reportedRole: "DRIVER",
+      rules: [{ code: "D05", points: 4 }],
+    });
     await expect(
       adminCases.saveEvidence(other, first.id, message),
     ).rejects.toThrow("không còn thuộc");
@@ -312,6 +398,11 @@ local("post-trip support PostgreSQL flow", () => {
       "threat",
       "Nội dung có dấu hiệu đe dọa",
     );
+    expect(await adminCases.detail(other, first.id)).toMatchObject({
+      handlingIssueKey: "threat",
+      originalIssueKey: "cash_difference",
+      conductGuidance: { reportedRole: "DRIVER", rules: [{ code: "S02", points: 4 }] },
+    });
     await adminCases.publish(
       other,
       first.id,

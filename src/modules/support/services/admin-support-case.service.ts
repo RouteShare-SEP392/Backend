@@ -11,6 +11,7 @@ import { ChatReportEvidenceReader } from "../../chat/services/chat-report-eviden
 import { NotificationDeliveryService } from "../../notifications/services/notification-delivery.service";
 import { AdminSupportCase } from "../dto/support-case.dto";
 import { CASE_FIELDS, SupportCaseService } from "./support-case.service";
+import { conductReportGuidance } from "../../conduct/conduct-report-guidance";
 
 @Injectable()
 export class AdminSupportCaseService {
@@ -85,10 +86,13 @@ export class AdminSupportCaseService {
       );
       const [fare] = found.bookingId
         ? await manager.query(
-            `SELECT trip_id AS "subjectTripId", status AS "bookingStatus",
-          CASE WHEN fare_status = 'FINALIZED' THEN total_amount::text END AS "finalizedFare",
-          receipt_confirmed_at AS "receiptConfirmedAt" FROM bookings WHERE id = $1`,
-            [found.bookingId],
+            `SELECT b.trip_id AS "subjectTripId", b.status AS "bookingStatus", b.booking_code AS "bookingCode",
+          CASE WHEN b.fare_status = 'FINALIZED' THEN b.total_amount::text END AS "finalizedFare",
+          b.receipt_confirmed_at AS "receiptConfirmedAt", u.full_name AS "conductSubjectName"
+          FROM bookings b JOIN trips t ON t.id = b.trip_id
+          JOIN users u ON u.id = CASE WHEN b.passenger_id = $2 THEN t.driver_id ELSE b.passenger_id END
+          WHERE b.id = $1`,
+            [found.bookingId, found.reporterId],
           )
         : [];
       const journeyEvents = found.bookingId
@@ -131,12 +135,17 @@ export class AdminSupportCaseService {
             [found.tripId],
           )
         : [];
+      const [conductDecision] = await manager.query(`SELECT d.id,d.code,d.title,d.delta,
+        EXISTS (SELECT 1 FROM conduct_decisions r WHERE r.reverses = d.id) AS reversed
+        FROM conduct_decisions d WHERE d.support_case_id = $1`, [id]);
       return {
         ...found,
-        photoUrls:
-          found.assignedAdminId === actor
-            ? await this.cases.photoUrls(manager, id, actor, true)
-            : [],
+        conductDecision: conductDecision ?? null,
+        conductSubjectName: fare?.conductSubjectName ?? null,
+        conductGuidance: conductReportGuidance(found.handlingIssueKey, found.subject.role, found.bookingId),
+        ...(found.assignedAdminId === actor
+          ? await this.cases.photoLinks(manager, id, actor, true)
+          : { photoUrls: [], photoLinksUnavailable: false }),
         history,
         journeyEvents,
         messages,
@@ -145,6 +154,7 @@ export class AdminSupportCaseService {
         reporterName: contact?.name ?? null,
         subjectTripId: found.tripId ?? fare?.subjectTripId ?? null,
         bookingStatus: fare?.bookingStatus ?? null,
+        bookingCode: fare?.bookingCode ?? null,
         relatedBookings,
         finalizedFare: fare?.finalizedFare ?? null,
         receiptConfirmedAt: fare?.receiptConfirmedAt ?? null,
