@@ -103,6 +103,20 @@ export class WalletTopupRequestService {
     return this.view(row);
   }
 
+  async requestCheck(driverId: string, id: string): Promise<boolean> {
+    const [scheduled] = await this.db.query(
+      `WITH due AS (
+        UPDATE driver_wallet_topups SET manual_check_at = now(), next_check_at = now()
+        WHERE id = $1 AND driver_id = $2 AND credited_at IS NULL AND next_check_at IS NOT NULL
+          AND created_at <= now() - interval '10 seconds'
+          AND (manual_check_at IS NULL OR manual_check_at <= now() - interval '30 seconds')
+        RETURNING id
+      ) SELECT id FROM due`,
+      [id, driverId],
+    );
+    return Boolean(scheduled);
+  }
+
   private replay(row: TopupRow, amountVnd: string): WalletTopup {
     if (row.amount_vnd !== amountVnd) {
       throw new ConflictException(
@@ -115,7 +129,11 @@ export class WalletTopupRequestService {
   private view(row: TopupRow): WalletTopup {
     let state: WalletTopup['state'] = 'CREATING';
     if (row.credited_at) state = 'CREDITED';
-    else if (['CLOSED', 'CANCELLED', 'EXPIRED', 'FAILED'].includes(row.provider_status ?? ''))
+    else if (
+      ['CLOSED', 'CANCELLED', 'EXPIRED', 'FAILED'].includes(
+        row.provider_status ?? '',
+      )
+    )
       state = 'CLOSED';
     else if (row.provider_status === 'RECONCILIATION') state = 'RECONCILIATION';
     else if (row.checkout_url) state = 'PENDING_PAYMENT';

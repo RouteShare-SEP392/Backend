@@ -55,6 +55,12 @@ export class WalletWorkScheduler implements OnModuleInit, OnModuleDestroy {
     });
   }
 
+  wakeTopups() {
+    void this.enqueue('reconcile-topups').catch(() => {
+      this.logger.warn('Top-up enqueue failed. PostgreSQL recovery will retry.');
+    });
+  }
+
   onModuleInit() {
     const sweep = () => {
       if (this.recovery) return;

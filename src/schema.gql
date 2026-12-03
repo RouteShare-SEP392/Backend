@@ -1151,6 +1151,7 @@ type Mutation {
   renewRecurringEnrollmentConsent(input: RenewRecurringConsentInput!): RecurringEnrollmentView!
   reopenSupportCase(id: ID!, reason: String!): SupportCase!
   requestWalletTopup(amountVnd: String!, clientRequestId: ID!): WalletTopup!
+  requestWalletTopupCheck(id: ID!): Boolean!
   requestWalletWithdrawal(amountVnd: String!, bankAccountId: ID!, clientRequestId: ID!): WalletWithdrawal!
   reportBookingIncident(bookingId: ID!, clientRequestId: ID!, description: String!): BookingIncidentReport!
   reportBookingUnpaid(bookingId: ID!, note: String): BookingSettlementDto!

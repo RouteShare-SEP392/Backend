@@ -126,4 +126,14 @@ export class WalletsResolver {
   ) {
     return this.topups.status(driverId, id);
   }
+
+  @Mutation(() => Boolean)
+  async requestWalletTopupCheck(
+    @CurrentUser('id') driverId: string,
+    @Args('id', { type: () => ID }, ParseUUIDPipe) id: string,
+  ) {
+    const scheduled = await this.topups.requestCheck(driverId, id);
+    if (scheduled) this.work.wakeTopups();
+    return scheduled;
+  }
 }

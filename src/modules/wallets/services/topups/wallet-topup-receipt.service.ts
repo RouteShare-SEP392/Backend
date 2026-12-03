@@ -1,4 +1,5 @@
 import { Injectable, ServiceUnavailableException } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
 import { DataSource, EntityManager } from 'typeorm';
 import type { CollectionWebhook } from '../payos/payos-collection-client.service';
 import { WalletLedgerService } from '../accounts/wallet-ledger.service';
@@ -11,21 +12,37 @@ export class WalletTopupReceiptService {
   constructor(
     private readonly db: DataSource,
     private readonly ledger: WalletLedgerService,
+    private readonly config: ConfigService,
   ) {}
 
   async record(transfer: CollectionWebhook): Promise<TopupTransferResult> {
     return this.db.transaction((manager) => this.apply(manager, transfer));
   }
 
-  async recordBatch(transfers: CollectionWebhook[]) {
+  async recordBatch(
+    transfers: CollectionWebhook[],
+    providerConfirmedPaid = false,
+  ) {
+    const settlementAccount = this.config
+      .get<string>('PAYOS_COLLECTION_SETTLEMENT_ACCOUNT_NUMBER')
+      ?.replace(/\s+/g, '');
     await this.db.transaction(async (manager) => {
-      for (const transfer of transfers) await this.apply(manager, transfer);
+      for (const transfer of transfers) {
+        const matchesSettlementAccount = Boolean(
+          providerConfirmedPaid &&
+          transfers.length === 1 &&
+          settlementAccount &&
+          transfer.accountNumber === settlementAccount,
+        );
+        await this.apply(manager, transfer, matchesSettlementAccount);
+      }
     });
   }
 
   private async apply(
     manager: EntityManager,
     transfer: CollectionWebhook,
+    matchesSettlementAccount = false,
   ): Promise<TopupTransferResult> {
     if (transfer.code !== '00' || transfer.currency !== 'VND') return 'IGNORED';
 
@@ -46,14 +63,20 @@ export class WalletTopupReceiptService {
       !topup.credited_at &&
       topup.payment_link_id === transfer.paymentLinkId &&
       (topup.account_number === transfer.accountNumber ||
-        topup.account_number === transfer.virtualAccountNumber) &&
+        topup.account_number === transfer.virtualAccountNumber ||
+        matchesSettlementAccount) &&
       BigInt(topup.amount_vnd) === amount
         ? 'CREDITED'
         : 'RECONCILIATION';
     const inserted = await manager.query(
       `INSERT INTO driver_wallet_topup_transfers (provider_reference, topup_id, amount_vnd, status)
          VALUES ($1, $2, $3, $4)
-         ON CONFLICT (provider_reference) DO NOTHING RETURNING provider_reference`,
+         ON CONFLICT (provider_reference) DO UPDATE SET status = EXCLUDED.status
+         WHERE driver_wallet_topup_transfers.status = 'RECONCILIATION'
+           AND EXCLUDED.status = 'CREDITED'
+           AND driver_wallet_topup_transfers.topup_id = EXCLUDED.topup_id
+           AND driver_wallet_topup_transfers.amount_vnd = EXCLUDED.amount_vnd
+         RETURNING provider_reference`,
       [transfer.reference, topup.id, amount.toString(), status],
     );
     if (!inserted.length) return 'DUPLICATE';

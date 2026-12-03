@@ -1,4 +1,5 @@
 import type { DataSource } from 'typeorm';
+import { ConfigService } from '@nestjs/config';
 import { WalletTopupReceiptService } from './wallet-topup-receipt.service';
 import { WalletLedgerService } from '../accounts/wallet-ledger.service';
 
@@ -32,7 +33,13 @@ function setup(...results: unknown[]) {
     .spyOn(ledger, 'apply')
     .mockResolvedValue({ availableVnd: 42000n, heldVnd: 0n });
   return {
-    service: new WalletTopupReceiptService(db as unknown as DataSource, ledger),
+    service: new WalletTopupReceiptService(
+      db as unknown as DataSource,
+      ledger,
+      new ConfigService({
+        PAYOS_COLLECTION_SETTLEMENT_ACCOUNT_NUMBER: '001122',
+      }),
+    ),
     query,
     ledger,
     manager,
@@ -65,6 +72,28 @@ it('never credits a replayed provider transfer', async () => {
   const f = setup([topup], []);
   await expect(f.service.record(transfer)).resolves.toBe('DUPLICATE');
   expect(f.ledger.apply).not.toHaveBeenCalled();
+});
+
+it('reconciles a matched settlement account only through verified paid lookup', async () => {
+  const f = setup([topup], [{ provider_reference: 'bank-ref' }], [], []);
+  const evidence = { ...transfer, accountNumber: '001122' };
+  const webhook = setup([topup], [{ provider_reference: 'bank-ref' }], []);
+
+  await expect(webhook.service.record(evidence)).resolves.toBe(
+    'RECONCILIATION',
+  );
+  expect(webhook.ledger.apply).not.toHaveBeenCalled();
+  await f.service.recordBatch([evidence], true);
+  expect(f.query.mock.calls[1][0]).toContain(
+    "driver_wallet_topup_transfers.status = 'RECONCILIATION'",
+  );
+  expect(f.query.mock.calls[1][1]).toEqual([
+    'bank-ref',
+    'request',
+    '50000',
+    'CREDITED',
+  ]);
+  expect(f.ledger.apply).toHaveBeenCalledTimes(1);
 });
 
 it.each([

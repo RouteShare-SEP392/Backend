@@ -32,7 +32,7 @@ it.each([
     );
     await worker.checkDue();
     expect(lookup).toHaveBeenCalledWith(12, 'link', 100);
-    if (canCredit) expect(recordBatch).toHaveBeenCalledWith([transfer]);
+    if (canCredit) expect(recordBatch).toHaveBeenCalledWith([transfer], true);
     else {
       expect(recordBatch).not.toHaveBeenCalled();
       expect(query).toHaveBeenLastCalledWith(

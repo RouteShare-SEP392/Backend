@@ -41,7 +41,7 @@ export class WalletTopupReconciliationWorker {
           ) === BigInt(evidence.amountPaid)
         ) {
           if (row.payment_link_id) {
-            await this.receipts.recordBatch(evidence.transfers);
+            await this.receipts.recordBatch(evidence.transfers, true);
           } else {
             await this.db.query(
               "UPDATE driver_wallet_topups SET provider_status = 'RECONCILIATION' WHERE id = $1 AND credited_at IS NULL",
