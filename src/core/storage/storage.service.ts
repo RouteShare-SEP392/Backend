@@ -206,6 +206,7 @@ export class StorageService {
     value: string,
     ownerId: string,
     purpose: string,
+    attachment = false,
   ): Promise<string> {
     const key = this.normalizeOwnedKey(value, ownerId, purpose);
     if (!this.containerClient || this.storageProvider !== "AZURE") {
@@ -217,11 +218,30 @@ export class StorageService {
       return await this.containerClient.getBlockBlobClient(key).generateSasUrl({
         permissions: BlobSASPermissions.parse("r"),
         expiresOn: new Date(Date.now() + 15 * 60 * 1000),
-        ...(purpose === "SUPPORT_PHOTO" ? { cacheControl: "private, no-store" } : {}),
+        ...(["SUPPORT_PHOTO", "BOOKING_RECEIPT"].includes(purpose)
+          ? { cacheControl: "private, no-store" }
+          : {}),
+        ...(purpose === "BOOKING_RECEIPT" && attachment
+          ? { contentDisposition: 'attachment; filename="bien-nhan-routeshare.pdf"' }
+          : {}),
       });
     } catch {
       throw new BadRequestException("Không thể tải ảnh. Vui lòng thử lại sau.");
     }
+  }
+
+  async storeBookingReceipt(key: string, ownerId: string, pdf: Buffer): Promise<void> {
+    const blobKey = this.normalizeOwnedKey(key, ownerId, "BOOKING_RECEIPT");
+    if (!this.containerClient) {
+      throw new ServiceUnavailableException("Kho lưu biên nhận chưa khả dụng.");
+    }
+    await this.containerClient.getBlockBlobClient(blobKey).uploadData(pdf, {
+      abortSignal: AbortSignal.timeout(15000),
+      blobHTTPHeaders: {
+        blobContentType: "application/pdf",
+        blobCacheControl: "private, no-store",
+      },
+    });
   }
 
   async validateSupportPhoto(value: string, ownerId: string): Promise<string> {
