@@ -43,7 +43,7 @@ describe(BookingReceiptDocumentService.name, () => {
       id: "document",
       state: "PENDING",
     });
-    expect(query.mock.calls[1][1][1]).toBe("3:review");
+    expect(query.mock.calls[1][1][1]).toBe("4:review");
     expect(enqueue).toHaveBeenCalledWith(
       "render",
       { id: "document" },
