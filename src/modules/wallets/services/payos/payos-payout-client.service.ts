@@ -1,4 +1,8 @@
-import { Injectable, ServiceUnavailableException } from '@nestjs/common';
+import {
+  Injectable,
+  Logger,
+  ServiceUnavailableException,
+} from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { createHmac } from 'node:crypto';
 
@@ -24,6 +28,8 @@ interface SourceBalanceEnvelope {
 
 @Injectable()
 export class PayosPayoutClient {
+  private readonly logger = new Logger(PayosPayoutClient.name);
+
   constructor(private readonly config: ConfigService) {}
 
   async submit(
@@ -58,6 +64,7 @@ export class PayosPayoutClient {
     });
     const payout = this.parsePayout(result);
     if (payout.referenceId !== input.referenceId) {
+      this.logger.warn('payOS payout submit returned a different reference.');
       throw new ServiceUnavailableException(
         'Chưa thể xác minh lệnh chi payOS.',
       );
@@ -71,6 +78,7 @@ export class PayosPayoutClient {
       payouts?: unknown;
     } | null;
     if (!Array.isArray(list?.payouts)) {
+      this.logger.warn('payOS payout lookup returned an invalid payout list.');
       throw new ServiceUnavailableException(
         'Chưa thể xác minh lệnh chi payOS.',
       );
@@ -116,6 +124,12 @@ export class PayosPayoutClient {
   }
 
   private async getData(path: string, options?: RequestInit): Promise<unknown> {
+    const operation =
+      options?.method === 'POST'
+        ? 'submit'
+        : path.startsWith('/v1/payouts?')
+          ? 'lookup'
+          : 'read';
     const clientId = this.config.get<string>('PAYOS_PAYOUT_CLIENT_ID')?.trim();
     const apiKey = this.config.get<string>('PAYOS_PAYOUT_API_KEY')?.trim();
     if (!clientId || !apiKey) {
@@ -134,15 +148,25 @@ export class PayosPayoutClient {
         signal: AbortSignal.timeout(5000),
         redirect: 'error',
       });
-      if (response.ok) {
-        const envelope = (await response.json()) as {
-          code?: string;
-          data?: unknown;
-        } | null;
-        if (envelope?.code === '00') return envelope.data;
-      }
-    } catch {
-      // The caller reconciles ambiguous outcomes using the original reference.
+      const envelope = (await response.json().catch(() => null)) as {
+        code?: unknown;
+        data?: unknown;
+      } | null;
+      if (response.ok && envelope?.code === '00') return envelope.data;
+      const code =
+        typeof envelope?.code === 'string' &&
+        /^[A-Za-z0-9_-]{1,24}$/.test(envelope.code)
+          ? envelope.code
+          : 'unknown';
+      this.logger.warn(
+        `payOS payout ${operation} rejected (HTTP ${response.status}, code ${code}).`,
+      );
+    } catch (error) {
+      const reason =
+        error instanceof Error && error.name === 'TimeoutError'
+          ? 'timeout'
+          : 'transport error';
+      this.logger.warn(`payOS payout ${operation} failed (${reason}).`);
     }
     throw new ServiceUnavailableException('Chưa thể xác minh lệnh chi payOS.');
   }

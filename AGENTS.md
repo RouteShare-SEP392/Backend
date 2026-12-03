@@ -184,7 +184,7 @@
 
 - Use Redis Streams for receipt rendering and analytics work, backed by a transactional PostgreSQL outbox and durable retry and reconciliation state.
 
-- Use BullMQ for payout processing and top-up reconciliation. Recover due jobs from PostgreSQL and retain payout holds while the outcome is unresolved.
+- Use BullMQ for payout processing and top-up reconciliation. Recover due jobs from PostgreSQL. After the submission window, release provably unsubmitted holds after a successful empty payOS lookup. Keep potentially submitted and legacy payouts under reconciliation.
 
 - Recover missing VietQR top-up webhooks through PostgreSQL-backed payOS reconciliation and expose owner-only request status. Wallet credit and status reads operate independently of Redis. Read deposit totals and allocations from the PostgreSQL journal. Credit each request automatically at most once. Record additional transfers and amount mismatches for reconciliation.
 

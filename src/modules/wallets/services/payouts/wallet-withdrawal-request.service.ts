@@ -74,8 +74,8 @@ export class WalletWithdrawalRequestService {
       }
       const [withdrawal]: WithdrawalRow[] = await manager.query(
         `INSERT INTO driver_wallet_withdrawals
-           (driver_id, client_request_id, bank_account_id, bank_bin, account_number, account_holder, amount_vnd)
-         SELECT driver_id, $2, id, bank_bin, account_number, account_holder, $4
+           (driver_id, client_request_id, bank_account_id, bank_bin, account_number, account_holder, amount_vnd, submission_started)
+         SELECT driver_id, $2, id, bank_bin, account_number, account_holder, $4, false
          FROM driver_wallet_bank_accounts
          WHERE driver_id = $1 AND id = $3 AND status = 'APPROVED' AND verified_at IS NOT NULL
          RETURNING id, amount_vnd, bank_account_id, status`,

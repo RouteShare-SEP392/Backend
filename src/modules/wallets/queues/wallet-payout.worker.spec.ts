@@ -68,3 +68,61 @@ it('looks up an ambiguous payout with the same reference and settles it only onc
     heldDeltaVnd: -10000n,
   });
 });
+
+it.each([
+  { claimedSubmission: false, lockedSubmission: false, refunded: true },
+  { claimedSubmission: true, lockedSubmission: true, refunded: false },
+  { claimedSubmission: false, lockedSubmission: true, refunded: false },
+])(
+  'only releases an expired hold when submission never started ($claimedSubmission, $lockedSubmission)',
+  async ({ claimedSubmission, lockedSubmission, refunded }) => {
+    const row = {
+      id: 'withdrawal',
+      driver_id: 'driver',
+      amount_vnd: '10000',
+      within_submission_window: false,
+      submission_started: claimedSubmission,
+    };
+    const manager = {
+      query: jest
+        .fn()
+        .mockResolvedValueOnce([])
+        .mockResolvedValueOnce([
+          { status: 'PROCESSING', submission_started: lockedSubmission },
+        ])
+        .mockResolvedValueOnce([]),
+    };
+    const apply = jest.fn();
+    const submit = jest.fn();
+    const worker = new WalletPayoutWorker(
+      {
+        query: jest.fn().mockResolvedValue([row]),
+        transaction: (run: (m: typeof manager) => unknown) => run(manager),
+      } as unknown as DataSource,
+      new ConfigService({ WALLET_PAYOUT_ENABLED: 'true' }),
+      {
+        submit,
+        findByReference: jest.fn().mockResolvedValue([]),
+      } as unknown as PayosPayoutClient,
+      { apply } as unknown as WalletLedgerService,
+    );
+
+    await worker.checkDue();
+    expect(submit).not.toHaveBeenCalled();
+    if (refunded) {
+      expect(apply).toHaveBeenCalledWith(manager, 'driver', {
+        operationId: 'withdrawal-settle:withdrawal',
+        availableDeltaVnd: 10000n,
+        heldDeltaVnd: -10000n,
+      });
+      expect(manager.query).toHaveBeenLastCalledWith(expect.any(String), [
+        row.id,
+        null,
+        'FAILED',
+        null,
+      ]);
+    } else {
+      expect(apply).not.toHaveBeenCalled();
+    }
+  },
+);

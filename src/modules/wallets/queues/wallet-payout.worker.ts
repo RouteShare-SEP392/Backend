@@ -12,6 +12,7 @@ interface Withdrawal {
   bank_bin: string;
   account_number: string;
   provider_payout_id: string | null;
+  submission_started: boolean;
   within_submission_window: boolean;
 }
 
@@ -59,21 +60,37 @@ export class WalletPayoutWorker {
       : await this.payos.findByReference(referenceId);
     if (results.length > 1)
       throw new Error('Multiple payouts matched the same reference');
-    const payout =
-      results[0] ??
-      (row.within_submission_window &&
+    let payout = results[0];
+    if (!payout && !row.within_submission_window && !row.submission_started) {
+      await this.settle(row, null, null, true);
+      return;
+    }
+    if (
+      !payout &&
+      row.within_submission_window &&
       this.config.get<string>('WALLET_PAYOUT_ENABLED') === 'true'
-        ? await this.payos.submit(
-            {
-              referenceId,
-              amount: Number(amount),
-              description: 'RUTVI',
-              toBin: row.bank_bin,
-              toAccountNumber: row.account_number,
-            },
-            row.id,
-          )
-        : undefined);
+    ) {
+      const claimed = await this.db.query(
+        `WITH marked AS (
+           UPDATE driver_wallet_withdrawals SET submission_started = true
+             WHERE id = $1 AND status = 'PROCESSING' AND provider_payout_id IS NULL
+               AND first_submission_at > clock_timestamp() - interval '15 minutes'
+           RETURNING id
+         ) SELECT id FROM marked`,
+        [row.id],
+      );
+      if (!claimed.length) return;
+      payout = await this.payos.submit(
+        {
+          referenceId,
+          amount: Number(amount),
+          description: 'RUTVI',
+          toBin: row.bank_bin,
+          toAccountNumber: row.account_number,
+        },
+        row.id,
+      );
+    }
     if (!payout || payout.referenceId !== referenceId) return;
     const transfer = confirmedPayoutTransfer(
       {
@@ -92,24 +109,36 @@ export class WalletPayoutWorker {
         ),
       );
 
+    await this.settle(row, payout.id, transfer?.bankReference ?? null, failed);
+  }
+
+  private async settle(
+    row: Withdrawal,
+    payoutId: string | null,
+    bankReference: string | null,
+    failed: boolean,
+  ) {
+    const amount = BigInt(row.amount_vnd);
     await this.db.transaction(async (manager) => {
       await manager.query(
         'SELECT driver_id FROM driver_wallets WHERE driver_id = $1 FOR UPDATE',
         [row.driver_id],
       );
       const [current] = await manager.query(
-        'SELECT status, provider_payout_id FROM driver_wallet_withdrawals WHERE id = $1 FOR UPDATE',
+        'SELECT status, provider_payout_id, submission_started FROM driver_wallet_withdrawals WHERE id = $1 FOR UPDATE',
         [row.id],
       );
       if (
         current?.status !== 'PROCESSING' ||
-        (current.provider_payout_id && current.provider_payout_id !== payout.id)
+        (current.provider_payout_id &&
+          current.provider_payout_id !== payoutId) ||
+        (!payoutId && current.submission_started)
       )
         return;
-      if (transfer || failed) {
+      if (bankReference || failed) {
         await this.ledger.apply(manager, row.driver_id, {
           operationId: `withdrawal-settle:${row.id}`,
-          availableDeltaVnd: transfer ? 0n : amount,
+          availableDeltaVnd: bankReference ? 0n : amount,
           heldDeltaVnd: -amount,
         });
       }
@@ -120,9 +149,9 @@ export class WalletPayoutWorker {
         WHERE id = $1`,
         [
           row.id,
-          payout.id,
-          transfer ? 'SUCCEEDED' : failed ? 'FAILED' : 'PROCESSING',
-          transfer?.bankReference ?? null,
+          payoutId,
+          bankReference ? 'SUCCEEDED' : failed ? 'FAILED' : 'PROCESSING',
+          bankReference,
         ],
       );
     });
