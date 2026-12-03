@@ -42,9 +42,16 @@ function drawStar(
 }
 
 function drawDriver(doc: PDFKit.PDFDocument, x: number, y: number) {
-  doc.circle(x, y, 14).fill("#DCEFE6");
-  doc.circle(x, y - 4, 3.5).fill(green);
-  doc.roundedRect(x - 7, y + 1, 14, 7, 3).fill(green);
+  doc.save().translate(x, y);
+  doc.circle(0, 0, 14).fill("#DCEFE6");
+  doc.path("M-9 9Q-8 3 0 3Q8 3 9 9Q0 14-9 9Z").fill("#498F77");
+  doc.roundedRect(-2, 1, 4, 5, 2).fill("#E4A376");
+  doc.ellipse(0, -3, 6.5, 7).fill("#4A2F25");
+  doc.path("M-5 -5Q0-5 3-8Q6-5 5-1Q4 4 0 4Q-4 4-5-1Z").fill("#F3C49D");
+  doc.circle(-2.2, -2.5, 0.55).fill("#4A2F25");
+  doc.circle(2.2, -2.5, 0.55).fill("#4A2F25");
+  doc.path("M-2.3-.2Q0 2.6 2.3-.2Q0 .4-2.3-.2Z").fill("#A4513A");
+  doc.restore();
 }
 
 function drawDiscount(doc: PDFKit.PDFDocument, x: number, y: number) {
