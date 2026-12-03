@@ -11,7 +11,7 @@ import { StorageService } from "../../../../core/storage/storage.service";
 
 export const BOOKING_RECEIPT_QUEUE = "booking-receipt-pdf";
 export const RECEIPT_ATTEMPTS = 4;
-const templateVersion = "5";
+const templateVersion = "6";
 
 export interface ReceiptSnapshot {
   booking_id: string;

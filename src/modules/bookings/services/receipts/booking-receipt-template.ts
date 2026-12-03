@@ -51,6 +51,12 @@ function drawDriver(doc: PDFKit.PDFDocument, x: number, y: number) {
   doc.circle(-2.2, -2.5, 0.55).fill("#4A2F25");
   doc.circle(2.2, -2.5, 0.55).fill("#4A2F25");
   doc.path("M-2.3-.2Q0 2.6 2.3-.2Q0 .4-2.3-.2Z").fill("#A4513A");
+  doc.path("M-6.3-5.6Q-6.4-11.7 0-11.7Q5.8-11.7 6.3-6.2L-6.3-5.6Z").fill(green);
+  doc.path("M-6.3-6.3Q-.4-7.7 7.4-6.3Q9.3-5.7 7.5-5Q.5-5.4-6.3-5Z").fill("#347C64");
+  doc.circle(0, 8, 4).lineWidth(1.5).fillAndStroke("#DCEFE6", green);
+  doc.path("M-3 7L0 8.5L3 7M0 8.5V11").lineWidth(1).stroke(green);
+  doc.circle(-4, 7.3, 1).fill("#F3C49D");
+  doc.circle(4, 7.3, 1).fill("#F3C49D");
   doc.restore();
 }
 
