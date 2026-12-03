@@ -975,6 +975,8 @@ type DriverTripSummary {
   platformFee: String
   totalSeats: Int!
   uncollectedAmount: String
+  walletFeeDebited: String
+  walletFeeOutstanding: String
 }
 
 type DriverWallet {
