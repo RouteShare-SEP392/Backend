@@ -1,6 +1,5 @@
 // RouteShare application ERD for PostgreSQL. This diagram is a documentation artifact.
-// Source baseline: Backend 191a3de, through AddDirectBankTransfers1795161610000.
-// Historical database snapshot through CreateSupportCaseEvidence1795161607000, extended from source migrations.
+// Source baseline: Backend 385646e; catalog inventory verified against the configured database.
 // See database-schema-and-upgrade.md for migration and integrity verification.
 // PostgreSQL CHECKs, special indexes and identity details are annotated as SQL comments.
 
@@ -343,6 +342,7 @@ Table system_settings {
 }
 
 Table trips {
+  wallet_fee_collection_enabled boolean [not null, default: `false`]
   id uuid [pk, not null, default: `gen_random_uuid()`]
   driver_id uuid [not null]
   vehicle_id uuid [not null]
@@ -1392,6 +1392,7 @@ Table support_issues {
 }
 
 Table support_cases {
+  photo_keys text[] [not null, default: `'{}'::text[]`]
   id uuid [pk, not null, default: `gen_random_uuid()`]
   reporter_id uuid [not null]
   client_request_id uuid [not null]
@@ -1733,6 +1734,7 @@ Ref FK_e048bee29e3b045bf69211eb2d6: vehicle_verifications.reviewed_by > users.id
 Ref FK_db828ac183742a8309756ad49c2: vehicles.driver_profile_id > driver_profiles.id [delete: cascade]
 
 Table conduct_decisions {
+  support_case_id uuid
   id uuid [pk]
   user_id uuid [not null, ref: > users.id]
   admin_id uuid [not null, ref: > users.id]
@@ -1773,6 +1775,337 @@ Table booking_transfer_destinations {
 Ref: users.id - driver_receiving_accounts.driver_id [delete: cascade]
 Ref: bookings.id - booking_transfer_destinations.booking_id [delete: cascade]
 
+Table admin_setting_changes {
+  id bigint [not null]
+  actor_id uuid
+  setting_key "character varying(100)" [not null]
+  previous_value text
+  next_value text [not null]
+  created_at "timestamp with time zone" [not null, default: `statement_timestamp()`]
+  // admin_setting_changes_created_at_not_null: NOT NULL created_at
+  // admin_setting_changes_id_not_null: NOT NULL id
+  // admin_setting_changes_next_value_not_null: NOT NULL next_value
+  // admin_setting_changes_setting_key_not_null: NOT NULL setting_key
+  // CREATE INDEX admin_setting_changes_recent ON public.admin_setting_changes USING btree (created_at DESC, id DESC)
+  indexes {
+    (id) [pk, name: 'admin_setting_changes_pkey']
+  }
+}
+
+Table booking_receipt_documents {
+  id uuid [not null, default: `gen_random_uuid()`]
+  booking_id uuid [not null]
+  version text [not null]
+  snapshot jsonb [not null]
+  state text [not null, default: `'PENDING'::text`]
+  attempts integer [not null, default: `0`]
+  next_check_at "timestamp with time zone" [not null, default: `now()`]
+  lease_id uuid
+  // booking_receipt_documents_attempts_not_null: NOT NULL attempts
+  // booking_receipt_documents_booking_id_not_null: NOT NULL booking_id
+  // booking_receipt_documents_id_not_null: NOT NULL id
+  // booking_receipt_documents_next_check_at_not_null: NOT NULL next_check_at
+  // booking_receipt_documents_snapshot_not_null: NOT NULL snapshot
+  // booking_receipt_documents_state_check: CHECK ((state = ANY (ARRAY['PENDING'::text, 'READY'::text, 'FAILED'::text])))
+  // booking_receipt_documents_state_not_null: NOT NULL state
+  // booking_receipt_documents_version_not_null: NOT NULL version
+  // CREATE INDEX booking_receipt_documents_due ON public.booking_receipt_documents USING btree (next_check_at, id) WHERE (state = 'PENDING'::text)
+  indexes {
+    (booking_id, version) [unique, name: 'booking_receipt_documents_booking_id_version_key']
+    (id) [pk, name: 'booking_receipt_documents_pkey']
+  }
+}
+
+Table driver_fee_policy {
+  singleton boolean [not null, default: `true`]
+  publish_mode smallint [not null, default: `0`]
+  effective_at "timestamp with time zone"
+  wallet_effective_at "timestamp with time zone"
+  Note: 'Wallet activation and legacy fee settings.'
+  // driver_fee_policy_publish_mode_check: CHECK ((publish_mode = ANY (ARRAY[0, 1])))
+  // driver_fee_policy_publish_mode_not_null: NOT NULL publish_mode
+  // driver_fee_policy_singleton_check: CHECK (singleton)
+  // driver_fee_policy_singleton_not_null: NOT NULL singleton
+  indexes {
+    (singleton) [pk, name: 'driver_fee_policy_pkey']
+  }
+}
+
+Table driver_fee_ledger {
+  id uuid [not null]
+  driver_id uuid [not null]
+  kind text [not null]
+  amount numeric(14,2) [not null]
+  booking_id uuid
+  bank_reference text
+  actor_id uuid [not null]
+  note text
+  created_at "timestamp with time zone" [not null, default: `clock_timestamp()`]
+  Note: 'Legacy fee ledger. Included in driver reporting and balance reconciliation.'
+  // driver_fee_ledger_actor_id_not_null: NOT NULL actor_id
+  // driver_fee_ledger_amount_not_null: NOT NULL amount
+  // driver_fee_ledger_check: CHECK ((((kind = 'BOOKING_FEE'::text) AND (amount < (0)::numeric) AND (booking_id IS NOT NULL) AND (bank_reference IS NULL)) OR ((kind = 'TOP_UP'::text) AND (amount > (0)::numeric) AND (booking_id IS NULL) AND (bank_reference IS NOT NULL)) OR ((kind = 'ADJUSTMENT'::text) AND (amount <> (0)::numeric) AND (booking_id IS NULL) AND (bank_reference IS NULL) AND (note IS NOT NULL))))
+  // driver_fee_ledger_created_at_not_null: NOT NULL created_at
+  // driver_fee_ledger_driver_id_not_null: NOT NULL driver_id
+  // driver_fee_ledger_id_not_null: NOT NULL id
+  // driver_fee_ledger_kind_not_null: NOT NULL kind
+  // CREATE INDEX driver_fee_ledger_driver_time ON public.driver_fee_ledger USING btree (driver_id, created_at DESC, id DESC)
+  indexes {
+    (bank_reference) [unique, name: 'driver_fee_ledger_bank_reference_key']
+    (booking_id) [unique, name: 'driver_fee_ledger_booking_id_key']
+    (id) [pk, name: 'driver_fee_ledger_pkey']
+  }
+}
+
+Table driver_fee_topups {
+  id uuid [not null]
+  driver_id uuid [not null]
+  amount numeric(14,2) [not null]
+  bank_name text [not null]
+  account_number text [not null]
+  account_holder text [not null]
+  created_at "timestamp with time zone" [not null, default: `clock_timestamp()`]
+  confirmed_at "timestamp with time zone"
+  Note: 'Legacy manual top-ups. Retained for reconciliation and transfers to the current wallet.'
+  // driver_fee_topups_account_holder_not_null: NOT NULL account_holder
+  // driver_fee_topups_account_number_not_null: NOT NULL account_number
+  // driver_fee_topups_amount_check: CHECK ((amount > (0)::numeric))
+  // driver_fee_topups_amount_not_null: NOT NULL amount
+  // driver_fee_topups_bank_name_not_null: NOT NULL bank_name
+  // driver_fee_topups_created_at_not_null: NOT NULL created_at
+  // driver_fee_topups_driver_id_not_null: NOT NULL driver_id
+  // driver_fee_topups_id_not_null: NOT NULL id
+  // CREATE UNIQUE INDEX driver_fee_one_pending_topup ON public.driver_fee_topups USING btree (driver_id) WHERE (confirmed_at IS NULL)
+  indexes {
+    (id, driver_id) [unique, name: 'driver_fee_topups_id_driver_id_key']
+    (id) [pk, name: 'driver_fee_topups_pkey']
+  }
+}
+
+Table driver_wallets {
+  driver_id uuid [not null]
+  available_vnd bigint [not null, default: `0`]
+  held_vnd bigint [not null, default: `0`]
+  // driver_wallets_available_vnd_check: CHECK ((available_vnd >= 0))
+  // driver_wallets_available_vnd_not_null: NOT NULL available_vnd
+  // driver_wallets_driver_id_not_null: NOT NULL driver_id
+  // driver_wallets_held_vnd_check: CHECK ((held_vnd >= 0))
+  // driver_wallets_held_vnd_not_null: NOT NULL held_vnd
+  indexes {
+    (driver_id) [pk, name: 'driver_wallets_pkey']
+  }
+}
+
+Table driver_wallet_journal {
+  driver_id uuid [not null]
+  operation_id text [not null]
+  available_delta_vnd bigint [not null]
+  held_delta_vnd bigint [not null]
+  created_at "timestamp with time zone" [not null, default: `clock_timestamp()`]
+  booking_id uuid
+  topup_id uuid
+  // driver_wallet_journal_available_delta_vnd_not_null: NOT NULL available_delta_vnd
+  // driver_wallet_journal_check: CHECK (((available_delta_vnd <> 0) OR (held_delta_vnd <> 0)))
+  // driver_wallet_journal_created_at_not_null: NOT NULL created_at
+  // driver_wallet_journal_driver_id_not_null: NOT NULL driver_id
+  // driver_wallet_journal_held_delta_vnd_not_null: NOT NULL held_delta_vnd
+  // driver_wallet_journal_operation_id_check: CHECK ((length(operation_id) > 0))
+  // driver_wallet_journal_operation_id_not_null: NOT NULL operation_id
+  // wallet_journal_fee_reference: CHECK ((((booking_id IS NULL) AND (topup_id IS NULL)) OR ((booking_id IS NOT NULL) AND (available_delta_vnd < 0) AND (held_delta_vnd = 0))))
+  // CREATE INDEX driver_wallet_journal_history ON public.driver_wallet_journal USING btree (driver_id, created_at DESC, operation_id DESC)
+  // CREATE INDEX wallet_journal_booking_fee ON public.driver_wallet_journal USING btree (booking_id, driver_id) WHERE (booking_id IS NOT NULL)
+  // CREATE INDEX wallet_journal_topup_fee ON public.driver_wallet_journal USING btree (topup_id, driver_id) WHERE (topup_id IS NOT NULL)
+  indexes {
+    (driver_id, operation_id) [pk, name: 'driver_wallet_journal_pkey']
+  }
+}
+
+Table driver_wallet_fee_receivables {
+  booking_id uuid [not null]
+  driver_id uuid [not null]
+  original_fee_vnd numeric(14,2) [not null]
+  due_vnd bigint [not null]
+  collected_vnd bigint [not null]
+  created_at "timestamp with time zone" [not null, default: `clock_timestamp()`]
+  // driver_wallet_fee_receivables_booking_id_not_null: NOT NULL booking_id
+  // driver_wallet_fee_receivables_check: CHECK (((collected_vnd >= 0) AND (collected_vnd <= due_vnd)))
+  // driver_wallet_fee_receivables_collected_vnd_not_null: NOT NULL collected_vnd
+  // driver_wallet_fee_receivables_created_at_not_null: NOT NULL created_at
+  // driver_wallet_fee_receivables_driver_id_not_null: NOT NULL driver_id
+  // driver_wallet_fee_receivables_due_vnd_check: CHECK (((due_vnd > 0) AND ((due_vnd % (100)::bigint) = 0)))
+  // driver_wallet_fee_receivables_due_vnd_not_null: NOT NULL due_vnd
+  // driver_wallet_fee_receivables_original_fee_vnd_check: CHECK ((original_fee_vnd > (0)::numeric))
+  // driver_wallet_fee_receivables_original_fee_vnd_not_null: NOT NULL original_fee_vnd
+  // CREATE INDEX driver_wallet_fee_outstanding ON public.driver_wallet_fee_receivables USING btree (driver_id, created_at, booking_id) WHERE (collected_vnd < due_vnd)
+  indexes {
+    (booking_id) [pk, name: 'driver_wallet_fee_receivables_pkey']
+  }
+}
+
+Table driver_wallet_outbox {
+  event_id text [not null]
+  event_type text [not null]
+  payload jsonb [not null]
+  created_at "timestamp with time zone" [not null, default: `clock_timestamp()`]
+  published_at "timestamp with time zone"
+  lease_token uuid
+  lease_until "timestamp with time zone"
+  // driver_wallet_outbox_created_at_not_null: NOT NULL created_at
+  // driver_wallet_outbox_event_id_not_null: NOT NULL event_id
+  // driver_wallet_outbox_event_type_not_null: NOT NULL event_type
+  // driver_wallet_outbox_lease_pair: CHECK (((lease_token IS NULL) = (lease_until IS NULL)))
+  // driver_wallet_outbox_payload_not_null: NOT NULL payload
+  // CREATE INDEX driver_wallet_outbox_unpublished ON public.driver_wallet_outbox USING btree (created_at, event_id) WHERE (published_at IS NULL)
+  indexes {
+    (event_id) [pk, name: 'driver_wallet_outbox_pkey']
+  }
+}
+
+Table driver_wallet_topups {
+  id uuid [not null, default: `gen_random_uuid()`]
+  driver_id uuid [not null]
+  client_request_id uuid [not null]
+  order_code bigint [not null]
+  amount_vnd bigint [not null]
+  payment_link_id text
+  account_number text
+  created_at "timestamp with time zone" [not null, default: `clock_timestamp()`]
+  credited_at "timestamp with time zone"
+  qr_code text
+  checkout_url text
+  next_check_at "timestamp with time zone" [default: `(now() + '00:02:00'::interval)`]
+  check_attempts integer [not null, default: `0`]
+  provider_status text
+  manual_check_at "timestamp with time zone"
+  // driver_wallet_topups_amount_vnd_check: CHECK ((amount_vnd > 0))
+  // driver_wallet_topups_amount_vnd_not_null: NOT NULL amount_vnd
+  // driver_wallet_topups_check: CHECK (((payment_link_id IS NULL) = (account_number IS NULL)))
+  // driver_wallet_topups_check1: CHECK (((credited_at IS NULL) OR (payment_link_id IS NOT NULL)))
+  // driver_wallet_topups_check_attempts_not_null: NOT NULL check_attempts
+  // driver_wallet_topups_client_request_id_not_null: NOT NULL client_request_id
+  // driver_wallet_topups_created_at_not_null: NOT NULL created_at
+  // driver_wallet_topups_driver_id_not_null: NOT NULL driver_id
+  // driver_wallet_topups_id_not_null: NOT NULL id
+  // driver_wallet_topups_order_code_not_null: NOT NULL order_code
+  // wallet_topup_checkout_pair: CHECK (((qr_code IS NULL) = (checkout_url IS NULL)))
+  // CREATE INDEX driver_wallet_topup_due ON public.driver_wallet_topups USING btree (next_check_at, id) WHERE ((credited_at IS NULL) AND (payment_link_id IS NOT NULL))
+  indexes {
+    (driver_id, client_request_id) [unique, name: 'driver_wallet_topups_driver_id_client_request_id_key']
+    (order_code) [unique, name: 'driver_wallet_topups_order_code_key']
+    (payment_link_id) [unique, name: 'driver_wallet_topups_payment_link_id_key']
+    (id) [pk, name: 'driver_wallet_topups_pkey']
+  }
+}
+
+Table driver_wallet_topup_transfers {
+  provider_reference text [not null]
+  topup_id uuid [not null]
+  amount_vnd bigint [not null]
+  status text [not null]
+  recorded_at "timestamp with time zone" [not null, default: `clock_timestamp()`]
+  // driver_wallet_topup_transfers_amount_vnd_check: CHECK ((amount_vnd > 0))
+  // driver_wallet_topup_transfers_amount_vnd_not_null: NOT NULL amount_vnd
+  // driver_wallet_topup_transfers_provider_reference_not_null: NOT NULL provider_reference
+  // driver_wallet_topup_transfers_recorded_at_not_null: NOT NULL recorded_at
+  // driver_wallet_topup_transfers_status_check: CHECK ((status = ANY (ARRAY['CREDITED'::text, 'RECONCILIATION'::text])))
+  // driver_wallet_topup_transfers_status_not_null: NOT NULL status
+  // driver_wallet_topup_transfers_topup_id_not_null: NOT NULL topup_id
+  // CREATE UNIQUE INDEX driver_wallet_topup_credit_once ON public.driver_wallet_topup_transfers USING btree (topup_id) WHERE (status = 'CREDITED'::text)
+  indexes {
+    (provider_reference) [pk, name: 'driver_wallet_topup_transfers_pkey']
+  }
+}
+
+Table driver_wallet_bank_accounts {
+  id uuid [not null, default: `gen_random_uuid()`]
+  driver_id uuid [not null]
+  bank_bin text [not null]
+  account_number text [not null]
+  account_holder text [not null]
+  status text [not null, default: `'PENDING'::text`]
+  reviewed_by uuid
+  reviewed_at "timestamp with time zone"
+  created_at "timestamp with time zone" [not null, default: `clock_timestamp()`]
+  verified_at "timestamp with time zone"
+  // driver_wallet_bank_accounts_account_holder_check: CHECK (((length(account_holder) >= 2) AND (length(account_holder) <= 150)))
+  // driver_wallet_bank_accounts_account_holder_not_null: NOT NULL account_holder
+  // driver_wallet_bank_accounts_account_number_check: CHECK ((account_number ~ '^[0-9]{5,32}$'::text))
+  // driver_wallet_bank_accounts_account_number_not_null: NOT NULL account_number
+  // driver_wallet_bank_accounts_bank_bin_check: CHECK ((bank_bin ~ '^[0-9]{6}$'::text))
+  // driver_wallet_bank_accounts_bank_bin_not_null: NOT NULL bank_bin
+  // driver_wallet_bank_accounts_created_at_not_null: NOT NULL created_at
+  // driver_wallet_bank_accounts_driver_id_not_null: NOT NULL driver_id
+  // driver_wallet_bank_accounts_id_not_null: NOT NULL id
+  // driver_wallet_bank_accounts_status_check: CHECK ((status = ANY (ARRAY['PENDING'::text, 'APPROVED'::text, 'REJECTED'::text])))
+  // driver_wallet_bank_accounts_status_not_null: NOT NULL status
+  // wallet_bank_account_verification_source: CHECK ((((status = 'APPROVED'::text) AND (verified_at IS NOT NULL) AND (reviewed_by IS NULL) AND (reviewed_at IS NULL)) OR ((verified_at IS NULL) AND (((status = 'PENDING'::text) AND (reviewed_by IS NULL) AND (reviewed_at IS NULL)) OR ((status <> 'PENDING'::text) AND (reviewed_by IS NOT NULL) AND (reviewed_at IS NOT NULL))))))
+  // CREATE UNIQUE INDEX driver_wallet_bank_account_active ON public.driver_wallet_bank_accounts USING btree (driver_id, bank_bin, account_number) WHERE (status = ANY (ARRAY['PENDING'::text, 'APPROVED'::text]))
+  // CREATE INDEX driver_wallet_bank_account_history ON public.driver_wallet_bank_accounts USING btree (driver_id, created_at DESC, id DESC)
+  // CREATE INDEX driver_wallet_bank_account_pending ON public.driver_wallet_bank_accounts USING btree (created_at, id) WHERE (status = 'PENDING'::text)
+  indexes {
+    (id) [pk, name: 'driver_wallet_bank_accounts_pkey']
+  }
+}
+
+Table driver_wallet_withdrawals {
+  id uuid [not null, default: `gen_random_uuid()`]
+  driver_id uuid [not null]
+  client_request_id uuid [not null]
+  bank_account_id uuid [not null]
+  bank_bin text [not null]
+  account_number text [not null]
+  account_holder text [not null]
+  amount_vnd bigint [not null]
+  status text [not null, default: `'QUEUED'::text`]
+  created_at "timestamp with time zone" [not null, default: `clock_timestamp()`]
+  next_check_at "timestamp with time zone" [not null, default: `now()`]
+  first_submission_at "timestamp with time zone"
+  provider_payout_id text
+  bank_reference text
+  settled_at "timestamp with time zone"
+  submission_started boolean [not null, default: `true`]
+  // driver_wallet_withdrawals_account_holder_not_null: NOT NULL account_holder
+  // driver_wallet_withdrawals_account_number_not_null: NOT NULL account_number
+  // driver_wallet_withdrawals_amount_vnd_check: CHECK ((amount_vnd > 0))
+  // driver_wallet_withdrawals_amount_vnd_not_null: NOT NULL amount_vnd
+  // driver_wallet_withdrawals_bank_account_id_not_null: NOT NULL bank_account_id
+  // driver_wallet_withdrawals_bank_bin_not_null: NOT NULL bank_bin
+  // driver_wallet_withdrawals_client_request_id_not_null: NOT NULL client_request_id
+  // driver_wallet_withdrawals_created_at_not_null: NOT NULL created_at
+  // driver_wallet_withdrawals_driver_id_not_null: NOT NULL driver_id
+  // driver_wallet_withdrawals_id_not_null: NOT NULL id
+  // driver_wallet_withdrawals_next_check_at_not_null: NOT NULL next_check_at
+  // driver_wallet_withdrawals_status_check: CHECK ((status = ANY (ARRAY['QUEUED'::text, 'PROCESSING'::text, 'SUCCEEDED'::text, 'FAILED'::text])))
+  // driver_wallet_withdrawals_status_not_null: NOT NULL status
+  // driver_wallet_withdrawals_submission_started_not_null: NOT NULL submission_started
+  // CREATE INDEX driver_wallet_payout_due ON public.driver_wallet_withdrawals USING btree (next_check_at, id) WHERE (status = ANY (ARRAY['QUEUED'::text, 'PROCESSING'::text]))
+  indexes {
+    (driver_id, client_request_id) [unique, name: 'driver_wallet_withdrawals_driver_id_client_request_id_key']
+    (id) [pk, name: 'driver_wallet_withdrawals_pkey']
+    (provider_payout_id) [unique, name: 'driver_wallet_withdrawals_provider_payout_id_key']
+  }
+}
+
+Ref: admin_setting_changes.actor_id > users.id [delete: set null]
+Ref: booking_receipt_documents.booking_id > bookings.id [delete: cascade]
+Ref: conduct_decisions.support_case_id > support_cases.id
+Ref: driver_fee_ledger.actor_id > users.id
+Ref: driver_fee_ledger.booking_id > bookings.id
+Ref: driver_fee_ledger.driver_id > users.id
+Ref: driver_fee_topups.driver_id > users.id
+Ref: driver_wallet_bank_accounts.driver_id > driver_wallets.driver_id
+Ref: driver_wallet_bank_accounts.reviewed_by > users.id
+Ref: driver_wallet_fee_receivables.booking_id > bookings.id
+Ref: driver_wallet_fee_receivables.driver_id > driver_wallets.driver_id
+Ref: driver_wallet_journal.booking_id > bookings.id
+Ref: driver_wallet_journal.driver_id > driver_wallets.driver_id
+Ref: driver_wallet_journal.topup_id > driver_wallet_topups.id
+Ref: driver_wallet_topup_transfers.topup_id > driver_wallet_topups.id
+Ref: driver_wallet_topups.driver_id > driver_wallets.driver_id
+Ref: driver_wallet_withdrawals.bank_account_id > driver_wallet_bank_accounts.id
+Ref: driver_wallet_withdrawals.driver_id > driver_wallets.driver_id
+Ref: driver_wallets.driver_id > users.id
+
 TableGroup identity_and_vehicles {
   users
   driver_profiles
@@ -1782,6 +2115,7 @@ TableGroup identity_and_vehicles {
   driver_passenger_preferences
   driver_violations
   system_settings
+  admin_setting_changes
 }
 
 TableGroup journeys {
@@ -1803,6 +2137,7 @@ TableGroup bookings_and_fares {
   booking_early_dropoff_quotes
   driver_receiving_accounts
   booking_transfer_destinations
+  booking_receipt_documents
 }
 
 TableGroup reviews {
@@ -1851,4 +2186,18 @@ TableGroup notifications {
   notification_push_outbox
   notification_push_devices
   notification_push_replays
+}
+
+TableGroup wallet_and_driver_fees {
+  driver_fee_policy
+  driver_fee_ledger
+  driver_fee_topups
+  driver_wallets
+  driver_wallet_journal
+  driver_wallet_fee_receivables
+  driver_wallet_outbox
+  driver_wallet_topups
+  driver_wallet_topup_transfers
+  driver_wallet_bank_accounts
+  driver_wallet_withdrawals
 }

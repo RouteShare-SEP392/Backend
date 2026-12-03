@@ -106,11 +106,11 @@ AI assistant: NestJS owns dialogue, Redis sessions, authenticated reads and dura
 
 ## 4. DATABASE DESIGN
 
-Use the [RouteShare PostgreSQL ERD](docs/database-schema.dbml) as the canonical DBML for documentation. It groups identity and vehicles, journey operations, bookings and fares, reviews, recurring trips, chat, support and notifications.
+Use the [RouteShare PostgreSQL ERD](docs/database-schema.dbml) as the canonical DBML for documentation. It groups identity and vehicles, journey operations, bookings and fares, wallets and driver fees, reviews, recurring trips, chat, support and notifications.
+
+The ERD includes application tables used by runtime, reporting, audit or reconciliation. Legacy driver fee records remain available for reporting and balance reconciliation.
 
 The support group contains booking and enrollment conversation reports and post-trip support cases. Trip interruption records belong to journey operations. Cash receipt confirmations are stored on bookings.
-
-The configured database also contains payment and old push tables whose provenance and runtime use require verification: `payments`, `payment_transactions`, `payos_payment_attempts`, `push_requests` and `push_deliveries`. The ERD covers the verified application model.
 
 Use the [database upgrade and verification guide](docs/database-schema-and-upgrade.md) for migration procedures. The Backend migration chain and entities define the runtime schema. Use DBML for diagramming and documentation.
 
