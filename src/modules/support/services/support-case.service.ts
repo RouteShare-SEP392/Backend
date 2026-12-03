@@ -153,17 +153,25 @@ export class SupportCaseService {
     actor: string,
     assignedAdmin = false,
   ) {
+    return (await this.photoLinks(manager, id, actor, assignedAdmin)).photoUrls;
+  }
+
+  async photoLinks(manager: EntityManager, id: string, actor: string, assignedAdmin: boolean) {
     const [row]: { photoKeys: string[]; reporterId: string }[] =
       await manager.query(
         `SELECT photo_keys AS "photoKeys", reporter_id AS "reporterId" FROM support_cases
        WHERE id = $1 AND CASE WHEN $3::boolean THEN assigned_admin_id = $2 ELSE reporter_id = $2 END`,
         [id, actor, assignedAdmin],
       );
-    return Promise.all(
+    const results = await Promise.allSettled(
       (row?.photoKeys ?? []).map((key) =>
         this.storage.getReadSasUrl(key, row.reporterId, "SUPPORT_PHOTO"),
       ),
     );
+    return {
+      photoUrls: results.flatMap((result) => result.status === 'fulfilled' ? [result.value] : []),
+      photoLinksUnavailable: results.some((result) => result.status === 'rejected'),
+    };
   }
 
   async list(actor: string, first: number, before?: string) {

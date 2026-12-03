@@ -10,8 +10,9 @@ import { JwtStrategy } from '../auth/strategies/jwt.strategy';
 import { UsersService } from '../users/services/users.service';
 import { ConductResolver } from './conduct.resolver';
 import { CreateConductDecisions1795161609000 } from '../../core/database/migrations/1795161609000-CreateConductDecisions';
+import { LinkConductDecisionToSupportCase1795161629000 } from '../../core/database/migrations/1795161629000-LinkConductDecisionToSupportCase';
 import { ConductAccountRole } from './conduct.dto';
-import { assertConductAllowed } from './conduct-gate';
+import { assertConductAllowed, readMonthlyConductBalance } from './conduct-gate';
 import { ConductService } from './conduct.service';
 import { NotificationDeliveryService } from '../notifications/services/notification-delivery.service';
 import { NotificationPushDispatcher } from '../notifications/services/notification-push-dispatcher.service';
@@ -31,6 +32,7 @@ const port = Number(process.env.ROUTESHARE_CONDUCT_TEST_PORT);
     await db.initialize();
     await db.query(`CREATE TABLE users(id uuid PRIMARY KEY); CREATE TABLE trips(id uuid PRIMARY KEY,driver_id uuid,status text);
       CREATE TABLE bookings(id uuid PRIMARY KEY, trip_id uuid,passenger_id uuid,status text);
+      CREATE TABLE support_cases(id uuid PRIMARY KEY);
       CREATE TABLE driver_violations(driver_id uuid,trip_id uuid,penalty_action text,is_forgiven bool);
       CREATE TABLE notifications(id uuid PRIMARY KEY,event_id uuid,recipient_id uuid,notification_type text,booking_id uuid,trip_id uuid,
       aggregate_version int,title text,body text,recurring_template_id uuid,recurring_enrollment_id uuid,recurring_management_id uuid,support_case_id uuid,
@@ -40,6 +42,8 @@ const port = Number(process.env.ROUTESHARE_CONDUCT_TEST_PORT);
     await db.query('INSERT INTO users VALUES ($1),($2),($3)', [subject,driver,admin]);
     const runner = db.createQueryRunner();
     try { await new CreateConductDecisions1795161609000().up(runner); } finally { await runner.release(); }
+    const linkRunner = db.createQueryRunner();
+    try { await new LinkConductDecisionToSupportCase1795161629000().up(linkRunner); } finally { await linkRunner.release(); }
     for (const c of cases) {
       await db.query("INSERT INTO trips VALUES($1,$2,'COMPLETED')", [c.tripId,driver]);
       await db.query("INSERT INTO bookings VALUES($1,$2,$3,'COMPLETED')", [c.bookingId,c.tripId,subject]);
@@ -69,16 +73,27 @@ const port = Number(process.env.ROUTESHARE_CONDUCT_TEST_PORT);
     await db.query("INSERT INTO trips VALUES($1,$2,'COMPLETED')", [tripId,driver]);
     const input = { userId: driver, role: 'DRIVER', code: 'D04', tripId, reason: 'Lý do đã xác minh', occurredAt: '2026-01-15T02:30:00.000Z' };
     const deduct = 'mutation ($input: DeductConductInput!) { adminDeductConduct(input: $input) }';
-    const mine = 'query { myConductHistory(role: DRIVER) { balance items { id delta reason createdAt occurredAt tripId reversedBy } } }';
+    const catalog = 'query { adminConductCatalog { id rules { code role points guidance } } }';
+    expect((await gql(catalog, {}, subject)).errors).toBeDefined();
+    const topics = (await gql(catalog, {}, admin)).data.adminConductCatalog;
+    expect(topics).toHaveLength(7);
+    expect(new Set(topics.flatMap((topic: { rules: { code: string }[] }) => topic.rules.map(({ code }) => code))).size).toBe(16);
+    expect(topics.find((topic: { id: string }) => topic.id === 'PAYMENT').rules).toEqual([
+      { code: 'P06', role: 'PASSENGER', points: 4, guidance: expect.any(String) },
+      { code: 'D05', role: 'DRIVER', points: 4, guidance: expect.any(String) },
+    ]);
+    const mine = 'query { myConductHistory(role: DRIVER) { balance items { id delta reason topicLabel createdAt occurredAt tripId reversedBy } } }';
     const adminRead = 'query ($id: ID!) { adminAccountConduct(userId: $id, role: DRIVER) { balance } }';
     expect((await gql(mine, {})).errors).toBeDefined();
     expect((await gql(adminRead, { id: driver }, subject)).errors).toBeDefined();
     expect((await gql(deduct, { input }, subject)).errors).toBeDefined();
+    const caseDeduct = 'mutation ($id: ID!) { adminDeductSupportCaseConduct(caseId: $id, code: "D04", reason: "Đã xác minh") }';
+    expect((await gql(caseDeduct, { id: randomUUID() }, subject)).errors?.[0]?.extensions?.code).toBe('FORBIDDEN');
     const result = await gql(deduct, { input }, admin);
     expect(result.errors).toBeUndefined();
     const id = result.data.adminDeductConduct;
     const own = await gql(mine, {}, driver);
-    expect(own.data.myConductHistory).toMatchObject({ balance: 11, items: [{ id, reason: input.reason, delta: -1, tripId, occurredAt: input.occurredAt, createdAt: expect.any(String) }] });
+    expect(own.data.myConductHistory).toMatchObject({ balance: 11, items: [{ id, reason: input.reason, topicLabel: 'Ứng xử và an toàn', delta: -1, tripId, occurredAt: input.occurredAt, createdAt: expect.any(String) }] });
     expect((await gql(mine, {}, subject)).data.myConductHistory.items).toEqual([]);
     expect((await gql(adminRead, { id: driver }, admin)).data.adminAccountConduct.balance).toBe(11);
     const reverse = 'mutation ($id: ID!) { adminReverseConduct(decisionId: $id, reason: "Đã đối chiếu lại") }';
@@ -110,6 +125,29 @@ const port = Number(process.env.ROUTESHARE_CONDUCT_TEST_PORT);
       .toEqual(after.items.map((item) => item.id).sort().map((event_id) => ({ event_id })));
     expect(await db.query('SELECT o.notification_id FROM notification_push_outbox o JOIN notifications n ON n.id=o.notification_id WHERE n.recipient_id=$1', [subject])).toHaveLength(4);
     await expect(db.transaction((m) => assertConductAllowed(m, subject, role))).resolves.toBeUndefined();
+  });
+
+  it('resets at Vietnam midnight without removing old decisions or crediting old reversals', async () => {
+    const userId = randomUUID();
+    const previousTrip = randomUUID();
+    const currentTrip = randomUUID();
+    const previousDecision = randomUUID();
+    await db.query('INSERT INTO users VALUES ($1)', [userId]);
+    await db.query("INSERT INTO trips VALUES ($1,$3,'COMPLETED'),($2,$3,'COMPLETED')", [previousTrip, currentTrip, userId]);
+    await db.query(`INSERT INTO conduct_decisions
+      (id,user_id,admin_id,role,trip_id,code,title,delta,reason,created_at,reverses)
+      VALUES ($1,$2,$3,'DRIVER',$4,'D05','Thanh toán',-4,'QA','2026-11-30T16:59:59Z',NULL),
+             ($5,$2,$3,'DRIVER',$6,'D05','Thanh toán',-4,'QA','2026-11-30T17:00:01Z',NULL),
+             ($7,$2,$3,'DRIVER',$4,'D05','Thanh toán',4,'QA','2026-11-30T17:00:02Z',$1)`,
+    [previousDecision, userId, admin, previousTrip, randomUUID(), currentTrip, randomUUID()]);
+    const balance = (date: string) => readMonthlyConductBalance(db.manager, userId, 'DRIVER', new Date(date));
+    await expect(balance('2026-11-30T16:59:59Z')).resolves.toBe(8);
+    await expect(balance('2026-11-30T17:00:00Z')).resolves.toBe(12);
+    await expect(balance('2026-11-30T17:00:02Z')).resolves.toBe(8);
+    await expect(balance('2026-12-31T17:00:00Z')).resolves.toBe(12);
+    const history = await service.history(userId, ConductAccountRole.DRIVER, 1);
+    expect(history.items).toHaveLength(3);
+    expect(history.items.find(({ id }) => id === previousDecision)?.reversedBy).toBe(history.items[0].id);
   });
 
   it('limits driver publication independently and caps the last deduction', async () => {

@@ -15,6 +15,7 @@ import {
   IsUUID,
   MaxLength,
 } from "class-validator";
+import { ConductRule } from "../../conduct/conduct.dto";
 
 @InputType()
 export class SubmitSupportCaseInput {
@@ -84,9 +85,30 @@ export class SupportHandlingEvent {
 }
 
 @ObjectType()
+export class SupportConductGuidance {
+  @Field(() => String, { nullable: true }) reportedRole: string | null;
+  @Field() note: string;
+  @Field(() => [ConductRule]) rules: ConductRule[];
+}
+
+@ObjectType()
+export class SupportConductDecision {
+  @Field(() => ID) id: string;
+  @Field() code: string;
+  @Field() title: string;
+  @Field(() => Int) delta: number;
+  @Field() reversed: boolean;
+}
+
+@ObjectType()
 export class AdminSupportCaseDetail extends AdminSupportCase {
+  @Field(() => SupportConductDecision, { nullable: true }) conductDecision: SupportConductDecision | null;
+  @Field(() => String, { nullable: true }) conductSubjectName: string | null;
+  @Field(() => SupportConductGuidance) conductGuidance: SupportConductGuidance;
+  @Field(() => Boolean, { nullable: true }) photoLinksUnavailable?: boolean;
   @Field(() => ID, { nullable: true }) subjectTripId: string | null;
   @Field(() => String, { nullable: true }) bookingStatus: string | null;
+  @Field(() => String, { nullable: true }) bookingCode: string | null;
   @Field(() => String, { nullable: true }) reporterName: string | null;
   @Field(() => String, { nullable: true }) callbackPhone: string | null;
   @Field(() => [SupportHandlingEvent]) history: SupportHandlingEvent[];

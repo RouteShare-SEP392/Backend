@@ -2,13 +2,18 @@ import { UseGuards } from "@nestjs/common";
 import { Args, ID, Query, Resolver } from "@nestjs/graphql";
 import { CurrentUser } from "../../common/decorators/current-user.decorator";
 import { GqlJwtGuard } from "../../common/guards/gql-jwt.guard";
-import { SupportCatalog } from "./dto/support-catalog.dto";
+import { RecentSupportSubject, SupportCatalog } from "./dto/support-catalog.dto";
 import { SupportCatalogService } from "./services/support-catalog.service";
 
 @Resolver()
 @UseGuards(GqlJwtGuard)
 export class SupportCatalogResolver {
   constructor(private readonly catalog: SupportCatalogService) {}
+
+  @Query(() => [RecentSupportSubject])
+  myRecentSupportSubjects(@CurrentUser("id") actor: string, @Args("role") role: string) {
+    return this.catalog.recentSubjects(actor, role);
+  }
 
   @Query(() => SupportCatalog)
   postTripSupportCatalog(

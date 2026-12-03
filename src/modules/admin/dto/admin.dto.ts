@@ -142,6 +142,7 @@ export class AdminVehicleVerificationPage {
 
 @ObjectType()
 export class AdminJourneyBooking {
+  @Field(() => ID) passengerId: string;
   @Field(() => ID) id: string;
   @Field() bookingCode: string;
   @Field() passengerName: string;

@@ -5,13 +5,20 @@ import { Roles } from '../../common/decorators/roles.decorator';
 import { GqlJwtGuard } from '../../common/guards/gql-jwt.guard';
 import { RolesGuard } from '../../common/guards/roles.guard';
 import { UserRole } from '../users/enums/user-role.enum';
-import { ConductAccountRole, ConductHistory, DeductConductInput } from './conduct.dto';
+import { ConductAccountRole, ConductHistory, ConductTopic, DeductConductInput } from './conduct.dto';
+import { CONDUCT_TOPICS } from './conduct-policy';
 import { ConductService } from './conduct.service';
 
 @Resolver()
 @UseGuards(GqlJwtGuard, RolesGuard)
 export class ConductResolver {
   constructor(private readonly conduct: ConductService) {}
+
+  @Query(() => [ConductTopic])
+  @Roles(UserRole.ADMIN)
+  adminConductCatalog() {
+    return CONDUCT_TOPICS;
+  }
 
   @Query(() => ConductHistory)
   myConductHistory(@CurrentUser('id') id: string, @Args('role', { type: () => ConductAccountRole }) role: ConductAccountRole,
@@ -31,6 +38,14 @@ export class ConductResolver {
   @Roles(UserRole.ADMIN)
   adminDeductConduct(@CurrentUser('id') admin: string, @Args('input') input: DeductConductInput) {
     return this.conduct.deduct(admin, input);
+  }
+
+  @Mutation(() => ID)
+  @Roles(UserRole.ADMIN)
+  adminDeductSupportCaseConduct(@CurrentUser('id') admin: string,
+    @Args('caseId', { type: () => ID }, ParseUUIDPipe) caseId: string,
+    @Args('code') code: string, @Args('reason') reason: string) {
+    return this.conduct.deductFromCase(admin, caseId, code, reason);
   }
 
   @Mutation(() => ID)
