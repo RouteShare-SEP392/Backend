@@ -1,6 +1,7 @@
 import {
   BadRequestException,
   Injectable,
+  Logger,
   ServiceUnavailableException,
   UnauthorizedException,
 } from '@nestjs/common';
@@ -30,6 +31,7 @@ export interface CollectionWebhook {
 
 @Injectable()
 export class PayosCollectionClient {
+  private readonly logger = new Logger(PayosCollectionClient.name);
   constructor(private readonly config: ConfigService) {}
 
   async create(
@@ -95,14 +97,25 @@ export class PayosCollectionClient {
         ) {
           return link;
         }
+        const code =
+          typeof result?.code === 'string' && /^\d{2,4}$/.test(result.code)
+            ? result.code
+            : 'unknown';
+        this.logger.warn(
+          `payOS checkout unavailable for order ${orderCode} (code ${code}).`,
+        );
+      } else {
+        this.logger.warn(
+          `payOS checkout HTTP ${response.status} for order ${orderCode}.`,
+        );
       }
     } catch {
-      // Provider details are kept out of the client-facing error.
+      this.logger.warn(`payOS checkout request failed for order ${orderCode}.`);
     }
     throw new ServiceUnavailableException('Chưa thể tạo mã nạp tiền.');
   }
 
-  async lookup(orderCode: number, linkId: string, amount: number) {
+  async lookup(orderCode: number, linkId: string | null, amount: number) {
     const response = await fetch(
       `https://api-merchant.payos.vn/v2/payment-requests/${orderCode}`,
       {
@@ -121,7 +134,9 @@ export class PayosCollectionClient {
     const data = result?.data;
     if (
       result?.code !== '00' ||
-      data?.id !== linkId ||
+      typeof data?.id !== 'string' ||
+      !data.id ||
+      (linkId !== null && data.id !== linkId) ||
       data.orderCode !== orderCode ||
       data.amount !== amount ||
       !Array.isArray(data.transactions) ||
@@ -149,7 +164,7 @@ export class PayosCollectionClient {
         throw unavailable();
       transfers.push({
         orderCode,
-        paymentLinkId: linkId,
+        paymentLinkId: data.id,
         amount: item.amount,
         reference: item.reference,
         accountNumber: item.accountNumber,

@@ -83,7 +83,7 @@ export class WalletWorkScheduler implements OnModuleInit, OnModuleDestroy {
     const [due] = await this.db.query(
       `SELECT
       $1 AND EXISTS (SELECT 1 FROM driver_wallet_topups WHERE credited_at IS NULL
-        AND payment_link_id IS NOT NULL AND next_check_at <= now()) AS topup,
+          AND next_check_at <= now()) AS topup,
       $2 AND EXISTS (SELECT 1 FROM driver_wallet_withdrawals WHERE next_check_at <= now()
         AND (status = 'PROCESSING' OR (status = 'QUEUED' AND $3))) AS payout`,
       [

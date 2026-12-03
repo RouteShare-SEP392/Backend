@@ -42,3 +42,23 @@ it.each([
     }
   },
 );
+it('records a provider-confirmed cancellation even when the checkout link was never saved', async () => {
+  const query = jest.fn().mockResolvedValueOnce([
+    { id: 'id', order_code: '3', payment_link_id: null, amount_vnd: '10000' },
+  ]);
+  const lookup = jest.fn().mockResolvedValue({
+    status: 'CANCELLED', amountPaid: 0, transfers: [],
+  });
+  const recordBatch = jest.fn();
+  const worker = new WalletTopupReconciliationWorker(
+    { query } as unknown as DataSource,
+    { lookup } as unknown as PayosCollectionClient,
+    { recordBatch } as unknown as WalletTopupReceiptService,
+  );
+  await worker.checkDue();
+  expect(lookup).toHaveBeenCalledWith(3, null, 10000);
+  expect(query).toHaveBeenLastCalledWith(expect.stringContaining('next_check_at = NULL'), [
+    'id', 'CANCELLED',
+  ]);
+  expect(recordBatch).not.toHaveBeenCalled();
+});

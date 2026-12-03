@@ -17,12 +17,13 @@ interface TopupRow {
   credited_at: Date | null;
   qr_code: string | null;
   checkout_url: string | null;
+  payment_link_id: string | null;
   created_at: Date;
   provider_status?: string;
 }
 
 const COLUMNS =
-  'id, order_code, amount_vnd, credited_at, qr_code, checkout_url, created_at, provider_status';
+  'id, order_code, amount_vnd, credited_at, qr_code, checkout_url, payment_link_id, created_at, provider_status';
 
 @Injectable()
 export class WalletTopupRequestService {
@@ -114,11 +115,13 @@ export class WalletTopupRequestService {
   private view(row: TopupRow): WalletTopup {
     let state: WalletTopup['state'] = 'CREATING';
     if (row.credited_at) state = 'CREDITED';
-    else if (row.provider_status === 'CLOSED') state = 'CLOSED';
+    else if (['CLOSED', 'CANCELLED', 'EXPIRED', 'FAILED'].includes(row.provider_status ?? ''))
+      state = 'CLOSED';
     else if (row.provider_status === 'RECONCILIATION') state = 'RECONCILIATION';
     else if (row.checkout_url) state = 'PENDING_PAYMENT';
+    else if (row.payment_link_id) state = 'RECONCILIATION';
     else if (row.created_at && Date.now() - row.created_at.getTime() > 30_000)
-      state = 'RECONCILIATION';
+      state = 'CHECKOUT_UNAVAILABLE';
     return {
       id: row.id,
       amountVnd: row.amount_vnd,

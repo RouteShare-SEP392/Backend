@@ -17,6 +17,19 @@ const linked = {
   checkout_url: 'https://pay.payos.vn/web/link',
 };
 
+it('distinguishes an unlinked checkout from a payment under reconciliation', async () => {
+  const old = { ...pending, created_at: new Date(Date.now() - 31_000) };
+  const f = fixture([old], [{ ...linked, provider_status: 'RECONCILIATION' }]);
+  await expect(f.service.status('driver', id)).resolves.toMatchObject({
+    state: 'CHECKOUT_UNAVAILABLE',
+    checkoutUrl: null,
+  });
+  await expect(f.service.status('driver', id)).resolves.toMatchObject({
+    state: 'RECONCILIATION',
+  });
+  expect(f.create).not.toHaveBeenCalled();
+});
+
 it('reads the persisted state only for the authenticated owner and requested id', async () => {
   const f = fixture([], [{ ...linked, credited_at: new Date() }]);
   await expect(f.service.status('other-driver', id)).rejects.toThrow(

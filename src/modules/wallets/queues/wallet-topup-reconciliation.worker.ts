@@ -16,7 +16,7 @@ export class WalletTopupReconciliationWorker {
   async checkDue() {
     const rows = await this.db.query(`WITH due AS (
       SELECT id FROM driver_wallet_topups WHERE credited_at IS NULL
-        AND payment_link_id IS NOT NULL AND next_check_at <= now()
+        AND next_check_at <= now()
       ORDER BY next_check_at, id LIMIT 4 FOR UPDATE SKIP LOCKED
     ), claimed AS (
       UPDATE driver_wallet_topups t SET check_attempts = check_attempts + 1,
@@ -40,7 +40,14 @@ export class WalletTopupReconciliationWorker {
             0n,
           ) === BigInt(evidence.amountPaid)
         ) {
-          await this.receipts.recordBatch(evidence.transfers);
+          if (row.payment_link_id) {
+            await this.receipts.recordBatch(evidence.transfers);
+          } else {
+            await this.db.query(
+              "UPDATE driver_wallet_topups SET provider_status = 'RECONCILIATION' WHERE id = $1 AND credited_at IS NULL",
+              [row.id],
+            );
+          }
         } else if (
           evidence.amountPaid > 0 ||
           evidence.transfers.length ||
@@ -49,7 +56,8 @@ export class WalletTopupReconciliationWorker {
           const mismatches = evidence.transfers.filter(
             (transfer) => transfer.amount !== amount,
           );
-          if (mismatches.length) await this.receipts.recordBatch(mismatches);
+          if (row.payment_link_id && mismatches.length)
+            await this.receipts.recordBatch(mismatches);
           await this.db.query(
             `UPDATE driver_wallet_topups SET provider_status = 'RECONCILIATION'
             WHERE id = $1 AND credited_at IS NULL`,
@@ -59,9 +67,9 @@ export class WalletTopupReconciliationWorker {
           ['CANCELLED', 'EXPIRED', 'FAILED'].includes(evidence.status)
         ) {
           await this.db.query(
-            `UPDATE driver_wallet_topups SET provider_status = 'CLOSED', next_check_at = NULL
+            `UPDATE driver_wallet_topups SET provider_status = $2, next_check_at = NULL
             WHERE id = $1 AND credited_at IS NULL AND provider_status IS DISTINCT FROM 'RECONCILIATION'`,
-            [row.id],
+            [row.id, evidence.status],
           );
         }
       } catch {
