@@ -1310,7 +1310,7 @@ input PublishRecurringBatchInput {
 
 type Query {
   myBookingReceipt(attachment: Boolean! = false, download: Boolean! = false, id: ID!): BookingReceiptDocumentView!
-  myWalletHistory(kind: String! = "ALL", limit: Int! = 5, offset: Int! = 0): [WalletHistoryEntry!]!
+  myWalletHistory(bookingId: ID, kind: String! = "ALL", limit: Int! = 5, offset: Int! = 0): [WalletHistoryEntry!]!
   myWalletWithdrawals: [WalletWithdrawal!]!
   myWalletBankAccounts: [WalletBankAccount!]!
   myWalletTopup(id: ID!): WalletTopup!

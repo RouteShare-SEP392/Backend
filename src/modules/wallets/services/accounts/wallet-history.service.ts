@@ -24,6 +24,7 @@ export class WalletHistoryService {
     kind: string,
     offset: number,
     limit: number,
+    bookingId?: string,
   ): Promise<WalletHistoryEntry[]> {
     if (
       !['ALL', 'TOPUP', 'WITHDRAWAL', 'FEE'].includes(kind) ||
@@ -60,9 +61,10 @@ export class WalletHistoryService {
         LEFT JOIN trips t ON t.id = b.trip_id AND t.driver_id = j.driver_id
         WHERE j.driver_id = $1 AND $2 IN ('ALL', 'FEE')
           AND (j.booking_id IS NOT NULL OR j.operation_id LIKE 'booking-fee:%' OR j.operation_id LIKE 'topup-fee:%')
-      ) entries ORDER BY created_at DESC, kind, id DESC LIMIT $3 OFFSET $4
+      ) entries WHERE ($5::uuid IS NULL OR booking_id = $5)
+      ORDER BY created_at DESC, kind, id DESC LIMIT $3 OFFSET $4
     `,
-      [driverId, kind, limit, offset],
+      [driverId, kind, limit, offset, bookingId ?? null],
     );
   }
 }
