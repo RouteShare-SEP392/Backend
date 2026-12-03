@@ -41,25 +41,6 @@ function drawStar(
   doc.closePath().fill(filled ? "#B87615" : "#CDD9D3");
 }
 
-function drawDriver(doc: PDFKit.PDFDocument, x: number, y: number) {
-  doc.save().translate(x, y);
-  doc.circle(0, 0, 14).fill("#DCEFE6");
-  doc.path("M-9 9Q-8 3 0 3Q8 3 9 9Q0 14-9 9Z").fill("#498F77");
-  doc.roundedRect(-2, 1, 4, 5, 2).fill("#E4A376");
-  doc.ellipse(0, -3, 6.5, 7).fill("#4A2F25");
-  doc.path("M-5 -5Q0-5 3-8Q6-5 5-1Q4 4 0 4Q-4 4-5-1Z").fill("#F3C49D");
-  doc.circle(-2.2, -2.5, 0.55).fill("#4A2F25");
-  doc.circle(2.2, -2.5, 0.55).fill("#4A2F25");
-  doc.path("M-2.3-.2Q0 2.6 2.3-.2Q0 .4-2.3-.2Z").fill("#A4513A");
-  doc.path("M-6.3-5.6Q-6.4-11.7 0-11.7Q5.8-11.7 6.3-6.2L-6.3-5.6Z").fill(green);
-  doc.path("M-6.3-6.3Q-.4-7.7 7.4-6.3Q9.3-5.7 7.5-5Q.5-5.4-6.3-5Z").fill("#347C64");
-  doc.circle(0, 8, 4).lineWidth(1.5).fillAndStroke("#DCEFE6", green);
-  doc.path("M-3 7L0 8.5L3 7M0 8.5V11").lineWidth(1).stroke(green);
-  doc.circle(-4, 7.3, 1).fill("#F3C49D");
-  doc.circle(4, 7.3, 1).fill("#F3C49D");
-  doc.restore();
-}
-
 function drawDiscount(doc: PDFKit.PDFDocument, x: number, y: number) {
   doc.save().translate(x, y).lineWidth(1).strokeColor(green);
   doc.path("M1 2H8L14 8L8 14L1 7Z").stroke();
@@ -191,7 +172,11 @@ export async function renderBookingReceipt(
   if (snapshot.rating) {
     y += 4;
     ensure(43);
-    drawDriver(doc, x + 14, y + 15);
+    doc.image(join(__dirname, "assets", "receipt-driver.png"), x, y - 1, {
+      fit: [32, 33],
+      align: "center",
+      valign: "center",
+    });
     doc
       .font("bold")
       .fontSize(11)
