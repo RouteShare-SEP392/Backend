@@ -5,13 +5,23 @@ import { Roles } from '../../common/decorators/roles.decorator';
 import { GqlJwtGuard } from '../../common/guards/gql-jwt.guard';
 import { RolesGuard } from '../../common/guards/roles.guard';
 import { UserRole } from '../users/enums/user-role.enum';
-import { FeePeriod, FeePolicy, FeeReport, FeeTopup, FeeWallet } from './driver-fees.dto';
+import { FeePeriod, FeePolicy, FeeReport, FeeTopup, FeeWallet, WalletAuditEntry } from './driver-fees.dto';
 import { DriverFeesService } from './driver-fees.service';
 
 @Resolver()
 @UseGuards(GqlJwtGuard, RolesGuard)
 export class DriverFeesResolver {
   constructor(private readonly fees: DriverFeesService) {}
+
+  @Roles(UserRole.ADMIN)
+  @Query(() => [WalletAuditEntry])
+  adminWalletAudit(
+    @Args('page', {type: () => Int, defaultValue: 1}) page: number,
+    @Args('exceptionsOnly', {defaultValue: false}) exceptionsOnly: boolean,
+    @Args('reference', {defaultValue: ''}) reference: string,
+  ) {
+    return this.fees.walletAudit(page, exceptionsOnly, reference);
+  }
 
   @Roles(UserRole.ADMIN)
   @Query(() => FeePolicy)
@@ -64,6 +74,18 @@ export class DriverFeesResolver {
   @Mutation(() => Int)
   adminSetDriverFeePolicy(@Args('mode', {type: () => Int}) mode: number) {
     return this.fees.policy(mode);
+  }
+
+  @Roles(UserRole.ADMIN)
+  @Mutation(() => ID)
+  adminTransferLegacyDriverFeeBalance(
+    @CurrentUser('id') admin: string,
+    @Args('driverId', {type: () => ID}, ParseUUIDPipe) driver: string,
+    @Args('requestId', {type: () => ID}, ParseUUIDPipe) id: string,
+    @Args('amount') amount: string,
+    @Args('reference') reference: string,
+  ) {
+    return this.fees.transferLegacyBalance(admin, driver, id, amount, reference);
   }
 
   @Roles(UserRole.ADMIN)

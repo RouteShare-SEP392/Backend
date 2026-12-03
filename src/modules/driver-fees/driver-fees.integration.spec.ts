@@ -1,6 +1,7 @@
 import { BookingWalletFeeService } from './services/booking-wallet-fee.service';
 import { AddDriverWalletJournal1795161615000 } from '../../core/database/migrations/1795161615000-AddDriverWalletJournal';
 import { AddWalletFeeReceivables1795161616000 } from '../../core/database/migrations/1795161616000-AddWalletFeeReceivables';
+import { AddWalletPublicationActivation1795161617000 } from '../../core/database/migrations/1795161617000-AddWalletPublicationActivation';
 import { AddPayosWalletTopups1795161619000 } from '../../core/database/migrations/1795161619000-AddPayosWalletTopups';
 import { LinkWalletFeeEntries1795161629000 } from '../../core/database/migrations/1795161629000-LinkWalletFeeEntries';
 import { WalletLedgerService } from '../wallets/services/accounts/wallet-ledger.service';
@@ -16,7 +17,7 @@ import { NotificationDeliveryService } from '../notifications/services/notificat
 
 const port = process.env.TRANSFER_TEST_LOCAL_PORT;
 (port ? it : it.skip)('reconciles top-ups once, charges both receipt methods, and preserves old bookings', async () => {
-  const db = await new DataSource({type:'postgres',host:'127.0.0.1',port:Number(port),username:'p1_test',database:'postgres'}).initialize();
+  const db = await new DataSource({type:'postgres',host:'127.0.0.1',port:Number(port),username:process.env.TRANSFER_TEST_LOCAL_USER ?? 'p1_test',database:'postgres'}).initialize();
   const r = db.createQueryRunner();
   await r.startTransaction();
   try {
@@ -36,6 +37,7 @@ const port = process.env.TRANSFER_TEST_LOCAL_PORT;
     await new CreateDriverFeeWallet1795161614000().up(r);
     await new AddDriverWalletJournal1795161615000().up(r);
     await new AddWalletFeeReceivables1795161616000().up(r);
+    await new AddWalletPublicationActivation1795161617000().up(r);
     await new AddPayosWalletTopups1795161619000().up(r);
     await new LinkWalletFeeEntries1795161629000().up(r);
     const driver = randomUUID(), admin = randomUUID(), trip = randomUUID();
@@ -47,9 +49,9 @@ const port = process.env.TRANSFER_TEST_LOCAL_PORT;
       persist: jest.fn().mockResolvedValue([]), enqueueCreated: jest.fn().mockResolvedValue(undefined),
     } as unknown as NotificationDeliveryService, new BookingWalletFeeService(new WalletLedgerService()));
     const fees = new DriverFeesService(fixture,
-      new ConfigService({DRIVER_FEE_ALLOW_ACTIVATION:'true',DRIVER_FEE_BANK_NAME:'Test Bank',DRIVER_FEE_ACCOUNT_HOLDER:'Test Account',DRIVER_FEE_ACCOUNT_NUMBER:'00000001'}));
-    const dormant = new DriverFeesService({manager:r.manager,query:r.query.bind(r)} as DataSource, new ConfigService({}));
-    await expect(dormant.readPolicy()).resolves.toEqual({publishMode:0,effectiveAt:null});
+      new ConfigService({DRIVER_FEE_ALLOW_ACTIVATION:'true',DRIVER_FEE_BANK_NAME:'Test Bank',DRIVER_FEE_ACCOUNT_HOLDER:'Test Account',DRIVER_FEE_ACCOUNT_NUMBER:'00000001'}), new WalletLedgerService());
+    const dormant = new DriverFeesService(fixture, new ConfigService({}), new WalletLedgerService());
+    await expect(dormant.readPolicy()).resolves.toEqual({publishMode:0,effectiveAt:null,walletActive:false});
     await expect(dormant.policy(0)).rejects.toThrow();
     await expect(dormant.policy(1)).rejects.toThrow();
     await expect(assertDriverFeePublishingAllowed(r.manager,driver)).resolves.toBeUndefined();
