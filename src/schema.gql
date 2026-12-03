@@ -1299,6 +1299,7 @@ input PublishRecurringBatchInput {
 }
 
 type Query {
+  myWalletHistory(kind: String! = "ALL", limit: Int! = 5, offset: Int! = 0): [WalletHistoryEntry!]!
   myWalletWithdrawals: [WalletWithdrawal!]!
   myWalletBankAccounts: [WalletBankAccount!]!
   myWalletTopup(id: ID!): WalletTopup!
@@ -2453,6 +2454,16 @@ type WalletWithdrawal {
   id: ID!
   amountVnd: String!
   status: String!
+}
+
+type WalletHistoryEntry {
+  id: String!
+  kind: String!
+  amountVnd: String!
+  status: String!
+  createdAt: DateTime!
+  reference: String
+  feesVnd: String
 }
 
 type WalletTopup {

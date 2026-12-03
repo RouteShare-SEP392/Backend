@@ -1,0 +1,62 @@
+import { BadRequestException, Injectable } from '@nestjs/common';
+import { Field, ObjectType } from '@nestjs/graphql';
+import { DataSource } from 'typeorm';
+
+@ObjectType()
+export class WalletHistoryEntry {
+  @Field() id: string;
+  @Field() kind: string;
+  @Field() amountVnd: string;
+  @Field() status: string;
+  @Field() createdAt: Date;
+  @Field(() => String, { nullable: true }) reference: string | null;
+  @Field(() => String, { nullable: true }) feesVnd: string | null;
+}
+
+@Injectable()
+export class WalletHistoryService {
+  constructor(private readonly db: DataSource) {}
+
+  list(
+    driverId: string,
+    kind: string,
+    offset: number,
+    limit: number,
+  ): Promise<WalletHistoryEntry[]> {
+    if (
+      !['ALL', 'TOPUP', 'WITHDRAWAL', 'FEE'].includes(kind) ||
+      offset < 0 ||
+      limit < 1 ||
+      limit > 30
+    ) {
+      throw new BadRequestException('Bộ lọc giao dịch không hợp lệ.');
+    }
+    return this.db.query(
+      `
+      SELECT id, kind, amount AS "amountVnd", status, created_at AS "createdAt",
+        reference, fees AS "feesVnd"
+      FROM (
+        SELECT t.id::text, 'TOPUP' AS kind, t.amount_vnd::text AS amount,
+          CASE WHEN t.credited_at IS NOT NULL THEN 'CREDITED'
+            WHEN t.provider_status IS NOT NULL THEN t.provider_status
+            WHEN t.checkout_url IS NOT NULL THEN 'PENDING_PAYMENT'
+            WHEN t.created_at < now() - interval '30 seconds' THEN 'CHECKOUT_UNAVAILABLE'
+            ELSE 'CREATING' END AS status, t.created_at, t.order_code::text AS reference,
+          CASE WHEN t.credited_at IS NOT NULL THEN
+            (SELECT COALESCE(-sum(j.available_delta_vnd), 0)::text FROM driver_wallet_journal j
+             WHERE j.driver_id = $1 AND j.operation_id LIKE 'topup-fee:' || t.id::text || ':%')
+          END AS fees
+        FROM driver_wallet_topups t WHERE t.driver_id = $1 AND $2 IN ('ALL', 'TOPUP')
+        UNION ALL
+        SELECT id::text, 'WITHDRAWAL', amount_vnd::text, status, created_at, id::text, NULL
+        FROM driver_wallet_withdrawals WHERE driver_id = $1 AND $2 IN ('ALL', 'WITHDRAWAL')
+        UNION ALL
+        SELECT operation_id, 'FEE', (-available_delta_vnd)::text, 'SUCCEEDED', created_at, NULL, NULL
+        FROM driver_wallet_journal WHERE driver_id = $1 AND $2 IN ('ALL', 'FEE')
+          AND (operation_id LIKE 'booking-fee:%' OR operation_id LIKE 'topup-fee:%')
+      ) entries ORDER BY created_at DESC, kind, id DESC LIMIT $3 OFFSET $4
+    `,
+      [driverId, kind, limit, offset],
+    );
+  }
+}

@@ -3,7 +3,11 @@ import { ConfigService } from '@nestjs/config';
 import { WalletWorkScheduler } from './queues/wallet-work.processor';
 import { WalletWithdrawal } from './dto/wallet-withdrawal.dto';
 import { WalletWithdrawalRequestService } from './services/payouts/wallet-withdrawal-request.service';
-import { Args, ID, Mutation, Query, Resolver } from '@nestjs/graphql';
+import {
+  WalletHistoryEntry,
+  WalletHistoryService,
+} from './services/accounts/wallet-history.service';
+import { Args, ID, Int, Mutation, Query, Resolver } from '@nestjs/graphql';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import { GqlJwtGuard } from '../../common/guards/gql-jwt.guard';
 import { WalletBankAccount } from './dto/wallet-bank-account.dto';
@@ -21,9 +25,20 @@ export class WalletsResolver {
     private readonly topups: WalletTopupRequestService,
     private readonly bankAccounts: WalletBankAccountService,
     private readonly withdrawals: WalletWithdrawalRequestService,
+    private readonly history: WalletHistoryService,
     private readonly config: ConfigService,
     private readonly work: WalletWorkScheduler,
   ) {}
+
+  @Query(() => [WalletHistoryEntry])
+  myWalletHistory(
+    @CurrentUser('id') driverId: string,
+    @Args('kind', { defaultValue: 'ALL' }) kind: string,
+    @Args('offset', { type: () => Int, defaultValue: 0 }) offset: number,
+    @Args('limit', { type: () => Int, defaultValue: 5 }) limit: number,
+  ) {
+    return this.history.list(driverId, kind, offset, limit);
+  }
 
   @Query(() => [WalletWithdrawal])
   myWalletWithdrawals(@CurrentUser('id') driverId: string) {

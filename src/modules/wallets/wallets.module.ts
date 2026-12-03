@@ -1,4 +1,5 @@
 import { Module } from '@nestjs/common';
+import { WalletHistoryService } from './services/accounts/wallet-history.service';
 import { BullModule } from '@nestjs/bullmq';
 import {
   WALLET_WORK_QUEUE,
@@ -30,6 +31,7 @@ import { SettingsModule } from '../settings/settings.module';
   ],
   controllers: [PayosWebhookController],
   providers: [
+    WalletHistoryService,
     WalletLedgerService,
     WalletAccountService,
     WalletsResolver,
