@@ -1,5 +1,10 @@
 import { TripOperationService } from "./trip-operation.service";
 import { TripStatus } from "../../enums/trip-status.enum";
+beforeEach(() => {
+  jest.replaceProperty(process, "env", { ...process.env, NODE_ENV: "production" });
+});
+afterEach(() => jest.restoreAllMocks());
+
 function setup(now = "2026-10-23T02:45:00Z") {
   const trip = {
     id: "trip",
