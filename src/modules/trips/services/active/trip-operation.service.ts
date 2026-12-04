@@ -25,10 +25,6 @@ export class TripOperationService {
     private readonly chatUpdates: ChatUpdatesService,
   ) {}
   async start(driverId: string, tripId: string): Promise<Trip> {
-    if (process.env.NODE_ENV === "production")
-      throw new ConflictException(
-        "Chức năng bắt đầu chuyến chưa được mở trong phiên bản này.",
-      );
     const { trip, created, chatBookingIds } = await this.db.transaction(async (manager) => {
       const repo = manager.getRepository(Trip);
       const trip = await repo.findOne({

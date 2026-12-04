@@ -482,7 +482,7 @@ These decisions supersede earlier published-only approval, pre-pickup cancellati
 
 ### Active-trip slice 1 implementation boundary (23/10/2026)
 - Working-tree implementation adds additive migration 1792972800000, typed active settings, owner-only start, atomic start inbox notifications, strict Redis foreground position/progress, role-authorized active queries, conservative saved-route ETA, active-request approval and passed-pickup rejection, Home entry and map/sheet UI. No routing-provider calls are introduced.
-- Start is restricted to development: the API refuses NODE_ENV=production and the mobile start action is development-only. Slices 2/3 (boarding codes, cancellation after pickup time, absence, dropoff, rest events and finalization) are NOT implemented. Do not use this partial flow for real trips.
+- The original slice restricted start to development. The start-trip hotfix enables the authenticated production mutation with the existing owner check, trip lock, database-time window, idempotent transition and post-commit delivery. Native end-to-end verification is tracked separately from unit coverage.
 - Actual app/cloud database has not been migrated. Local disposable PostgreSQL verified additive changes, legacy-row preservation, admin-value preservation, the PICKUP_PASSED constraint and non-lossy downgrade protection. Android/iOS two-device GPS/push acceptance remains unperformed.
 - Runtime implemented settings and planned settings are tracked in Backend/docs/system-settings-catalog.md. The existing published-only upcoming list remains separate from owner-authorized myActiveTrips.
 
