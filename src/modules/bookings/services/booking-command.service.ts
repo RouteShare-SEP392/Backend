@@ -38,6 +38,7 @@ import {
   minimumAvailableSeats,
 } from "../engines/seat-capacity.engine";
 import { PendingCapacityService } from "./pending-capacity.service";
+import { BookingWalletHoldService } from "../../wallets/services/accounts/booking-wallet-hold.service";
 
 @Injectable()
 export class BookingCommandService {
@@ -49,6 +50,7 @@ export class BookingCommandService {
     private readonly pendingCapacity: PendingCapacityService = new PendingCapacityService(),
     private readonly positions?: TripPositionService,
     private readonly boardingCodes?: BoardingCodeService,
+    private readonly walletHolds?: BookingWalletHoldService,
   ) {}
 
   fingerprint(input: CreateBookingInput): string { return bookingFingerprint(input); }
@@ -388,6 +390,13 @@ export class BookingCommandService {
       booking.cancelledBy = actorId;
     }
     await manager.getRepository(Booking).save(booking);
+    if (
+      status === BookingStatus.REJECTED ||
+      status === BookingStatus.CANCELLED ||
+      status === BookingStatus.EXPIRED
+    ) {
+      await this.walletHolds?.release(manager, booking.id);
+    }
     if (status === BookingStatus.CANCELLED) await closeBookingChat(manager, booking.id, now, 'IMMEDIATE');
     if (status === BookingStatus.CONFIRMED) {
       await this.writer.openConfirmedChat(manager, booking.id, now);

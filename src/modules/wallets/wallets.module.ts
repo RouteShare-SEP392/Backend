@@ -7,6 +7,7 @@ import {
   WalletWorkScheduler,
 } from './queues/wallet-work.processor';
 import { WalletLedgerService } from './services/accounts/wallet-ledger.service';
+import { BookingWalletHoldService } from './services/accounts/booking-wallet-hold.service';
 import { WalletAccountService } from './services/accounts/wallet-account.service';
 import { WalletsResolver } from './wallets.resolver';
 import { PayosPayoutClient } from './services/payos/payos-payout-client.service';
@@ -33,6 +34,7 @@ import { SettingsModule } from '../settings/settings.module';
   providers: [
     WalletHistoryService,
     WalletLedgerService,
+    BookingWalletHoldService,
     WalletAccountService,
     WalletsResolver,
     PayosPayoutClient,
@@ -50,6 +52,6 @@ import { SettingsModule } from '../settings/settings.module';
     WalletWorkProcessor,
     WalletWorkScheduler,
   ],
-  exports: [WalletLedgerService],
+  exports: [WalletLedgerService, BookingWalletHoldService],
 })
 export class WalletsModule {}

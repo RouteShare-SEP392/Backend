@@ -121,3 +121,7 @@ The typed GraphQL field `repeatPassengerDiscountMaxPercent` uses the internal ke
 
 - `walletMinWithdrawalVnd` (`wallet.min_withdrawal_vnd`) defaults to 10,000 VND and accepts integers from 1 through 2147483647. Apply the configured minimum at submission. Later changes apply to new requests.
 - `walletMinPublicationBalanceVnd` (`wallet.min_publication_balance_vnd`) defaults to 50,000 VND and accepts integers from 0 through 2147483647. Exclude pending withdrawals when checking the available balance at publication. Later balance or setting changes preserve existing published trips.
+
+### Booking wallet payment rollout
+
+- `BOOKING_WALLET_TEST_PASSENGER_IDS` is a server deployment setting containing comma-separated test passenger account IDs. An empty or unset value disables new booking wallet quotes and holds. Keep it unset until settlement, release paths, and native acceptance are ready. Existing holds are independent of this setting.

@@ -14,6 +14,7 @@ import { RecurringWorkOutbox } from "./entities/recurring-work-outbox.entity";
 import { TripLifecycleSchedulerService } from "./services/lifecycle/trip-lifecycle-scheduler.service";
 import { TripChangeItineraryService } from "./services/changes/trip-change-itinerary.service";
 import { TripChangeEffectsService } from "./services/changes/trip-change-effects.service";
+import { WalletsModule } from "../wallets/wallets.module";
 import { TripChangeAuditService } from "./services/changes/trip-change-audit.service";
 import { TripChangeAdminResolver } from "./trip-change-admin.resolver";
 import { TripChange } from "./entities/trip-change.entity";
@@ -60,6 +61,7 @@ import { TripLifecycleProcessor } from "./queues/trip-lifecycle.processor";
 
 @Module({
   imports: [
+    WalletsModule,
     TypeOrmModule.forFeature([
       Trip,
       TripStop,

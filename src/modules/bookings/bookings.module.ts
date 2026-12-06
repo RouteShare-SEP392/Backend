@@ -1,4 +1,6 @@
 import { BookingWriterService } from "./services/booking-writer.service";
+import { BookingWalletQuoteService } from "./services/booking-wallet-quote.service";
+import { WalletsModule } from "../wallets/wallets.module";
 import { BullModule } from "@nestjs/bullmq";
 import { BookingReceiptDocumentResolver } from "./booking-receipt-document.resolver";
 import { BookingReceiptDocumentService, BOOKING_RECEIPT_QUEUE } from "./services/receipts/booking-receipt-document.service";
@@ -51,6 +53,7 @@ import { RepeatPassengerPreferencesService } from "./services/repeat-passenger-p
     BullModule.registerQueue({ name: BOOKING_RECEIPT_QUEUE }),
     TripsModule,
     DriverFeesModule,
+    WalletsModule,
     TypeOrmModule.forFeature([
       Booking,
       BookingSegment,
@@ -91,6 +94,7 @@ import { RepeatPassengerPreferencesService } from "./services/repeat-passenger-p
     BookingsResolver,
     BookingCommandService,
     BookingWriterService,
+    BookingWalletQuoteService,
     BookingQueryService,
     DriverTripSummaryService,
     BookingRouteService,

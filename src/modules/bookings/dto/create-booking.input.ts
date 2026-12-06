@@ -1,10 +1,14 @@
 import { Field, ID, InputType, Int } from '@nestjs/graphql';
 import { Type } from 'class-transformer';
-import { IsDate, IsInt, IsString, IsUUID, Max, Min, ValidateIf, ValidateNested } from 'class-validator';
+import { IsDate, IsInt, IsString, IsUUID, Matches, Max, Min, ValidateIf, ValidateNested } from 'class-validator';
 import { LatLngInput } from '../../maps/dto/lat-lng.input';
 
 @InputType()
 export class CreateBookingInput {
+  @Field(() => String, { nullable: true })
+  @ValidateIf((_, value) => value !== undefined && value !== null)
+  @Matches(/^[a-f0-9]{64}$/)
+  walletQuoteReference?: string | null;
   @Field(() => ID) @IsUUID() clientRequestId: string;
   @Field(() => ID) @IsUUID() tripId: string;
   @Field(() => Date) @IsDate() @Type(() => Date) acceptedPickupTime: Date;

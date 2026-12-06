@@ -17,12 +17,14 @@ import {
   vietnamNotificationTime,
 } from "../../../notifications/services/notification-content";
 import { lifecycleNotificationId } from "../../../notifications/utils/lifecycle-notification-id";
+import { BookingWalletHoldService } from "../../../wallets/services/accounts/booking-wallet-hold.service";
 
 @Injectable()
 export class TripChangeEffectsService {
   constructor(
     private readonly delivery: NotificationDeliveryService,
     private readonly redis: RedisService,
+    private readonly walletHolds?: BookingWalletHoldService,
   ) {}
   private async bookingNotice(
     m: EntityManager,
@@ -79,6 +81,7 @@ export class TripChangeEffectsService {
       b.cancellationExplanation = explanation;
 
       await m.save(Booking, b);
+      await this.walletHolds?.release(m, b.id);
       await closeBookingChat(m, b.id, clock, 'IMMEDIATE');
       created.push(
         ...(await this.bookingNotice(
@@ -141,6 +144,7 @@ export class TripChangeEffectsService {
         b.status = BookingStatus.EXPIRED;
         b.transitionVersion += 1;
         await m.save(Booking, b);
+        await this.walletHolds?.release(m, b.id);
         created.push(
           ...(await this.bookingNotice(
             m,

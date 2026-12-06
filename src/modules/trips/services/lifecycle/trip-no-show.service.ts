@@ -18,6 +18,7 @@ import {
 import { TripExpiredEvent } from '../../events/trip-expired.event';
 import { TripNoShowDetectedEvent } from '../../events/trip-no-show.event';
 import { TRIP_NO_SHOW_GRACE_MS } from '../../queues/trip-lifecycle.constants';
+import { BookingWalletHoldService } from '../../../wallets/services/accounts/booking-wallet-hold.service';
 
 
 @Injectable()
@@ -27,6 +28,7 @@ export class TripNoShowService {
     private readonly db: DataSource,
     private readonly delivery: NotificationDeliveryService,
     private readonly violations: DriverViolationService,
+    private readonly walletHolds?: BookingWalletHoldService,
   ) {}
 
   async check(tripId: string): Promise<void> {
@@ -93,6 +95,7 @@ export class TripNoShowService {
           booking.cancellationReason = reason;
         }
         await manager.save(Booking, booking);
+        await this.walletHolds?.release(manager, booking.id);
         if (noShow) await closeBookingChat(manager, booking.id, clock, 'IMMEDIATE');
         const type = noShow ? BOOKING_EVENTS.CANCELLED : BOOKING_EVENTS.EXPIRED;
         notifications.push(

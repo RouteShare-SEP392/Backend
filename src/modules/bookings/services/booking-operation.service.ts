@@ -19,6 +19,7 @@ import { segmentSummary } from "../../notifications/services/notification-conten
 import { BOOKING_EVENTS } from "../events/booking-event.constants";
 import { JourneyFareService } from "./journey-fare.service";
 import { formatRecordedVnd } from "../engines/finalized-fare.engine";
+import { BookingWalletHoldService } from "../../wallets/services/accounts/booking-wallet-hold.service";
 @Injectable()
 export class BookingOperationService {
   constructor(
@@ -27,6 +28,7 @@ export class BookingOperationService {
     private readonly codes: BoardingCodeService,
     private readonly delivery: NotificationDeliveryService,
     private readonly fares?: JourneyFareService,
+    private readonly walletHolds?: BookingWalletHoldService,
   ) {}
   async getCode(actor: string, id: string): Promise<string> {
     return this.db.transaction(async (m) => {
@@ -222,6 +224,7 @@ export class BookingOperationService {
         `UPDATE bookings SET status='CANCELLED',cancelled_at=$2,cancelled_by=$3,cancellation_reason_code='PASSENGER_ABSENCE_REPORTED',cancellation_explanation=$4,fare_status='FINALIZED',base_amount=0,total_amount=0,discount_amount=0,platform_fee=0,driver_earnings=0 WHERE id=$1`,
         [id, c.clock, actor, explanation?.trim() || null],
       );
+      await this.walletHolds?.release(m, id);
       await closeBookingChat(m, id, c.clock, 'IMMEDIATE');
       notices = await this.notify(
         m,

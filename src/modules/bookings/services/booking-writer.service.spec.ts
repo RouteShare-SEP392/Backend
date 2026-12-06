@@ -9,7 +9,7 @@ const input = {
   pickupLabel:'A',dropoffLabel:'B',pickupTripLegId:'leg',dropoffTripLegId:'leg',pickupFraction:'0',dropoffFraction:'1',
   seatsBooked:2,acceptedPickupTime:at,
 };
-function fixture(instant = false, rate = 0) {
+function fixture(instant = false, rate = 0, availableVnd = '90000') {
   let saved: Record<string,unknown> | null = null;
   const trip = {id:'trip',driverId:'driver',status:'PUBLISHED',totalSeatsOffered:3,isInstantBooking:instant};
   const manager = {
@@ -18,7 +18,8 @@ function fixture(instant = false, rate = 0) {
       find: async () => [], create: (v) => v,
       save: async (v) => { if (type === Booking) {Object.assign(v,{id:'booking'});saved = v;return v;} return v; },
     }),
-    query: async (sql: string) => sql.includes('driver_passenger_preferences') ? [{discount_percent:rate}] :
+    query: async (sql: string) => sql.includes('SELECT available_vnd FROM driver_wallets') ? [{available_vnd:availableVnd}] :
+      sql.includes('driver_passenger_preferences') ? [{discount_percent:rate}] :
       sql.includes('FROM conduct_decisions') ? [{delta:0}] :
       sql.includes('clock_timestamp') ? [{now:new Date('2029-12-31')}] :
       sql.includes('cost_per_km') ? [{id:'leg',distance_meters:1000,cost_per_km:'1200'}] :
@@ -30,8 +31,29 @@ function fixture(instant = false, rate = 0) {
     spans:[{tripLegId:'leg',startFraction:'0',endFraction:'1'}],
   })};
   const notices = {persistForBoth: async (_m,work) => [{id:'notice',recipientId:'passenger',bookingId:work.bookingId,title:'Đặt chỗ',body:'Chặng A → B'}]};
-  return {manager,notices,writer:new BookingWriterService(routes as never,notices as never,{rejectUnfillable:async()=>[]} as never,{getAppSettings:async()=>({repeatPassengerDiscountMaxPercent:30})} as never)};
+  const reserve = jest.fn();
+  const quote = jest.fn().mockResolvedValue({ reference: 'quote', maximumVnd: '90000' });
+  return {manager,notices,reserve,quote,writer:new BookingWriterService(routes as never,notices as never,{rejectUnfillable:async()=>[]} as never,{getAppSettings:async()=>({repeatPassengerDiscountMaxPercent:30})} as never,{quote} as never,{reserve} as never)};
 }
+it('reserves the consented wallet maximum when creating a manual request and replays once', async () => {
+  const { writer, manager, reserve } = fixture();
+  const accepted = { ...input, walletQuoteReference: 'quote' };
+  const first = await writer.create(manager as never, 'passenger', accepted, { kind: 'ORDINARY' });
+  expect(first.booking.status).toBe('PENDING');
+  expect(reserve).toHaveBeenCalledWith(manager, 'booking', 'passenger', 90000n);
+  await writer.create(manager as never, 'passenger', accepted, { kind: 'ORDINARY' });
+  expect(reserve).toHaveBeenCalledTimes(1);
+});
+
+it('returns the shortfall without reserving when available funds have changed', async () => {
+  const { writer, manager, reserve } = fixture(true, 0, '70000');
+  await expect(writer.create(manager as never, 'passenger', {
+    ...input, walletQuoteReference: 'quote',
+  }, { kind: 'ORDINARY' })).rejects.toMatchObject({
+    response: { code: 'BOOKING_WALLET_INSUFFICIENT_FUNDS', shortfallVnd: '20000' },
+  });
+  expect(reserve).not.toHaveBeenCalled();
+});
 it('requires the current discount to be accepted and preserves it on replay', async () => {
   const {writer,manager} = fixture(false, 15);
   await expect(writer.create(manager as never,'passenger',input as never,{kind:'ORDINARY'}))

@@ -7,12 +7,17 @@ import { Booking } from '../entities/booking.entity';
 import { BookingStatus } from '../enums/booking-status.enum';
 import { BookingRejectionReason } from '../enums/booking-rejection-reason.enum';
 import { LegSpan, minimumAvailableSeats } from '../engines/seat-capacity.engine';
+import { BookingWalletHoldService } from '../../wallets/services/accounts/booking-wallet-hold.service';
 
 @Injectable()
 export class PendingCapacityService {
+  constructor(private readonly walletHolds?: BookingWalletHoldService) {}
   async rejectUnfillable(manager: EntityManager, trip: Trip, now = new Date()): Promise<Booking[]> {
     const repository = manager.getRepository(Booking);
-    const pending = await repository.find({where: {tripId: trip.id, status: BookingStatus.PENDING}});
+    const pending = await repository.find({
+      where: {tripId: trip.id, status: BookingStatus.PENDING},
+      order: { passengerId: 'ASC', id: 'ASC' },
+    });
     if (!pending.length) return [];
     const rows: Array<{booking_id: string; trip_leg_id: string; start_fraction: string;
       end_fraction: string; seats_booked: number; status: BookingStatus}> = await manager.query(`
@@ -40,6 +45,7 @@ export class PendingCapacityService {
       booking.driverRejectionExplanation = null;
       booking.transitionVersion += 1;
       await repository.save(booking);
+      await this.walletHolds?.release(manager, booking.id);
       rejected.push(booking);
     }
     return rejected;
