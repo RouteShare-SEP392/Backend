@@ -1,8 +1,10 @@
 import { Field, Float, ID, Int, ObjectType } from '@nestjs/graphql';
 import { Trip } from '../entities/trip.entity';
+import { EstimatedFareDetails } from '../../bookings/dto/estimated-fare-details.dto';
 
 @ObjectType()
 export class TripSearchMatch {
+  @Field(() => EstimatedFareDetails, { nullable: true }) estimatedFareDetails?: EstimatedFareDetails;
   @Field(() => String, { nullable: true }) originalEstimatedTotalAmount?: string;
   @Field(() => String, { nullable: true }) estimatedTotalAmount?: string;
   @Field(() => Int, { nullable: true }) repeatPassengerDiscountPercent?: number;

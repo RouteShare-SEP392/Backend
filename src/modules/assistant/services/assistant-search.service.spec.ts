@@ -1,4 +1,5 @@
 import { AssistantSearchService } from './assistant-search.service';
+import { estimateFareDetails } from '../../bookings/engines/repeat-passenger-discount.engine';
 
 describe('AssistantSearchService', () => {
   const now = Date.parse('2026-11-25T01:00:00Z');
@@ -11,8 +12,10 @@ describe('AssistantSearchService', () => {
       searchPlaces: jest.fn().mockResolvedValue([pickup, { ...pickup, placeId: 'other', label: 'Phường Bến Thành' }]),
       getPlaceDetail: jest.fn(),
     };
+    const fare = estimateFareDetails('17400.00', 10, '10');
     const hits = ['first', 'second'].map(id => ({
       trip: { id }, plannedPickupTime: new Date(now), availableSeatsOnSegment: 2,
+      ...(id === 'first' ? fare : {}),
     }));
     const trips = { search: jest.fn().mockResolvedValue(hits) };
     const service = new AssistantSearchService(geocoding as never, trips as never, { createLoader: jest.fn() } as never);
@@ -24,6 +27,12 @@ describe('AssistantSearchService', () => {
     expect(await service.select(state, first.choiceId!, pickup.placeId)).toBe(true);
     const result = await service.progress('owner', draft, state, now);
     expect(result.results?.map(match => match.tripId)).toEqual(['first', 'second']);
+    expect(result.results?.[0]).toMatchObject({
+      estimatedTotalAmount: fare.estimatedTotalAmount,
+      estimatedFareDetails: fare.estimatedFareDetails,
+      repeatPassengerDiscountPercent: 10,
+    });
+    expect(result.results?.[1].estimatedFareDetails).toBeUndefined();
     expect(trips.search).toHaveBeenCalledWith(expect.objectContaining({
       origin: { latitude: 10.77, longitude: 106.69 },
       departureTime: new Date('2026-11-26T01:00:00Z'), seatsNeeded: 2,

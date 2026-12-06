@@ -5,6 +5,30 @@ import { resolveSettings } from '../../../settings/settings.registry';
 const defaultSettings = () => resolveSettings([]);
 
 describe('TripSearchService interval availability', () => {
+  it('quotes the matched interval using the saved 25% fee and pricing distance', async () => {
+    const departureTime = new Date(Date.now() + 3600000);
+    const trip = { id: 'trip', totalSeatsOffered: 3, platformFeePercentSnapshot: '25.00' };
+    const pickup = { tripLegId: 'leg', sequenceOrder: 0, fraction: '0.2', latitude: 10,
+      longitude: 106, distanceMeters: 0, plannedAt: departureTime };
+    const dataSource = {
+      getRepository: (entity: { name: string }) => ({ find: async () => entity.name === 'Trip'
+        ? [trip] : [{ id: 'leg', tripId: trip.id, sequenceOrder: 0 }] }),
+      query: jest.fn(async (sql: string) => sql.includes('SELECT totals.*')
+        ? [{ trip_id: trip.id, base: '10000.00', saved: 0, distance_meters: 10000, cost_per_km: '1000.00' }]
+        : []),
+    };
+    const service = new TripSearchService(dataSource as never,
+      { getAppSettings: async () => defaultSettings() } as never,
+      { findCandidates: async () => [{ tripId: trip.id, pickup, dropoff: { ...pickup, fraction: '0.7' } }] } as never);
+
+    const [match] = await service.search({ departureTime, seatsNeeded: 2,
+      origin: { latitude: 10, longitude: 106 }, destination: { latitude: 10, longitude: 106.1 } }, 'passenger');
+    expect(match).toMatchObject({
+      estimatedTotalAmount: '12500.00',
+      estimatedFareDetails: { distanceMeters: 10000, costPerKm: '1000.00',
+        baseAmount: '10000.00', platformFeePercent: '25.00', platformFee: '2500.00' },
+    });
+  });
   it('preserves an alternative passage until recurring priority admission is checked',async()=>{
     const trip={id:'trip',status:TripStatus.PUBLISHED,totalSeatsOffered:3};
     const position=(fraction:string)=>({tripLegId:'leg',sequenceOrder:0,fraction,latitude:10,longitude:106,distanceMeters:100,plannedAt:new Date(Date.now()+3600000)});

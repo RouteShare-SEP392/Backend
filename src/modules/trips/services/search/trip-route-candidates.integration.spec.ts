@@ -1,6 +1,9 @@
 import { DataSource } from 'typeorm';
 import { CreateBookingFoundation1792454400000 } from '../../../../core/database/migrations/1792454400000-CreateBookingFoundation';
 import { TripRouteCandidatesService } from './trip-route-candidates.service';
+import { attachSearchFares } from './trip-search-fares';
+import { estimateBookingFare } from '../../../bookings/engines/estimated-fare.engine';
+import { projectSavedPositions } from './trip-route-position-query';
 
 const url = process.env.BOOKING_TEST_DATABASE_URL;
 const local = url && ['127.0.0.1','localhost'].includes(new URL(url).hostname) && new URL(url).pathname === '/routes_check';
@@ -25,7 +28,8 @@ describeLocal('booking foundation on disposable local PostGIS', () => {
       CREATE TABLE trips(id uuid PRIMARY KEY,vehicle_id uuid,status text,departure_time timestamptz,estimated_arrival_time timestamptz,total_seats_offered int,driver_id uuid);
       CREATE TABLE trip_stops(id uuid PRIMARY KEY,trip_id uuid,sequence_order int,planned_departure_time timestamptz);
       CREATE TABLE trip_route_legs(id uuid PRIMARY KEY,trip_id uuid,sequence_order int,distance_meters int,duration_seconds int,geometry geometry(LineString,4326));
-      CREATE TABLE trip_pricing(trip_id uuid,base_cost_per_km numeric(10,2));`);
+      CREATE TABLE trip_pricing(trip_id uuid,base_cost_per_km numeric(10,2));
+      CREATE TABLE driver_passenger_preferences(driver_id uuid,passenger_id uuid,discount_percent integer,is_active boolean);`);
     await db.query(`INSERT INTO users VALUES ($1)`, [userId]);
     await db.query(`INSERT INTO vehicles VALUES ($1,'CAR_4_SEATS')`, [vehicleId]);
     await db.query(`INSERT INTO trips VALUES ($1,$2,'PUBLISHED',now()+interval '1 hour',now()+interval '5 hours',3)`, [tripId,vehicleId]);
@@ -36,6 +40,26 @@ describeLocal('booking foundation on disposable local PostGIS', () => {
     await runner.connect();
     try { await new CreateBookingFoundation1792454400000().up(runner); }
     finally { await runner.release(); }
+  });
+
+  it('prices a partial route for two seats at the saved 25% rate, matching the booking calculator', async () => {
+    const [{ id }] = await db.query('SELECT id FROM trip_legs WHERE trip_id=$1', [tripId]);
+    await db.query(`UPDATE trip_route_legs SET geometry=ST_GeomFromText('LINESTRING(0 0,0.01 0)',4326) WHERE id=$1`, [routeId]);
+    await db.query('UPDATE trip_legs SET distance_meters=20000,cost_per_km=1000 WHERE id=$1', [id]);
+    try {
+      const interval = { tripLegId: id, startFraction: '0.25', endFraction: '0.75' };
+      const match = { trip: { id: tripId, platformFeePercentSnapshot: '25.00' } };
+      await attachSearchFares(db, [match as never], new Map([[tripId, [interval]]]), 2, 30, userId);
+      const base = await estimateBookingFare(db.manager, [{ ...interval, distanceMeters: 20000, costPerKm: '1000.00' }], [], 2);
+      expect(base).toBe('10000.00');
+      expect(match).toMatchObject({ estimatedTotalAmount: '12500.00', estimatedFareDetails: {
+        baseAmount: base, platformFee: '2500.00', platformFeePercent: '25.00', costPerKm: '1000.00',
+      } });
+      expect((match as { estimatedFareDetails?: { distanceMeters: number } }).estimatedFareDetails?.distanceMeters).toBeCloseTo(10000);
+    } finally {
+      await db.query(`UPDATE trip_route_legs SET geometry=ST_GeomFromText('LINESTRING(0 0,1 1,0 1,1 0)',4326) WHERE id=$1`, [routeId]);
+      await db.query('UPDATE trip_legs SET distance_meters=400000,cost_per_km=1200 WHERE id=$1', [id]);
+    }
   });
 
   afterAll(async () => {
@@ -74,6 +98,14 @@ describeLocal('booking foundation on disposable local PostGIS', () => {
       const pairs = await new TripRouteCandidatesService(db).findCandidates({ origin: { longitude: .5, latitude: .5 }, destination: { longitude: .9, latitude: .109 } } as any,
         1000,2000,new Date(Date.now()),new Date(Date.now()+6*3600000));
       expect(new Set(pairs.filter(pair => pair.tripId === tripId).map(pair => pair.pickup.fraction)).size).toBe(2);
+      for (const pair of pairs) {
+        const saved = await projectSavedPositions(db.manager, tripId, [
+          { key: 'pickup', legId: pair.pickup.tripLegId, hint: pair.pickup.fraction, longitude: .5, latitude: .5 },
+          { key: 'dropoff', legId: pair.dropoff.tripLegId, hint: pair.dropoff.fraction, longitude: .9, latitude: .109 },
+        ], 2000);
+        expect(saved.get('pickup')).toMatchObject({ fraction: pair.pickup.fraction, plannedAt: pair.pickup.plannedAt });
+        expect(saved.get('dropoff')).toMatchObject({ fraction: pair.dropoff.fraction, plannedAt: pair.dropoff.plannedAt });
+      }
     } finally {
       await db.query(`UPDATE trip_route_legs SET geometry=ST_GeomFromText('LINESTRING(0 0,1 1,0 1,1 0)',4326) WHERE id=$1`, [routeId]);
     }

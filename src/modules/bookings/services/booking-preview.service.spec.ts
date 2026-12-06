@@ -28,6 +28,38 @@ describe('BookingPreviewService', () => {
     longitude: 106, latitude: 10, plannedAt: new Date('2030-01-01T01:00:00Z')},
   dropoff: {tripLegId: 'bc', sequenceOrder: 1, fraction: '0.500000000',
     longitude: 107, latitude: 11, plannedAt: new Date('2030-01-01T02:00:00Z')}};
+  it('preserves the quoted passage and rejects stale positions without choosing an alternative', async () => {
+    const searchPassage = {
+      pickupTripLegId: 'ab', pickupFraction: '0.5', dropoffTripLegId: 'bc', dropoffFraction: '0.5',
+    };
+    const position = (key: string, point: typeof pair.pickup) => ({
+      key, id: point.tripLegId, sequence_order: point.sequenceOrder, fraction: point.fraction,
+      planned_at: point.plannedAt, latitude: point.latitude, longitude: point.longitude, distance_meters: 0,
+    });
+    const positions = [position('pickup', pair.pickup), position('dropoff', pair.dropoff)];
+    const query = jest.fn(async (sql: string) => {
+      if (sql.includes('ranked WHERE rank=1')) return positions;
+      if (sql.includes('clock_timestamp')) return [{ now: new Date('2029-01-01') }];
+      if (sql.includes('ST_AsGeoJSON')) return [];
+      if (sql.includes('ST_LineSubstring')) return [{ distance_meters: 500 }];
+      if (sql.includes('FROM trip_legs')) return ['ab', 'bc'].map((id, sequence_order) => ({
+        id, sequence_order, distance_meters: 1000, cost_per_km: '1000',
+      }));
+      return [];
+    });
+    const db = { query, manager: { query }, getRepository: () => ({ findOne: async () => ({
+      id: 'trip', status: 'PUBLISHED', totalSeatsOffered: 3, driverId: 'driver', platformFeePercentSnapshot: '25',
+    }) }) };
+    const candidates = { findForTripCandidates: jest.fn() };
+    const settings = { getAppSettings: async () => ({ maxSearchRadiusMeters: 5000 }) };
+    const service = new BookingPreviewService(db as never, candidates as never, settings as never);
+    await expect(service.preview('passenger', { ...input, seatsBooked: 2, searchPassage })).resolves.toMatchObject({
+      pickupTripLegId: 'ab', dropoffTripLegId: 'bc', seatsBooked: 2, estimatedTotalAmount: '1300.00',
+    });
+    positions[0].fraction = '0.51';
+    await expect(service.preview('passenger', { ...input, searchPassage })).rejects.toBeInstanceOf(ConflictException);
+    expect(candidates.findForTripCandidates).not.toHaveBeenCalled();
+  });
   it('returns snapped route positions, interval seats and estimated fare without writing', async () => {
     const query = jest.fn(async (sql: string) => sql.includes('clock_timestamp') ? [{now: new Date('2029-01-01')}]
       : sql.includes('ST_AsGeoJSON') ? [{geometry: {coordinates: [[106,10],[106.5,10.5]]}, distance_meters: 420},

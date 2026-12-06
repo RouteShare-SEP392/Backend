@@ -1,5 +1,5 @@
 import { DataSource } from "typeorm";
-import { discountedEstimate, effectiveRepeatPassengerRate } from "../../../bookings/engines/repeat-passenger-discount.engine";
+import { estimateFareDetails, effectiveRepeatPassengerRate } from "../../../bookings/engines/repeat-passenger-discount.engine";
 import { LegSpan } from "../../../bookings/engines/seat-capacity.engine";
 import { TripSearchMatch } from "../../dto/trip-search-match.dto";
 
@@ -12,7 +12,7 @@ export async function attachSearchFares(
   passengerId: string,
 ) {
   if (!matches.length) return;
-  const rows: Array<{ trip_id: string; base: string; saved: number }> = await database.query(
+  const rows: Array<{ trip_id: string; base: string; saved: number; distance_meters?: number; cost_per_km?: string }> = await database.query(
     `WITH spans AS (
        SELECT * FROM jsonb_to_recordset($1::jsonb)
          AS s(trip_id uuid, leg_id uuid, lo numeric, hi numeric)
@@ -35,19 +35,24 @@ export async function attachSearchFares(
        SELECT *, lead(at) OVER (PARTITION BY trip_id, leg_id ORDER BY at) AS next
        FROM boundaries
      ), totals AS (
-       SELECT s.trip_id, round(sum((l.distance_meters * l.cost_per_km *
-         ST_Length(ST_LineSubstring(r.geometry, s.at::float8, s.next::float8)::geography) /
-         NULLIF(ST_Length(r.geometry::geography), 0) / 1000 *
-         $2::numeric / ($2::numeric + coalesce(seats.count, 0)))::numeric), 2) AS base
+        SELECT s.trip_id,
+          round(sum((segment.meters * l.cost_per_km / 1000 *
+            $2::numeric / ($2::numeric + coalesce(seats.count, 0)))::numeric), 2) AS base,
+          sum(segment.meters) AS distance_meters,
+          CASE WHEN min(l.cost_per_km) = max(l.cost_per_km) THEN min(l.cost_per_km) END AS cost_per_km
        FROM slices s JOIN trip_legs l ON l.id = s.leg_id
-       JOIN trip_route_legs r ON r.id = l.route_leg_id
+        JOIN trip_route_legs r ON r.id = l.route_leg_id
+        CROSS JOIN LATERAL (SELECT l.distance_meters *
+          ST_Length(ST_LineSubstring(r.geometry, s.at::float8, s.next::float8)::geography) /
+          NULLIF(ST_Length(r.geometry::geography), 0) AS meters) segment
        LEFT JOIN LATERAL (
          SELECT sum(o.seats_booked) AS count FROM occupied o
          WHERE o.trip_leg_id = s.leg_id AND o.start_fraction < s.next AND o.end_fraction > s.at
        ) seats ON true
-       WHERE s.next IS NOT NULL GROUP BY s.trip_id
+        WHERE s.next IS NOT NULL GROUP BY s.trip_id
+        HAVING count(segment.meters) = count(*)
      )
-     SELECT totals.trip_id, totals.base, coalesce(p.discount_percent, 0) AS saved
+      SELECT totals.*, coalesce(p.discount_percent, 0) AS saved
      FROM totals JOIN trips t ON t.id = totals.trip_id
      LEFT JOIN driver_passenger_preferences p
        ON p.driver_id = t.driver_id AND p.passenger_id = $3 AND p.is_active`,
@@ -61,8 +66,13 @@ export async function attachSearchFares(
     if (!row || row.base == null) continue;
     const fee = match.trip.platformFeePercentSnapshot ?? "10";
     const rate = effectiveRepeatPassengerRate(row.saved, cap, fee);
-    match.originalEstimatedTotalAmount = discountedEstimate(row.base, 0, fee);
-    match.estimatedTotalAmount = discountedEstimate(row.base, rate, fee);
-    match.repeatPassengerDiscountPercent = rate;
+    const fare = estimateFareDetails(row.base, rate, fee);
+    Object.assign(match, fare, {
+      estimatedFareDetails: {
+        ...fare.estimatedFareDetails,
+        distanceMeters: row.distance_meters,
+        costPerKm: row.cost_per_km,
+      },
+    });
   }
 }

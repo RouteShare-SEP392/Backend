@@ -1,7 +1,9 @@
 import { Field, Float, ID, Int, ObjectType } from '@nestjs/graphql';
+import { EstimatedFareDetails } from './estimated-fare-details.dto';
 
 @ObjectType()
 export class BookingPreviewDto {
+  @Field(() => EstimatedFareDetails, { nullable: true }) estimatedFareDetails?: EstimatedFareDetails;
   @Field(() => Float, { nullable: true }) segmentDistanceMeters: number | null;
   @Field(() => String, { nullable: true }) segmentPolyline?: string | null;
   @Field(() => ID) tripId: string;
