@@ -27,6 +27,7 @@ interface Notice {
   recurring_template_id?: string;
   recurring_management_id?: string;
   support_case_id?: string;
+  wallet_owner_id?: string;
   recurring_enrollment_id?: string;
   bookingStatus?: string;
   tripStatus: string;
@@ -158,7 +159,9 @@ export class NotificationPushOutboxService {
         try {
           const [result] = await this.push.sendToTokens([attempt.token], {
             title: notice.title,
-            body: notice.body,
+            body: notice.notification_type.startsWith('wallet.')
+              ? 'Mở RouteShare để xem chi tiết giao dịch ví.'
+              : notice.body.split(' Đã giải phóng khoản giữ ')[0],
             data: {
               notificationId: outboxId,
                ...(['conduct.passenger', 'conduct.driver'].includes(notice.notification_type) || isChatNotice(notice.notification_type)
@@ -166,7 +169,8 @@ export class NotificationPushOutboxService {
                 : {}),
               ...notificationSubject({bookingId: notice.booking_id, tripId: notice.trip_id,
                 recurringManagementId: notice.recurring_management_id, recurringTemplateId: notice.recurring_template_id,
-                recurringEnrollmentId: notice.recurring_enrollment_id, supportCaseId: notice.support_case_id}),
+                recurringEnrollmentId: notice.recurring_enrollment_id, supportCaseId: notice.support_case_id,
+                walletOwnerId: notice.wallet_owner_id}),
             },
           });
           status = result?.status ?? "transient";

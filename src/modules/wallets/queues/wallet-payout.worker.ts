@@ -4,6 +4,7 @@ import { DataSource } from 'typeorm';
 import { WalletLedgerService } from '../services/accounts/wallet-ledger.service';
 import { PayosPayoutClient } from '../services/payos/payos-payout-client.service';
 import { confirmedPayoutTransfer } from '../services/payouts/payout-evidence.service';
+import { WalletBalanceNotificationService } from '../services/accounts/wallet-balance-notification.service';
 
 interface Withdrawal {
   id: string;
@@ -25,6 +26,7 @@ export class WalletPayoutWorker {
     private readonly config: ConfigService,
     private readonly payos: PayosPayoutClient,
     private readonly ledger: WalletLedgerService,
+    private readonly walletNotices?: WalletBalanceNotificationService,
   ) {}
 
   async checkDue() {
@@ -119,7 +121,7 @@ export class WalletPayoutWorker {
     failed: boolean,
   ) {
     const amount = BigInt(row.amount_vnd);
-    await this.db.transaction(async (manager) => {
+    const notices = await this.db.transaction(async (manager) => {
       await manager.query(
         'SELECT driver_id FROM driver_wallets WHERE driver_id = $1 FOR UPDATE',
         [row.driver_id],
@@ -135,13 +137,13 @@ export class WalletPayoutWorker {
         (!payoutId && current.submission_started)
       )
         return;
-      if (bankReference || failed) {
-        await this.ledger.apply(manager, row.driver_id, {
+      const balance = bankReference || failed
+        ? await this.ledger.apply(manager, row.driver_id, {
           operationId: `withdrawal-settle:${row.id}`,
           availableDeltaVnd: bankReference ? 0n : amount,
           heldDeltaVnd: -amount,
-        });
-      }
+        })
+        : null;
       await manager.query(
         `UPDATE driver_wallet_withdrawals SET provider_payout_id = $2,
         status = $3, bank_reference = $4,
@@ -154,6 +156,14 @@ export class WalletPayoutWorker {
           bankReference,
         ],
       );
+      if (this.walletNotices && balance) {
+        return this.walletNotices.persist(
+          manager, row.driver_id, row.id,
+          bankReference ? 'wallet.withdrawal_succeeded' : 'wallet.withdrawal_released',
+          amount, balance.availableVnd,
+        );
+      }
     });
+    if (notices) await this.walletNotices?.enqueue(notices);
   }
 }

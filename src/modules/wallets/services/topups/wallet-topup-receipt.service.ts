@@ -3,6 +3,7 @@ import { ConfigService } from '@nestjs/config';
 import { DataSource, EntityManager } from 'typeorm';
 import type { CollectionWebhook } from '../payos/payos-collection-client.service';
 import { WalletLedgerService } from '../accounts/wallet-ledger.service';
+import { WalletBalanceNotificationService } from '../accounts/wallet-balance-notification.service';
 
 type TopupTransferResult =
   'CREDITED' | 'DUPLICATE' | 'RECONCILIATION' | 'IGNORED';
@@ -13,6 +14,7 @@ export class WalletTopupReceiptService {
     private readonly db: DataSource,
     private readonly ledger: WalletLedgerService,
     private readonly config: ConfigService,
+    private readonly walletNotices?: WalletBalanceNotificationService,
   ) {}
 
   async record(transfer: CollectionWebhook): Promise<TopupTransferResult> {
@@ -90,7 +92,7 @@ export class WalletTopupReceiptService {
 
     const driverId = topup.driver_id;
     const operationId = `topup:${topup.id}`;
-    await this.ledger.apply(manager, driverId, {
+    let balance = await this.ledger.apply(manager, driverId, {
       operationId,
       availableDeltaVnd: amount,
       heldDeltaVnd: 0n,
@@ -107,7 +109,7 @@ export class WalletTopupReceiptService {
       if (credited === 0n) break;
       const remaining = BigInt(debt.remaining_vnd);
       const applied = remaining < credited ? remaining : credited;
-      await this.ledger.apply(manager, driverId, {
+      balance = await this.ledger.apply(manager, driverId, {
         operationId: `topup-fee:${topup.id}:${debt.booking_id}`,
         bookingId: debt.booking_id,
         topupId: topup.id,
@@ -125,6 +127,9 @@ export class WalletTopupReceiptService {
       'UPDATE driver_wallet_topups SET credited_at = clock_timestamp() WHERE id = $1',
       [topup.id],
     );
+    if (this.walletNotices) {
+      await this.walletNotices.persist(manager, driverId, topup.id, 'wallet.topup_credited', amount, balance.availableVnd);
+    }
     return 'CREDITED';
   }
 }

@@ -24,10 +24,13 @@ import { WalletTopupReconciliationWorker } from './queues/wallet-topup-reconcili
 import { WalletPayoutWorker } from './queues/wallet-payout.worker';
 import { WalletWithdrawalRequestService } from './services/payouts/wallet-withdrawal-request.service';
 import { SettingsModule } from '../settings/settings.module';
+import { NotificationsModule } from '../notifications/notifications.module';
+import { WalletBalanceNotificationService } from './services/accounts/wallet-balance-notification.service';
 
 @Module({
   imports: [
     SettingsModule,
+    NotificationsModule,
     BullModule.registerQueue({ name: WALLET_WORK_QUEUE }),
   ],
   controllers: [PayosWebhookController],
@@ -35,6 +38,7 @@ import { SettingsModule } from '../settings/settings.module';
     WalletHistoryService,
     WalletLedgerService,
     BookingWalletHoldService,
+    WalletBalanceNotificationService,
     WalletAccountService,
     WalletsResolver,
     PayosPayoutClient,
