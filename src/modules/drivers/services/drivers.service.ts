@@ -1,4 +1,4 @@
-import { Injectable, NotFoundException, BadRequestException, ConflictException, Logger } from '@nestjs/common';
+import { Injectable, NotFoundException, BadRequestException, ConflictException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { EntityManager, Repository } from 'typeorm';
 import { ConfigService } from '@nestjs/config';
@@ -15,8 +15,6 @@ import { AdminReviewDriverVerificationInput } from '../dto/admin-review-driver-v
 
 @Injectable()
 export class DriversService {
-  private readonly logger = new Logger(DriversService.name);
-
   constructor(
     @InjectRepository(DriverProfile)
     private readonly driverProfileRepo: Repository<DriverProfile>,
@@ -84,7 +82,7 @@ export class DriversService {
       this.configService.get<string>('AUTO_APPROVE_KYC') === 'true' &&
       this.configService.get<string>('NODE_ENV') !== 'production';
 
-    let verification = this.driverVerificationRepo.create({
+    const submission = {
       driverProfileId: profile.id,
       type: input.type,
       licenseClass: input.licenseClass,
@@ -93,31 +91,38 @@ export class DriversService {
       backPhotoUrl: input.backPhotoUrl ? this.storageService.normalizeOwnedKey(input.backPhotoUrl, userId, input.type) : undefined,
       status: isAutoApprove ? VerificationStatus.APPROVED : VerificationStatus.PENDING,
       reviewedAt: isAutoApprove ? new Date() : undefined,
-    });
+    };
 
-    verification = await this.driverVerificationRepo.save(verification);
+    return this.driverVerificationRepo.manager.transaction(async (manager) => {
+      const profiles = manager.getRepository(DriverProfile);
+      const lockedProfile = await profiles.findOne({
+        where: { id: profile.id },
+        lock: { mode: 'pessimistic_write' },
+      });
+      if (!lockedProfile) throw new NotFoundException('Không tìm thấy hồ sơ liên quan.');
 
-    if (isAutoApprove) {
-      this.logger.log(`⚡ [AUTO_APPROVE_KYC] Auto-approved driver verification ${verification.id} for user ${userId}`);
-      await this.checkAndPromoteDriverProfile(profile.id);
-    } else {
-      if (
-        profile.verificationStatus === VerificationStatus.NOT_SUBMITTED ||
-        profile.verificationStatus === VerificationStatus.REJECTED
-      ) {
-        // Not save(profile): its loaded `verifications` doesn't include the row just
-        // created, so TypeORM would orphan it (driver_profile_id = NULL → not-null error).
-        await this.driverProfileRepo.update(profile.id, {
-          verificationStatus: VerificationStatus.PENDING,
-          rejectionReason: null,
-        });
-        profile.verificationStatus = VerificationStatus.PENDING;
-        profile.rejectionReason = null;
+      const documents = manager.getRepository(DriverVerification);
+      const verification = await documents.save(documents.create(submission));
+
+      if (lockedProfile.noShowStrikeCount < 3) {
+        if (isAutoApprove) {
+          await this.checkAndPromoteDriverProfile(lockedProfile, manager);
+        } else if (
+          lockedProfile.verificationStatus === VerificationStatus.NOT_SUBMITTED ||
+          lockedProfile.verificationStatus === VerificationStatus.REJECTED
+        ) {
+          const pending = {
+            verificationStatus: VerificationStatus.PENDING,
+            rejectionReason: null,
+          };
+          await profiles.update(lockedProfile.id, pending);
+          Object.assign(lockedProfile, pending);
+        }
       }
-    }
 
-    verification.driverProfile = profile;
-    return verification;
+      verification.driverProfile = lockedProfile;
+      return verification;
+    });
   }
 
   async adminReviewVerification(
@@ -157,12 +162,12 @@ export class DriversService {
       verification.reviewedAt = new Date();
       const saved = await documents.save(verification);
 
-      if (input.status === VerificationStatus.APPROVED) {
-        if (await this.checkAndPromoteDriverProfile(driverProfile.id, manager)) {
-          driverProfile.verificationStatus = VerificationStatus.APPROVED;
-          driverProfile.rejectionReason = null;
-        }
-      } else {
+      // A document decision must not reverse a driver-rights revocation.
+      if (driverProfile.noShowStrikeCount >= 3) return saved;
+
+      if (await this.checkAndPromoteDriverProfile(driverProfile, manager)) return saved;
+
+      if (input.status === VerificationStatus.REJECTED) {
         driverProfile.verificationStatus = VerificationStatus.REJECTED;
         driverProfile.rejectionReason = rejectionReason ?? null;
         await parents.update(driverProfile.id, {
@@ -174,22 +179,26 @@ export class DriversService {
     });
   }
 
-  async checkAndPromoteDriverProfile(driverProfileId: string, manager?: EntityManager): Promise<boolean> {
-    const documents = manager?.getRepository(DriverVerification) ?? this.driverVerificationRepo;
-    const profiles = manager?.getRepository(DriverProfile) ?? this.driverProfileRepo;
+  private async checkAndPromoteDriverProfile(profile: DriverProfile, manager: EntityManager): Promise<boolean> {
+    const documents = manager.getRepository(DriverVerification);
+    const profiles = manager.getRepository(DriverProfile);
     const verifications = await documents.find({
-      where: { driverProfileId, status: VerificationStatus.APPROVED },
+      where: { driverProfileId: profile.id, status: VerificationStatus.APPROVED },
     });
 
     const hasIdCard = verifications.some((v) => v.type === DriverVerificationType.IDENTITY_CARD);
     const hasLicense = verifications.some((v) => v.type === DriverVerificationType.DRIVER_LICENSE);
 
     if (hasIdCard && hasLicense) {
-      await profiles.update(driverProfileId, {
-        verificationStatus: VerificationStatus.APPROVED,
-        verifiedAt: new Date(),
-        rejectionReason: null,
-      });
+      if (profile.verificationStatus !== VerificationStatus.APPROVED) {
+        const approval = {
+          verificationStatus: VerificationStatus.APPROVED,
+          verifiedAt: profile.verifiedAt ?? new Date(),
+          rejectionReason: null,
+        };
+        await profiles.update(profile.id, approval);
+        Object.assign(profile, approval);
+      }
       return true;
     }
 

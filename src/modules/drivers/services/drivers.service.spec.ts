@@ -22,6 +22,7 @@ describe('DriversService', () => {
     userId: 'uuid-user-1',
     bio: 'Kinh nghiệm 5 năm',
     experienceYears: 5,
+    noShowStrikeCount: 0,
     verificationStatus: VerificationStatus.NOT_SUBMITTED,
   };
 
@@ -167,6 +168,21 @@ describe('DriversService', () => {
       expect(result.driverProfile.verificationStatus).toBe(VerificationStatus.PENDING);
       expect(result.driverProfile.rejectionReason).toBeNull();
     });
+
+    it('keeps the driver-rights revocation when the driver submits another document', async () => {
+      driverProfileRepo.findOne.mockResolvedValue({
+        ...mockProfile, verificationStatus: VerificationStatus.REJECTED, noShowStrikeCount: 3,
+      });
+      const result = await service.submitVerification('uuid-user-1', {
+        type: DriverVerificationType.IDENTITY_CARD,
+        documentNumber: '043020006781',
+        frontPhotoUrl: 'uploads/uuid-user-1/identity_card/front.jpg',
+      });
+
+      expect(result.status).toBe(VerificationStatus.PENDING);
+      expect(result.driverProfile.verificationStatus).toBe(VerificationStatus.REJECTED);
+      expect(driverProfileRepo.update).not.toHaveBeenCalled();
+    });
   });
 
   it('rejects another user document before saving verification', async () => {
@@ -249,6 +265,50 @@ describe('DriversService', () => {
       });
       expect(result.driverProfile.verificationStatus).toBe(VerificationStatus.REJECTED);
       expect(result.driverProfile.rejectionReason).toBe('Ảnh CCCD bị lóa');
+    });
+
+    it.each([VerificationStatus.APPROVED, VerificationStatus.PENDING])(
+      'keeps or restores a %s profile when rejecting an extra license',
+      async (verificationStatus) => {
+        const verifiedAt = new Date('2026-12-06T10:24:00Z');
+        driverProfileRepo.findOne.mockResolvedValue({ ...mockProfile, verificationStatus, verifiedAt });
+        driverVerificationRepo.findOne.mockResolvedValue({ ...mockVerification });
+        driverVerificationRepo.find.mockResolvedValue([
+          { type: DriverVerificationType.IDENTITY_CARD, status: VerificationStatus.APPROVED },
+          { type: DriverVerificationType.DRIVER_LICENSE, status: VerificationStatus.APPROVED },
+        ]);
+
+        const result = await service.adminReviewVerification('admin-uuid', {
+          verificationId: mockVerification.id!,
+          status: VerificationStatus.REJECTED,
+          rejectionReason: 'Ảnh bị mờ',
+        });
+
+        expect(result.status).toBe(VerificationStatus.REJECTED);
+        expect(result.driverProfile.verificationStatus).toBe(VerificationStatus.APPROVED);
+        if (verificationStatus === VerificationStatus.APPROVED) {
+          expect(driverProfileRepo.update).not.toHaveBeenCalled();
+        } else {
+          expect(driverProfileRepo.update).toHaveBeenCalledWith(mockProfile.id, {
+            verificationStatus: VerificationStatus.APPROVED, verifiedAt, rejectionReason: null,
+          });
+        }
+      },
+    );
+
+    it('does not reverse a driver-rights revocation when approving a document', async () => {
+      driverProfileRepo.findOne.mockResolvedValue({
+        ...mockProfile, verificationStatus: VerificationStatus.REJECTED, noShowStrikeCount: 3,
+      });
+      driverVerificationRepo.findOne.mockResolvedValue({ ...mockVerification });
+
+      const result = await service.adminReviewVerification('admin-uuid', {
+        verificationId: mockVerification.id!, status: VerificationStatus.APPROVED,
+      });
+
+      expect(result.status).toBe(VerificationStatus.APPROVED);
+      expect(result.driverProfile.verificationStatus).toBe(VerificationStatus.REJECTED);
+      expect(driverProfileRepo.update).not.toHaveBeenCalled();
     });
   });
   describe('checkLicenseCompatibility', () => {
