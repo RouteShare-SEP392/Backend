@@ -48,6 +48,7 @@
 - Keep business statuses and notification work types in their owning modules; reuse BookingStatus and BOOKING_EVENTS instead of duplicating strings.
 - Driver and vehicle verification submission/review use direct synchronous service calls; do not emit KYC approval/rejection events.
 - Preserve driver approval when an extra document is rejected but the approved identity card and license still qualify; KYC cannot undo a driver-rights revocation.
+- Require a compatible approved license when creating a vehicle; motorcycle capacity includes the driver.
 - Derive user ownership from verified JWT @CurrentUser(), never client userId. Authenticate before role checks; roles are ADMIN/USER, with driver eligibility derived from approved profiles/verifications.
 - Authentication is native NestJS/Passport JWT, without Clerk. Phone is unique and required; SMS OTP lives in Redis for 5 minutes. Use bcrypt with minimum 8 characters; do not add arbitrary password complexity.
 - Validate required environment variables at startup and fail fast. Use whitelist, forbidNonWhitelisted, and transform in the global validation pipe.
