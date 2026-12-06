@@ -18,4 +18,5 @@ export interface BookingNotificationWork {
   estimatedTotalAmount?: string | null;
   rejectionReasonCode?: BookingRejectionReason | null;
   driverRejectionExplanation?: string | null;
+  walletReleasedVnd?: string;
 }

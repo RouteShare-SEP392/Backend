@@ -48,7 +48,10 @@ export class BookingWalletQuoteService {
         JOIN driver_verifications v ON v.driver_profile_id = p.id
         WHERE w.driver_id = $1 AND p.verification_status = 'APPROVED'
           AND v.type = 'IDENTITY_CARD' AND v.status = 'APPROVED'
-          AND EXISTS (SELECT 1 FROM trips t WHERE t.id = $2 AND t.journey_fare_policy_version = 2)
+          AND EXISTS (
+            SELECT 1 FROM trips t JOIN driver_wallets receiver ON receiver.driver_id = t.driver_id
+            WHERE t.id = $2 AND t.journey_fare_policy_version = 2
+          )
           AND NOT EXISTS (
             SELECT 1 FROM recurring_trip_occurrences o WHERE o.current_trip_id = $2
             UNION ALL

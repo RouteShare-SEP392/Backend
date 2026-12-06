@@ -1,4 +1,4 @@
-import { UseGuards } from "@nestjs/common";
+import { ParseUUIDPipe, UseGuards } from "@nestjs/common";
 import { Args, ID, Int, Mutation, Query, Resolver } from "@nestjs/graphql";
 import { CurrentUser } from "../../common/decorators/current-user.decorator";
 import { GqlJwtGuard } from "../../common/guards/gql-jwt.guard";
@@ -50,6 +50,14 @@ export class BookingsResolver {
     @Args("input") input: CreateBookingInput,
   ) {
     return BookingDto.from(await this.commands.create(userId, input));
+  }
+
+  @Mutation(() => Boolean)
+  switchBookingWalletToCash(
+    @CurrentUser("id") userId: string,
+    @Args("id", { type: () => ID }, ParseUUIDPipe) id: string,
+  ) {
+    return this.commands.switchWalletToCash(userId, id);
   }
 
   @Mutation(() => BookingDto)

@@ -1,5 +1,6 @@
 import { BookingWriterService } from "./services/booking-writer.service";
 import { BookingWalletQuoteService } from "./services/booking-wallet-quote.service";
+import { BookingWalletSettlementService } from "./services/booking-wallet-settlement.service";
 import { WalletsModule } from "../wallets/wallets.module";
 import { BullModule } from "@nestjs/bullmq";
 import { BookingReceiptDocumentResolver } from "./booking-receipt-document.resolver";
@@ -95,6 +96,7 @@ import { RepeatPassengerPreferencesService } from "./services/repeat-passenger-p
     BookingCommandService,
     BookingWriterService,
     BookingWalletQuoteService,
+    BookingWalletSettlementService,
     BookingQueryService,
     DriverTripSummaryService,
     BookingRouteService,

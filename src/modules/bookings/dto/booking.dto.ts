@@ -21,6 +21,9 @@ export class BookingDto {
   @Field(() => BookingCollectionState) collectionState: BookingCollectionState;
   @Field(() => Date, { nullable: true }) receiptConfirmedAt?: Date;
   @Field(() => String, { nullable: true }) receiptMethod?: string;
+  @Field(() => String, { nullable: true }) walletHeldVnd?: string | null;
+  @Field(() => String, { nullable: true }) walletReleasedVnd?: string | null;
+  @Field(() => String, { nullable: true }) walletDriverCreditVnd?: string | null;
   @Field({ nullable: true }) exemptionReason?: string;
   @Field({ nullable: true }) supportsDropoffSettlement?: boolean;
   @Field({ nullable: true }) fareStatus?: string;

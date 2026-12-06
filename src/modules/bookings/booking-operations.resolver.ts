@@ -136,6 +136,13 @@ export class BookingOperationsResolver {
   ) {
     return this.operations.getCode(actor, id);
   }
+  @Query(() => String, { nullable: true })
+  bookingWalletDropoffCredit(
+    @CurrentUser("id") actor: string,
+    @Args("bookingId", { type: () => ID }) id: string,
+  ) {
+    return this.operations.walletDropoffCredit(actor, id);
+  }
   @Mutation(() => Boolean) arriveAtPickup(
     @CurrentUser("id") actor: string,
     @Args("bookingId", { type: () => ID }) id: string,

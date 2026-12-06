@@ -18,6 +18,7 @@ import {
 } from "../../../notifications/services/notification-content";
 import { lifecycleNotificationId } from "../../../notifications/utils/lifecycle-notification-id";
 import { BookingWalletHoldService } from "../../../wallets/services/accounts/booking-wallet-hold.service";
+import { formatRecordedVnd } from "../../../bookings/engines/finalized-fare.engine";
 
 @Injectable()
 export class TripChangeEffectsService {
@@ -33,6 +34,7 @@ export class TripChangeEffectsService {
     type: string,
     title: string,
     detail: string,
+    passengerOnlyDetail = "",
   ): Promise<CreatedNotification[]> {
     return this.delivery.persist(m, {
       eventId: lifecycleNotificationId(type, `${b.id}:${b.transitionVersion}`),
@@ -43,7 +45,7 @@ export class TripChangeEffectsService {
         (recipientId) => ({
           recipientId,
           title,
-          body: `${segmentSummary(b.pickupLabel, b.dropoffLabel, b.plannedPickupTime, b.seatsBooked)} ${detail}`,
+          body: `${segmentSummary(b.pickupLabel, b.dropoffLabel, b.plannedPickupTime, b.seatsBooked)} ${detail}${recipientId === b.passengerId ? passengerOnlyDetail : ""}`,
         }),
       ),
     });
@@ -164,6 +166,10 @@ export class TripChangeEffectsService {
       if (b.expiresAt) b.expiresAt = new Date(b.expiresAt.getTime() + delta);
       b.transitionVersion += 1;
       await m.save(Booking, b);
+      const released = await this.walletHolds?.release(m, b.id, b.plannedPickupTime);
+      const paymentChange = released && released > 0n
+        ? ` Đã giải phóng khoản giữ ${formatRecordedVnd(released.toString())} vì tài xế đổi giờ đón sang ngày khác. Chuyến này thanh toán bằng tiền mặt.`
+        : "";
       created.push(
         ...(await this.bookingNotice(
           m,
@@ -172,6 +178,7 @@ export class TripChangeEffectsService {
           BOOKING_EVENTS.SCHEDULE_CHANGED,
           "Giờ đón đã thay đổi",
           `Giờ cũ ${vietnamNotificationTime(old)} → ${vietnamNotificationTime(b.plannedPickupTime)}. Bạn có thể hủy trước khi lên xe nếu không phù hợp.`,
+          paymentChange,
         )),
       );
     }

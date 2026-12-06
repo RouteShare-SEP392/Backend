@@ -46,16 +46,23 @@ export class BookingWalletHoldService {
     });
   }
 
-  async release(manager: EntityManager, bookingId: string): Promise<bigint> {
+  async release(
+    manager: EntityManager,
+    bookingId: string,
+    newPickupAt?: Date,
+  ): Promise<bigint> {
     this.requireTransaction(manager);
     const result = await manager.query(
       `WITH released AS (
          UPDATE booking_wallet_holds SET released_at = clock_timestamp()
-         WHERE booking_id = $1 AND released_at IS NULL
+         WHERE booking_id = $1 AND released_at IS NULL AND settled_at IS NULL
+           AND ($2::timestamptz IS NULL OR
+             (created_at AT TIME ZONE 'Asia/Ho_Chi_Minh')::date <>
+             ($2::timestamptz AT TIME ZONE 'Asia/Ho_Chi_Minh')::date)
          RETURNING owner_id, amount_vnd
        )
        SELECT owner_id, amount_vnd FROM released`,
-      [bookingId],
+      [bookingId, newPickupAt ?? null],
     );
     const [hold] = result;
     if (!hold) return 0n;

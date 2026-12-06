@@ -5,6 +5,7 @@ import { BOOKING_EVENTS } from "../../bookings/events/booking-event.constants";
 import { BookingNotificationWork } from "../../bookings/events/booking-notification-work";
 import { TripStatus } from "../../trips/enums/trip-status.enum";
 import { BookingRejectionReason } from "../../bookings/enums/booking-rejection-reason.enum";
+import { formatRecordedVnd } from "../../bookings/engines/finalized-fare.engine";
 import {
   NotificationDeliveryService,
   NotificationMessage,
@@ -109,7 +110,7 @@ export class BookingNotificationService {
       messages.push({
         recipientId,
         title: heading,
-        body: `${summary}${detail ? ` ${detail}` : ""}`,
+        body: `${summary}${detail ? ` ${detail}` : ""}${role === "passenger" && work.walletReleasedVnd ? ` Đã giải phóng khoản giữ ${formatRecordedVnd(work.walletReleasedVnd)}.` : ""}`,
       });
     }
     return this.delivery.persist(manager, {

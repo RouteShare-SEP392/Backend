@@ -20,6 +20,9 @@ import { BOOKING_EVENTS } from "../events/booking-event.constants";
 import { JourneyFareService } from "./journey-fare.service";
 import { formatRecordedVnd } from "../engines/finalized-fare.engine";
 import { BookingWalletHoldService } from "../../wallets/services/accounts/booking-wallet-hold.service";
+import { BookingWalletSettlementService } from "./booking-wallet-settlement.service";
+import { allocateWalletFee } from "../../driver-fees/engines/wallet-fee.engine";
+import { moneyCents } from "../engines/finalized-fare.engine";
 @Injectable()
 export class BookingOperationService {
   constructor(
@@ -29,7 +32,32 @@ export class BookingOperationService {
     private readonly delivery: NotificationDeliveryService,
     private readonly fares?: JourneyFareService,
     private readonly walletHolds?: BookingWalletHoldService,
+    private readonly walletSettlement?: BookingWalletSettlementService,
   ) {}
+  async walletDropoffCredit(actor: string, id: string): Promise<string | null> {
+    return this.db.transaction(async (manager) => {
+      const context = await this.context.locked(manager, actor, id);
+      const [hold] = await manager.query(
+        `SELECT h.amount_vnd, h.released_at, s.driver_credit_vnd
+         FROM booking_wallet_holds h
+         LEFT JOIN booking_wallet_settlements s ON s.booking_id = h.booking_id
+         WHERE h.booking_id = $1`,
+        [id],
+      );
+      if (hold?.driver_credit_vnd != null) return String(hold.driver_credit_vnd);
+      if (!hold || hold.released_at || !this.fares ||
+          !context.events.some((event) => event.event_type === 'BOARD') ||
+          context.events.some((event) => event.event_type === 'ALIGHT')) return null;
+      const { allocation } = await this.fares.calculate(manager, id, {
+        tripLegId: context.booking.dropoff_trip_leg_id,
+        fraction: context.booking.dropoff_fraction,
+      }, 'NORMAL');
+      const total = moneyCents(allocation.totalAmount) / 100n;
+      if (total > BigInt(hold.amount_vnd)) return null;
+      return (total - allocateWalletFee(allocation.platformFee, total).collectedVnd).toString();
+    });
+  }
+
   async getCode(actor: string, id: string): Promise<string> {
     return this.db.transaction(async (m) => {
       const c = await this.context.locked(m, actor, id, "PASSENGER");
@@ -167,18 +195,22 @@ export class BookingOperationService {
               "NORMAL",
             )
           : undefined;
+      const wallet = settlement ? await this.walletSettlement?.settle(m, id, c.clock) : null;
       notices = await this.notify(
         m,
         c,
         BOOKING_EVENTS.ALIGHTED,
         "Đã xuống xe tại điểm trả đã đặt",
         "Đã trả khách tại điểm đã đặt",
-        settlement?.totalAmount != null
+        wallet?.paid
+          ? "Đã thanh toán qua Ví RouteShare."
+          : settlement?.totalAmount != null
           ? Number(settlement.totalAmount) === 0
             ? "Không cần thanh toán."
             : `Cần trả: ${formatRecordedVnd(settlement.totalAmount)}.`
           : "",
       );
+      notices.push(...(wallet?.notices ?? []));
     });
     await this.codes.invalidate(id);
     await this.delivery.enqueueCreated(notices);
