@@ -152,7 +152,7 @@ describe('VehiclesService', () => {
     it('requires an approved compatible license and exactly two seats for a new motorbike', async () => {
       const input = {
         make: 'Honda', model: 'Vision', color: 'Trắng', plateNumber: '29A-123.45',
-        vehicleType: VehicleType.MOTORBIKE, seatCapacity: 2,
+        vehicleType: VehicleType.MOTORBIKE, seatCapacity: 2, comfortFeatures: [],
       };
 
       await expect(service.createVehicle('uuid-user-1', input)).rejects.toThrow(BadRequestException);
