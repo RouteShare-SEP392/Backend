@@ -5,6 +5,7 @@ import { DataSource, EntityManager } from 'typeorm';
 import { lockDriverFees } from './driver-fee-ledger';
 import { FeePeriod } from './driver-fees.dto';
 import { WalletLedgerService } from '../wallets/services/accounts/wallet-ledger.service';
+import { walletReconciliationCode } from '../wallets/wallet-reconciliation-code';
 
 const TOPUP = 'id, driver_id AS "driverId", amount, created_at AS "createdAt", confirmed_at AS "confirmedAt"';
 const validAmount = (x: string, signed = false) =>
@@ -57,23 +58,25 @@ export class DriverFeesService {
             AND t.created_at < now() - interval '30 seconds' THEN 'CHECKOUT_UNAVAILABLE'
             ELSE 'PENDING_PAYMENT' END) END AS status,
         t.amount_vnd::text AS amount, t.order_code::text AS reference, t.created_at,
-        'NV-' || t.order_code::text AS code, NULL::timestamptz AS refunded_at
+        ${walletReconciliationCode('NV', 't')} AS code, NULL::timestamptz AS refunded_at,
+        'NV-' || t.order_code::text AS legacy_code
       FROM driver_wallet_topups t
       UNION ALL
       SELECT t.id::text || ':' || x.provider_reference, t.driver_id, 'TOPUP_TRANSFER', x.status,
-        x.amount_vnd::text, x.provider_reference, x.recorded_at, 'NV-' || t.order_code::text, NULL::timestamptz
+        x.amount_vnd::text, x.provider_reference, x.recorded_at, ${walletReconciliationCode('NV', 't')}, NULL::timestamptz,
+        'NV-' || t.order_code::text
       FROM driver_wallet_topup_transfers x JOIN driver_wallet_topups t ON t.id=x.topup_id
       WHERE x.status='RECONCILIATION'
       UNION ALL
       SELECT w.id::text, w.driver_id, 'WITHDRAWAL', w.status, w.amount_vnd::text,
-        w.id::text, w.created_at, 'RV-' || w.id::text, j.created_at
+        w.id::text, w.created_at, ${walletReconciliationCode('RV', 'w')}, j.created_at, 'RV-' || w.id::text
       FROM driver_wallet_withdrawals w LEFT JOIN driver_wallet_journal j ON j.driver_id=w.driver_id
         AND j.operation_id='withdrawal-settle:' || w.id::text
         AND j.available_delta_vnd=w.amount_vnd AND j.held_delta_vnd=-w.amount_vnd
       UNION ALL
       SELECT j.operation_id, j.driver_id, 'LEGACY_TRANSFER', 'CREDITED', j.available_delta_vnd::text,
         substr(l.note, length('LEGACY_WALLET_TRANSFER:') + 1), j.created_at,
-        'CV-' || l.id::text, NULL::timestamptz
+        'CV-' || l.id::text, NULL::timestamptz, NULL::text
       FROM driver_fee_ledger l JOIN driver_wallet_journal j
         ON j.driver_id=l.driver_id AND j.operation_id='legacy-transfer:' || l.id::text
     ) SELECT id, e.driver_id AS "driverId", kind, status, amount, reference, e.created_at AS "createdAt",
@@ -82,7 +85,8 @@ export class DriverFeesService {
       WHERE (NOT $2::boolean OR status IN ('RECONCILIATION','CHECKOUT_UNAVAILABLE')
         OR (kind='WITHDRAWAL' AND (status IN ('QUEUED','PROCESSING') OR (status='FAILED' AND refunded_at IS NULL))))
         AND ($3='' OR lower(reference)=lower($3) OR lower(id)=lower($3)
-          OR lower(code)=lower($3) OR e.driver_id::text=lower($3))
+           OR lower(legacy_code)=lower($3)
+           OR lower(code)=lower($3) OR e.driver_id::text=lower($3))
       ORDER BY e.created_at DESC,id DESC LIMIT 30 OFFSET $1`, [this.offset(page), exceptionsOnly, reference.trim()]);
   }
 
