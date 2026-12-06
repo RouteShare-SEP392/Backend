@@ -22,7 +22,18 @@ it("finalizes a policy-versioned booking at ALIGHT and includes the amount in it
     clock: new Date(),
   };
   const persisted: Array<{ messages: Array<{ body: string }> }> = [];
-  const manager = { query: async () => [{ transition_version: 2 }] };
+  const manager = {
+    query: jest.fn(async (sql: string) => {
+      if (
+        sql.startsWith("INSERT INTO booking_stop_events") &&
+        sql.includes("'ALIGHT'")
+      ) {
+        c.events.push({ event_type: "ALIGHT" });
+      }
+      return [{ transition_version: 2 }];
+    }),
+  };
+  const finalizeAtAlight = jest.fn(async () => ({ totalAmount: "120000.00" }));
   const service = new BookingOperationService(
     { transaction: async (fn) => fn(manager) } as never,
     {
@@ -39,9 +50,25 @@ it("finalizes a policy-versioned booking at ALIGHT and includes the amount in it
       },
       enqueueCreated: async () => {},
     } as never,
-    { finalizeAtAlight: async () => ({ totalAmount: "120000.00" }) } as never,
+    { finalizeAtAlight } as never,
   );
+  c.events.length = 0;
+  await expect(service.alight("d", "b")).rejects.toThrow(
+    "Cần xác nhận đón khách trước.",
+  );
+  expect(manager.query).not.toHaveBeenCalled();
+  c.events.push({ event_type: "BOARD" });
   await service.alight("d", "b");
+  await service.alight("d", "b");
+  expect(finalizeAtAlight).toHaveBeenCalledTimes(1);
+  expect(finalizeAtAlight).toHaveBeenCalledWith(
+    manager,
+    "b",
+    c.clock,
+    { tripLegId: "leg", fraction: "1" },
+    "NORMAL",
+  );
+  expect(persisted).toHaveLength(1);
   expect(persisted[0].messages[0].body).toContain("120.000");
 });
 it("denies a stranger before code verification or state writes", async () => {
