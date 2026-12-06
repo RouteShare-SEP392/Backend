@@ -4,6 +4,7 @@ import { AddBookingWalletHolds1795161631000 } from '../../../core/database/migra
 import { AddBookingWalletSettlements1795161632000 } from '../../../core/database/migrations/1795161632000-AddBookingWalletSettlements';
 import { AddWalletNotificationSubject1795161633000 } from '../../../core/database/migrations/1795161633000-AddWalletNotificationSubject';
 import { NotificationDeliveryService } from '../../notifications/services/notification-delivery.service';
+import { AdminWalletFinanceService } from '../../admin/services/admin-wallet-finance.service';
 import { BookingWalletHoldService } from '../../wallets/services/accounts/booking-wallet-hold.service';
 import { WalletLedgerService } from '../../wallets/services/accounts/wallet-ledger.service';
 import { BookingWalletSettlementService } from './booking-wallet-settlement.service';
@@ -60,6 +61,11 @@ describeLocal('Booking wallet settlement on PostgreSQL', () => {
         );
         CREATE TABLE recurring_publication_reminder_expiries (notification_id uuid, expires_at timestamptz);
         CREATE TABLE notification_push_outbox (notification_id uuid PRIMARY KEY, expires_at timestamptz);
+        CREATE TABLE driver_wallet_fee_receivables (
+          booking_id uuid, driver_id uuid, created_at timestamptz, due_vnd bigint, collected_vnd bigint
+        );
+        CREATE TABLE driver_wallet_topups (id uuid, driver_id uuid, order_code bigint);
+        CREATE TABLE driver_wallet_withdrawals (id uuid, driver_id uuid, reconciliation_number bigint);
       `);
       await new AddDriverWalletJournal1795161615000().up(runner);
       await runner.query(
@@ -127,6 +133,18 @@ describeLocal('Booking wallet settlement on PostgreSQL', () => {
     await expect(
       db.query('SELECT count(*)::int AS count FROM notification_push_outbox'),
     ).resolves.toEqual([{ count: 2 }]);
+    const finance = new AdminWalletFinanceService(db);
+    await expect(finance.transactions(1, 'BOOKING_WALLET')).resolves.toEqual([
+      expect.objectContaining({
+        bookingId: booking,
+        driverId: driver,
+        kind: 'BOOKING_WALLET',
+        amount: '60000',
+        feeDue: '5000',
+        passengerPaid: '65000',
+        releasedVnd: '25000',
+      }),
+    ]);
   });
 
   it('stores wallet-only notices for the owner and deduplicates replay', async () => {
