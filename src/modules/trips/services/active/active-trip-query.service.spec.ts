@@ -28,6 +28,7 @@ it("filters passenger view to their segment and never includes other passenger i
         id: "trip",
         driver_id: "driver",
         status: "IN_PROGRESS",
+        vehicle_type: "MOTORBIKE",
         booking_id: "mine",
       },
     ],
@@ -66,6 +67,7 @@ it("filters passenger view to their segment and never includes other passenger i
     itinerary as never,
   );
   const view = await service.getView("passenger", "trip", "mine");
+  expect(view.vehicleType).toBe("MOTORBIKE");
   expect(view.milestones.map((m) => m.id)).toEqual([
     "mine-p",
     "rest",
@@ -188,6 +190,73 @@ for (const driver of [true, false]) {
     expect(clip[0]).toContain("ST_LineSubstring");
   });
 }
+
+it.each(["PICKUP", "REST"])(
+  "keeps %s pending and suppresses forward guidance when GPS passes it",
+  async (type) => {
+    const now = new Date();
+    const next = {
+      id: "pending",
+      type,
+      routeMeters: 200,
+      latitude: 10,
+      longitude: 106,
+    };
+    const progress = {
+      quality: "USABLE",
+      routeMeters: 600,
+      latitude: 10.004,
+      longitude: 106,
+      accuracyMeters: 5,
+      sampledAt: now,
+    };
+    const query = jest.fn(async (sql: string) =>
+      sql.includes("clock_timestamp()")
+        ? [
+            {
+              id: "trip",
+              driver_id: "driver",
+              status: "IN_PROGRESS",
+              route_polyline: "full",
+              server_now: now,
+            },
+          ]
+        : [{ n: 0 }],
+    );
+    const service = new ActiveTripQueryService(
+      { query } as never,
+      { getJsonStrict: async () => progress } as never,
+      {
+        getAppSettings: async () => ({
+          activeGpsMaxAgeSeconds: 30,
+          activeGpsFutureSkewSeconds: 5,
+          activeProximityMeters: 150,
+          activeGpsAccuracyMeters: 50,
+        }),
+      } as never,
+      {
+        legs: async () => [],
+        milestones: async () => [
+          next,
+          { id: "end", type: "DESTINATION", routeMeters: 1000 },
+        ],
+      } as never,
+    );
+    const result = await service.getView("driver", "trip");
+    expect(result).toMatchObject({
+      nextMilestoneId: next.id,
+      allowedActions: [],
+      position: { latitude: progress.latitude },
+      routePolyline: "",
+      fullRoutePolyline: "full",
+    });
+    expect(result.distanceToNextMeters).toBeUndefined();
+    expect(result.milestones.every((stop) => !stop.eta)).toBe(true);
+    expect(
+      query.mock.calls.some(([sql]) => sql.includes("ST_AsEncodedPolyline")),
+    ).toBe(false);
+  },
+);
 
 it("keeps an unfinished onboard rest visible just behind usable GPS", async () => {
   const progress = {

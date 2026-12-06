@@ -1,5 +1,5 @@
 import { positionKey } from "../../utils/trip-position-key";
-import { journeyActionPolicy } from "../../engines/journey-action-policy.engine";
+import { journeyActionPolicy, passedPendingStop } from "../../engines/journey-action-policy.engine";
 import { ActivePassengerContactService } from "./active-passenger-contact.service";
 import { Injectable, NotFoundException } from "@nestjs/common";
 import { DataSource } from "typeorm";
@@ -36,11 +36,12 @@ export class ActiveTripQueryService {
   ): Promise<ActiveTripView> {
     // Authorize before fetching Redis; never leak location through a cached view.
     const [trip] = await this.db.query(
-      `SELECT clock_timestamp() AS server_now,t.id,t.driver_id,t.status,t.actual_started_at,t.route_polyline,t.journey_fare_policy_version,b.id AS booking_id,
+      `SELECT clock_timestamp() AS server_now,t.id,t.driver_id,t.status,t.actual_started_at,t.route_polyline,t.journey_fare_policy_version,v.vehicle_type,b.id AS booking_id,
    CASE WHEN t.driver_id=$2 THEN NOT EXISTS(SELECT 1 FROM booking_stop_events e JOIN bookings boarded ON boarded.id=e.booking_id WHERE boarded.trip_id=t.id AND e.event_type='BOARD') ELSE false END AS can_cancel_before_boarding,
    b.pickup_trip_leg_id,b.pickup_fraction,b.dropoff_trip_leg_id,b.dropoff_fraction,
    (SELECT e.occurred_at FROM booking_stop_events e WHERE e.booking_id=b.id AND e.event_type='BOARD') AS boarded_at
-   FROM trips t LEFT JOIN bookings b ON b.trip_id=t.id AND b.passenger_id=$2 AND b.status='CONFIRMED' AND NOT EXISTS(SELECT 1 FROM booking_stop_events e WHERE e.booking_id=b.id AND e.event_type='ALIGHT') AND ($3::uuid IS NULL OR b.id=$3)
+   FROM trips t LEFT JOIN vehicles v ON v.id=t.vehicle_id
+   LEFT JOIN bookings b ON b.trip_id=t.id AND b.passenger_id=$2 AND b.status='CONFIRMED' AND NOT EXISTS(SELECT 1 FROM booking_stop_events e WHERE e.booking_id=b.id AND e.event_type='ALIGHT') AND ($3::uuid IS NULL OR b.id=$3)
    WHERE t.id=$1 AND t.status='IN_PROGRESS' AND (t.driver_id=$2 OR b.id IS NOT NULL)`,
       [tripId, actorId, bookingId ?? null],
     );
@@ -56,6 +57,12 @@ export class ActiveTripQueryService {
     const legs = await this.itinerary.legs(tripId),
       all = await this.itinerary.milestones(tripId, legs);
     const usable = isUsable(progress, policy, Date.now());
+    const driver = trip.driver_id === actorId;
+    const passedStop =
+      driver &&
+      usable &&
+      progress.accuracyMeters <= policy.activeGpsAccuracyMeters &&
+      passedPendingStop(all[0], progress, policy.activeProximityMeters);
     const adjusted = all.map((m) =>
       m.restArrivedAt
         ? {
@@ -68,10 +75,9 @@ export class ActiveTripQueryService {
           }
         : m,
     );
-    const withEta = usable
+    const withEta = usable && !passedStop
       ? estimateMilestones(progress.routeMeters, new Date(), adjusted, legs)
       : all;
-    const driver = trip.driver_id === actorId;
     const own = all.filter((m) => m.bookingId === trip.booking_id),
       pickup = own.find((m) => m.type === "PICKUP"),
       dropoff = own.find((m) => m.type === "DROPOFF");
@@ -121,7 +127,9 @@ export class ActiveTripQueryService {
           [tripId],
         )
       : [{ n: 0 }];
-    const [passengerRoute] = driver
+    const [remainingRoute] = passedStop
+      ? [{ polyline: "" }]
+      : driver
       ? usable
         ? await this.db.query(
             `SELECT ST_AsEncodedPolyline(ST_MakeLine(part ORDER BY sequence_order)) AS polyline FROM (
@@ -176,6 +184,7 @@ export class ActiveTripQueryService {
         : {}),
       tripId,
       viewerId: actorId,
+      vehicleType: trip.vehicle_type ?? undefined,
       role: driver ? "DRIVER" : "PASSENGER",
       canCancelBeforeBoarding:
         driver && trip.can_cancel_before_boarding === true,
@@ -183,7 +192,7 @@ export class ActiveTripQueryService {
       boardedAt: driver ? undefined : trip.boarded_at,
       status: trip.status,
       actualStartedAt: trip.actual_started_at,
-      routePolyline: passengerRoute?.polyline ?? "",
+      routePolyline: remainingRoute?.polyline ?? "",
       fullRoutePolyline: trip.route_polyline,
       position:
         progress &&
@@ -212,7 +221,7 @@ export class ActiveTripQueryService {
       gpsMaxAgeSeconds: policy.activeGpsMaxAgeSeconds,
       proximityMeters: policy.activeProximityMeters,
       distanceToNextMeters:
-        usable && milestones[0]
+        usable && !passedStop && milestones[0]
           ? Math.max(0, milestones[0].routeMeters - progress.routeMeters)
           : undefined,
     };
