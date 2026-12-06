@@ -5,7 +5,9 @@ import { Trip } from '../../trips/entities/trip.entity';
 import { DriverVerification } from '../../drivers/entities/driver-verification.entity';
 import { VehicleVerification } from '../../vehicles/entities/vehicle-verification.entity';
 import { VerificationStatus } from '../../../common/enums/verification-status.enum';
-import { AdminDriverVerificationInput, AdminOperationalFilter, AdminPageInput, AdminTripsInput, AdminUsersInput } from '../dto/admin.dto';
+import { AdminDriverVerificationInput, AdminOperationalFilter, AdminPageInput, AdminTripsInput, AdminUsersInput, AdminVehiclesInput } from '../dto/admin.dto';
+import { Vehicle } from '../../vehicles/entities/vehicle.entity';
+import { TripStatus } from '../../trips/enums/trip-status.enum';
 
 // Fixed server-owned projections: never accept client SQL/table/column names.
 const RECORD_SOURCES = {
@@ -62,6 +64,7 @@ export class AdminReadService {
         (SELECT count(*)::int FROM users) AS "totalUsers",
         (SELECT count(*)::int FROM users WHERE created_at >= ((now() AT TIME ZONE 'Asia/Ho_Chi_Minh')::date-6)::timestamp AT TIME ZONE 'Asia/Ho_Chi_Minh') AS "newUsersLast7Days",
         (SELECT count(*)::int FROM driver_profiles WHERE verification_status='APPROVED') AS "approvedDrivers",
+        (SELECT count(*)::int FROM driver_profiles WHERE verification_status='PENDING') AS "pendingDrivers",
         (SELECT count(*)::int FROM driver_verifications WHERE status='PENDING') AS "pendingDriverVerifications",
         (SELECT count(*)::int FROM vehicle_verifications WHERE status='PENDING') AS "pendingVehicleVerifications",
         (SELECT count(*)::int FROM trips WHERE status IN ('PUBLISHED','IN_PROGRESS')) AS "activeTrips",
@@ -174,6 +177,7 @@ export class AdminReadService {
     const q = this.db.getRepository(Trip).createQueryBuilder('t')
       .leftJoinAndSelect('t.driver', 'driver').leftJoinAndSelect('t.pricing', 'pricing').leftJoinAndSelect('t.stops', 'stops');
     if (input.status) q.andWhere('t.status=:status', { status: input.status });
+    if (input.vehicleId) q.andWhere('t.vehicleId = :vehicleId', { vehicleId: input.vehicleId });
     if (input.search?.trim()) q.andWhere(`(driver.fullName ILIKE :term OR EXISTS(SELECT 1 FROM trip_stops s WHERE s.trip_id=t.id AND s.stop_name ILIKE :term))`, { term: `%${input.search.trim()}%` });
     const [items, total] = await q.orderBy('t.departureTime', 'DESC').addOrderBy('t.id', 'DESC').skip(offset).take(pageSize).getManyAndCount();
     for (const item of items) item.stops.sort((a, b) => a.sequenceOrder - b.sequenceOrder);
@@ -185,6 +189,54 @@ export class AdminReadService {
     if (!trip) throw new NotFoundException('Không tìm thấy chuyến đi.');
     trip.stops.sort((a, b) => a.sequenceOrder - b.sequenceOrder);
     return trip;
+  }
+
+  async tripExpiryReason(id: string) {
+    const [record] = await this.db.query(`SELECT t.status, t.actual_started_at AS "startedAt",
+      EXISTS (SELECT 1 FROM driver_violations v WHERE v.trip_id=t.id
+        AND v.violation_type='EXPIRED_WITHOUT_PASSENGERS') AS "automaticExpiry"
+      FROM trips t WHERE t.id=$1`, [id]);
+    if (!record || record.status !== TripStatus.EXPIRED) return null;
+    return record.automaticExpiry && !record.startedAt ? 'NOT_STARTED_WITHOUT_PASSENGERS' : 'UNKNOWN';
+  }
+
+  private vehicleQuery() {
+    return this.db.getRepository(Vehicle).createQueryBuilder('vehicle')
+      .innerJoinAndSelect('vehicle.driverProfile', 'profile')
+      .innerJoinAndSelect('profile.user', 'owner');
+  }
+
+  async vehicles(input: AdminVehiclesInput) {
+    const { page, pageSize, offset } = this.paging(input);
+    const query = this.vehicleQuery();
+    if (input.status) query.andWhere('vehicle.verificationStatus = :status', { status: input.status });
+    const term = input.search?.trim();
+    if (term) query.andWhere(`(strpos(lower(vehicle.plateNumber),lower(:term)) > 0
+      OR strpos(lower(concat(vehicle.make,' ',vehicle.model)),lower(:term)) > 0
+      OR strpos(lower(owner.fullName),lower(:term)) > 0)`, { term });
+    const [items, total] = await query.orderBy('vehicle.createdAt', 'DESC').addOrderBy('vehicle.id', 'DESC')
+      .skip(offset).take(pageSize).getManyAndCount();
+    return { items, total, page, pageSize };
+  }
+
+  async vehicle(id: string) {
+    const vehicle = await this.vehicleQuery().where('vehicle.id = :id', { id }).getOne();
+    if (!vehicle) throw new NotFoundException('Không tìm thấy phương tiện.');
+    return vehicle;
+  }
+
+  async vehicleReviews(vehicleId: string, input: AdminPageInput) {
+    const { page, pageSize, offset } = this.paging(input);
+    const [documents, total] = await this.db.getRepository(VehicleVerification).createQueryBuilder('doc')
+      .leftJoin('doc.reviewedBy', 'reviewer')
+      .select(['doc.id', 'doc.documentType', 'doc.status', 'doc.createdAt', 'doc.reviewedAt', 'doc.rejectReason', 'reviewer.id', 'reviewer.fullName'])
+      .where('doc.vehicleId = :vehicleId', { vehicleId })
+      .orderBy('doc.createdAt', 'DESC').addOrderBy('doc.id', 'DESC')
+      .skip(offset).take(pageSize).getManyAndCount();
+    const items = documents.map(({ id, documentType, status, createdAt, reviewedAt, rejectReason, reviewedBy }) => ({
+      id, documentType, status, createdAt, reviewedAt, rejectReason, reviewerName: reviewedBy?.fullName ?? null,
+    }));
+    return { items, total, page, pageSize };
   }
 
   async journeyBookings(tripId: string, input: AdminPageInput) {

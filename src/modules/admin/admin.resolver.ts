@@ -10,6 +10,8 @@ import { Roles } from '../../common/decorators/roles.decorator';
 import { UserRole } from '../users/enums/user-role.enum';
 import { User } from '../users/entities/user.entity';
 import { Trip } from '../trips/entities/trip.entity';
+import { Vehicle } from '../vehicles/entities/vehicle.entity';
+import { AdminVehiclePage, AdminVehicleReviewPage, AdminVehiclesInput } from './dto/admin.dto';
 import { AdminReadService } from './services/admin-read.service';
 import { AdminDashboardStats, AdminJourneyBookingPage, AdminDriverVerificationInput, AdminDriverVerificationPage, AdminVehicleVerificationPage, AdminVerificationCounts, AdminOperationalFilter, AdminOperationalPage, AdminPageInput, AdminTripPage, AdminTripsInput, AdminUserPage, AdminUsersInput } from './dto/admin.dto';
 
@@ -53,6 +55,19 @@ export class AdminResolver {
   adminTrips(@Args('input', { nullable: true }) input?: AdminTripsInput) { return this.service.trips(input ?? new AdminTripsInput()); }
   @Query(() => Trip)
   adminTrip(@Args('id', { type: () => ID }, ParseUUIDPipe) id: string) { return this.service.trip(id); }
+  @Query(() => String, { nullable: true })
+  adminTripExpiryReason(@Args('id', { type: () => ID }, ParseUUIDPipe) id: string) {
+    return this.service.tripExpiryReason(id);
+  }
+  @Query(() => AdminVehiclePage)
+  adminVehicles(@Args('input') input: AdminVehiclesInput) { return this.service.vehicles(input); }
+  @Query(() => Vehicle)
+  adminVehicle(@Args('id', { type: () => ID }, ParseUUIDPipe) id: string) { return this.service.vehicle(id); }
+  @Query(() => AdminVehicleReviewPage)
+  adminVehicleReviews(
+    @Args('vehicleId', { type: () => ID }, ParseUUIDPipe) vehicleId: string,
+    @Args('input') input: AdminPageInput,
+  ) { return this.service.vehicleReviews(vehicleId, input); }
   @Query(() => AdminJourneyBookingPage)
   adminJourneyBookings(
     @Args('tripId', { type: () => ID }, ParseUUIDPipe) tripId: string,
