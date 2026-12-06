@@ -1,5 +1,6 @@
 import { BadRequestException, Injectable } from '@nestjs/common';
 import { DataSource } from 'typeorm';
+import { walletReconciliationCode } from '../../wallets/wallet-reconciliation-code';
 
 @Injectable()
 export class AdminWalletFinanceService {
@@ -61,8 +62,8 @@ export class AdminWalletFinanceService {
         FROM driver_wallet_journal j
       )
       SELECT e.operation_id AS id, e.driver_id AS "driverId", e.kind,
-        CASE e.kind WHEN 'TOPUP' THEN 'NV-' || topup.order_code::text
-          WHEN 'WITHDRAWAL' THEN 'RV-' || substr(e.operation_id, length('withdrawal-settle:') + 1)
+        CASE e.kind WHEN 'TOPUP' THEN ${walletReconciliationCode('NV', 'topup')}
+          WHEN 'WITHDRAWAL' THEN ${walletReconciliationCode('RV', 'withdrawal')}
           ELSE 'FP-' || e.operation_id END AS "transactionCode",
         (abs(e.available_delta_vnd + e.held_delta_vnd))::text AS amount,
         e.created_at AS "createdAt", e.booking_id AS "bookingId", b.trip_id AS "tripId",
@@ -71,6 +72,8 @@ export class AdminWalletFinanceService {
       FROM entries e LEFT JOIN bookings b ON b.id = e.booking_id
        LEFT JOIN driver_wallet_topups topup ON topup.driver_id = e.driver_id
          AND e.operation_id = 'topup:' || topup.id::text AND e.kind = 'TOPUP'
+       LEFT JOIN driver_wallet_withdrawals withdrawal ON withdrawal.driver_id = e.driver_id
+         AND withdrawal.id::text = substr(e.operation_id, length('withdrawal-settle:') + 1) AND e.kind = 'WITHDRAWAL'
       LEFT JOIN driver_wallet_fee_receivables f ON f.booking_id = e.booking_id AND f.driver_id = e.driver_id
        WHERE e.kind IS NOT NULL AND ($1 = 'ALL' OR e.kind = $1)
       ORDER BY e.created_at DESC, e.driver_id, e.operation_id DESC LIMIT 31 OFFSET $2

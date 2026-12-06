@@ -1,6 +1,9 @@
 import { DriverVerificationType } from '../../drivers/enums/driver-verification-type.enum';
 import { Field, ID, InputType, Int, ObjectType } from '@nestjs/graphql';
-import { IsDateString, IsEnum, IsInt, IsOptional, IsString, Matches, Max, MaxLength, Min } from 'class-validator';
+import { IsDateString, IsEnum, IsInt, IsOptional, IsString, IsUUID, Matches, Max, MaxLength, Min } from 'class-validator';
+import { Vehicle } from '../../vehicles/entities/vehicle.entity';
+import { VerificationStatus } from '../../../common/enums/verification-status.enum';
+import { VehicleVerificationType } from '../../vehicles/enums/vehicle-verification-type.enum';
 import { User } from '../../users/entities/user.entity';
 import { UserRole } from '../../users/enums/user-role.enum';
 import { UserStatus } from '../../users/enums/user-status.enum';
@@ -21,6 +24,40 @@ export class AdminUsersInput extends AdminPageInput {
 @InputType()
 export class AdminTripsInput extends AdminPageInput {
   @Field(() => TripStatus, { nullable: true }) @IsOptional() @IsEnum(TripStatus) status?: TripStatus;
+  @Field(() => ID, { nullable: true }) @IsOptional() @IsUUID() vehicleId?: string;
+}
+
+@InputType()
+export class AdminVehiclesInput extends AdminPageInput {
+  @Field(() => VerificationStatus, { nullable: true })
+  @IsOptional() @IsEnum(VerificationStatus) status?: VerificationStatus;
+}
+
+@ObjectType()
+export class AdminVehiclePage {
+  @Field(() => [Vehicle]) items: Vehicle[];
+  @Field(() => Int) total: number;
+  @Field(() => Int) page: number;
+  @Field(() => Int) pageSize: number;
+}
+
+@ObjectType()
+export class AdminVehicleReviewRecord {
+  @Field(() => ID) id: string;
+  @Field(() => VehicleVerificationType) documentType: VehicleVerificationType;
+  @Field(() => VerificationStatus) status: VerificationStatus;
+  @Field(() => Date) createdAt: Date;
+  @Field(() => Date, { nullable: true }) reviewedAt: Date | null;
+  @Field(() => String, { nullable: true }) reviewerName: string | null;
+  @Field(() => String, { nullable: true }) rejectReason: string | null;
+}
+
+@ObjectType()
+export class AdminVehicleReviewPage {
+  @Field(() => [AdminVehicleReviewRecord]) items: AdminVehicleReviewRecord[];
+  @Field(() => Int) total: number;
+  @Field(() => Int) page: number;
+  @Field(() => Int) pageSize: number;
 }
 @ObjectType()
 export class AdminUserPage {
@@ -84,6 +121,7 @@ export class AdminDashboardStats {
   @Field(() => Int) totalUsers: number;
   @Field(() => Int) newUsersLast7Days: number;
   @Field(() => Int) approvedDrivers: number;
+  @Field(() => Int) pendingDrivers: number;
   @Field(() => Int) pendingDriverVerifications: number;
   @Field(() => Int) pendingVehicleVerifications: number;
   @Field(() => Int) activeTrips: number;

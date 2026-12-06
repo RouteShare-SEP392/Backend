@@ -213,5 +213,6 @@
 
 - WalletsModule owns new wallet balances, journal, deposits, withdrawals, bank destinations and payOS processing. DriverFeesModule owns booking fee receivables and calls WalletsModule in the caller transaction. BookingsModule owns receipt confirmation and receipt PDFs.
 - Expose stable wallet transaction codes across Mobile and Admin. A failed withdrawal is shown as refunded only with a matching journal credit; exclude released holds from completed bank withdrawals.
+- Keep Admin vehicle and terminal trip history read-only. Derive known expiry reasons from recorded lifecycle evidence, never inferred travel outside the app.
 
 - Group wallet services and adjacent tests under services/accounts, services/topups, services/payouts and services/payos. Keep stream workers in queues and GraphQL and HTTP entry points at the module root.

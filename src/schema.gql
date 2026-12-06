@@ -98,6 +98,7 @@ type AdminDashboardStats {
   approvedDrivers: Int!
   newUsersLast7Days: Int!
   openViolations: Int!
+  pendingDrivers: Int!
   pendingDriverVerifications: Int!
   pendingVehicleVerifications: Int!
   signupsByDay: [AdminDailyCount!]!
@@ -299,6 +300,31 @@ input AdminTripsInput {
   pageSize: Int! = 10
   search: String
   status: TripStatus
+  vehicleId: ID
+}
+
+type AdminVehiclePage {
+  items: [Vehicle!]!
+  page: Int!
+  pageSize: Int!
+  total: Int!
+}
+
+type AdminVehicleReviewPage {
+  items: [AdminVehicleReviewRecord!]!
+  page: Int!
+  pageSize: Int!
+  total: Int!
+}
+
+type AdminVehicleReviewRecord {
+  createdAt: DateTime!
+  documentType: VehicleVerificationType!
+  id: ID!
+  rejectReason: String
+  reviewedAt: DateTime
+  reviewerName: String
+  status: VerificationStatus!
 }
 
 type AdminUserPage {
@@ -330,6 +356,13 @@ type AdminVehicleVerificationSummary {
   model: String!
   ownerName: String!
   plateNumber: String!
+}
+
+input AdminVehiclesInput {
+  page: Int! = 1
+  pageSize: Int! = 10
+  search: String
+  status: VerificationStatus
 }
 
 type AdminVerificationCounts {
@@ -1487,13 +1520,17 @@ type Query {
   adminSupportCatalog: AdminSupportCatalog!
   adminSystemSettings: AppSettings!
   adminTrip(id: ID!): Trip!
+  adminTripExpiryReason(id: ID!): String
   adminTripChangePolicy: TripChangePolicy!
   adminTripChanges(filter: TripAuditFilter): TripChangeAuditPage!
   adminTrips(input: AdminTripsInput): AdminTripPage!
   adminUser(id: ID!): User!
   adminUsers(input: AdminUsersInput): AdminUserPage!
+  adminVehicle(id: ID!): Vehicle!
+  adminVehicleReviews(input: AdminPageInput!, vehicleId: ID!): AdminVehicleReviewPage!
   adminVehicleVerification(id: ID!): VehicleVerification!
   adminVehicleVerificationQueue(input: AdminPageInput!): AdminVehicleVerificationPage!
+  adminVehicles(input: AdminVehiclesInput!): AdminVehiclePage!
   adminVerificationCounts: AdminVerificationCounts!
   adminWalletAudit(exceptionsOnly: Boolean! = false, page: Int! = 1, reference: String! = ""): [WalletAuditEntry!]!
   adminWalletFinanceOverview(days: Int!, weekly: Boolean!): [AdminWalletFinancePeriod!]!
