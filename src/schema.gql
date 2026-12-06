@@ -380,6 +380,7 @@ type AdminWalletFinanceEntry {
   kind: String!
   outstanding: String
   passengerPaid: String
+  releasedVnd: String
   transactionCode: String
   tripId: String
 }
@@ -679,6 +680,9 @@ type BookingDto {
   vehicleLabel: String
   vehiclePlate: String
   vehicleType: VehicleType
+  walletDriverCreditVnd: String
+  walletHeldVnd: String
+  walletReleasedVnd: String
 }
 
 type BookingIncidentReport {
@@ -739,6 +743,7 @@ type BookingPreviewDto {
   segmentDistanceMeters: Float
   segmentPolyline: String
   tripId: ID!
+  walletQuote: BookingWalletQuoteDto
 }
 
 input BookingPreviewInput {
@@ -802,6 +807,12 @@ type BookingTransferDto {
 type BookingTransferStatusDto {
   available: Boolean!
   reference: String
+}
+
+type BookingWalletQuoteDto {
+  availableVnd: String!
+  maximumVnd: String!
+  reference: String!
 }
 
 input CancelDriverTripInput {
@@ -951,6 +962,7 @@ input CreateBookingInput {
   pickupTripLegId: ID!
   seatsBooked: Int!
   tripId: ID!
+  walletQuoteReference: String
 }
 
 input CreateTripInput {
@@ -1390,6 +1402,7 @@ type Mutation {
   """Nộp giấy đăng ký xe (Cà-vẹt) để xác thực phương tiện"""
   submitVehicleVerification(input: SubmitVehicleVerificationInput!): VehicleVerification!
   submitWalletBankAccount(accountHolder: String!, accountNumber: String!, bankBin: String!): WalletBankAccount!
+  switchBookingWalletToCash(id: ID!): Boolean!
 
   """Bật/tắt trạng thái hoạt động của phương tiện"""
   toggleVehicleActive(vehicleId: ID!): Vehicle!
@@ -1543,6 +1556,7 @@ type Query {
   bookingPreview(input: BookingPreviewInput!): BookingPreviewDto!
   bookingReviewState(bookingId: ID!): ReviewOpportunity!
   bookingTransferStatus(bookingId: ID!): BookingTransferStatusDto!
+  bookingWalletDropoffCredit(bookingId: ID!): String
 
   """Tính tuyến đường lái xe qua Goong Maps (Direction API)"""
   computeRoute(destination: LatLngInput!, origin: LatLngInput!): ComputedRoute!
