@@ -225,7 +225,7 @@ export class EarlyDropoffService {
         c,
         BOOKING_EVENTS.ALIGHTED,
         q.booking_id,
-        "Đã đến điểm trả",
+        "Đã xuống xe trước điểm trả đã đặt",
         value.totalAmount == null
           ? ""
           : Number(value.totalAmount) === 0
@@ -355,11 +355,9 @@ export class EarlyDropoffService {
                 : type === BOOKING_EVENTS.EARLY_DROPOFF_ACCEPTED
                   ? "Khách đồng ý xuống sớm"
                   : title
-              : type === BOOKING_EVENTS.ALIGHTED
-                ? "Đã xuống xe sớm"
-                : type === BOOKING_EVENTS.EARLY_DROPOFF_REQUESTED
-                  ? "Xác nhận xuống sớm"
-                  : title,
+              : type === BOOKING_EVENTS.EARLY_DROPOFF_REQUESTED
+                ? "Xác nhận yêu cầu xuống sớm"
+                : title,
           body: `${segmentSummary(c.booking.pickup_label, c.booking.dropoff_label, c.booking.planned_pickup_time, c.booking.seats_booked)} ${suffix}`,
         }),
       ),

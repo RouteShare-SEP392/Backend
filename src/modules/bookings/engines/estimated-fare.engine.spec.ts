@@ -1,6 +1,12 @@
 import { estimateBookingFare } from './estimated-fare.engine';
 
 describe('estimateBookingFare', () => {
+  it('rejects missing pricing geometry instead of treating SQL NULL as a free ride', async () => {
+    const manager = { query: async () => [{ distance_meters: null }] };
+    await expect(estimateBookingFare(manager as never,
+      [{ tripLegId: 'leg', startFraction: '0', endFraction: '1', distanceMeters: 10000, costPerKm: '1000' }],
+      [], 1)).rejects.toThrow('Không thể ước tính chi phí chặng.');
+  });
   it('splits cost at existing confirmed passenger boundaries', async () => {
     const manager = {query: jest.fn(async (_sql: string, args: unknown[]) => {
       const start = Number(args[1]), end = Number(args[2]);

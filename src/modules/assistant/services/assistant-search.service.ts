@@ -7,6 +7,7 @@ import { tripHorizon } from '../../trips/utils/trip-horizon';
 import { StopType } from '../../trips/enums/stop-type.enum';
 import { UserReviewCountsService } from '../../users/services/user-review-counts.service';
 import type { AssistantDraftPatch, AssistantField } from './assistant-interpretation.client';
+import type { EstimatedFareDetails } from '../../bookings/dto/estimated-fare-details.dto';
 
 type PlaceField = 'PICKUP' | 'DESTINATION';
 type ConfirmedPlace = PlaceResult & { latitude: number; longitude: number };
@@ -15,6 +16,8 @@ export interface AssistantSearchResult {
   plannedPickupTime: string;
   availableSeatsOnSegment: number;
   estimatedTotalAmount?: string;
+  estimatedFareDetails?: EstimatedFareDetails;
+  repeatPassengerDiscountPercent?: number;
   plannedDropoffTime?: string;
   nearestPickupLabel?: string;
   driverName?: string;
@@ -132,7 +135,13 @@ export class AssistantSearchService {
       return {
       tripId: match.trip.id, plannedPickupTime: new Date(match.plannedPickupTime).toISOString(),
       availableSeatsOnSegment: match.availableSeatsOnSegment,
+      pickupTripLegId: match.pickupTripLegId,
+      pickupFraction: match.pickupFraction,
+      dropoffTripLegId: match.dropoffTripLegId,
+      dropoffFraction: match.dropoffFraction,
       estimatedTotalAmount: match.estimatedTotalAmount,
+      estimatedFareDetails: match.estimatedFareDetails,
+      repeatPassengerDiscountPercent: match.repeatPassengerDiscountPercent,
       plannedDropoffTime: match.plannedDropoffTime?.toISOString(),
       nearestPickupLabel: match.nearestPickupLabel,
       driverName: match.trip.driver?.fullName,

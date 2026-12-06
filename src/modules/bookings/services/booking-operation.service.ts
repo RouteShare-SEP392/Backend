@@ -169,8 +169,8 @@ export class BookingOperationService {
         m,
         c,
         BOOKING_EVENTS.ALIGHTED,
-        "Đã đến điểm trả của bạn",
-        "Đã xác nhận trả khách",
+        "Đã xuống xe tại điểm trả đã đặt",
+        "Đã trả khách tại điểm đã đặt",
         settlement?.totalAmount != null
           ? Number(settlement.totalAmount) === 0
             ? "Không cần thanh toán."

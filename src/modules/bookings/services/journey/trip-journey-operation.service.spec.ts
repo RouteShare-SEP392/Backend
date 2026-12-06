@@ -1,5 +1,40 @@
 import { TripJourneyOperationService } from "./trip-journey-operation.service";
 
+it("keeps the rest pending until arrival and the full rest interval are confirmed", async () => {
+  const arrival = new Date("2026-12-06T02:00:00Z");
+  let now = arrival;
+  const rest = { id: "rest", type: "REST", waitSeconds: 60, restArrivedAt: undefined as Date | undefined };
+  const writes: string[] = [];
+  const query = async (sql: string, params?: unknown[]) => {
+    if (sql.startsWith("SELECT * FROM trips")) return [{ driver_id: "driver", status: "IN_PROGRESS" }];
+    if (sql.includes("clock_timestamp()")) return [{ now }];
+    if (sql.startsWith("INSERT INTO trip_operation_events")) {
+      const event = String(params?.[2]);
+      writes.push(event);
+      if (event === "REST_ARRIVE") rest.restArrivedAt = now;
+    }
+    return [];
+  };
+  const service = new TripJourneyOperationService(
+    { transaction: async (fn) => fn({ query }) } as never,
+    { proximity: jest.fn() } as never,
+    { legs: async () => [], milestones: async () => [rest] } as never,
+    {} as never,
+    {} as never,
+    {} as never,
+  );
+
+  await expect(service.complete("driver", "trip")).rejects.toThrow("Cần hoàn tất các điểm đón/trả/nghỉ trước.");
+  await expect(service.rest("driver", "trip", "rest", true)).rejects.toThrow("Chưa hết thời gian nghỉ");
+  expect(writes).toEqual([]);
+  await service.rest("driver", "trip", "rest", false);
+  now = new Date(arrival.getTime() + 59000);
+  await expect(service.rest("driver", "trip", "rest", true)).rejects.toThrow("Chưa hết thời gian nghỉ");
+  now = new Date(arrival.getTime() + 60000);
+  await service.rest("driver", "trip", "rest", true);
+  expect(writes).toEqual(["REST_ARRIVE", "REST_DEPART"]);
+});
+
 describe("Recurring trip completion reminder", () => {
   function fixture(eligible: boolean) {
     const now = new Date("2026-11-29T12:00:00Z");

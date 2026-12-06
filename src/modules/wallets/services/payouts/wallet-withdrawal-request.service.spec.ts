@@ -82,3 +82,13 @@ it('can withdraw the entire remainder below the minimum, but never more than is 
   await expect(insufficient.service.reserve('driver', 'request', 'bank', '1501')).rejects.toThrow('Số dư khả dụng');
   expect(insufficient.apply).not.toHaveBeenCalled();
 });
+
+it('rejects a 70,000 VND request against a 40,000 VND available balance before inserting a withdrawal', async () => {
+  const { service, query, apply } = fixture([{ available_vnd: '40000' }], []);
+
+  await expect(service.reserve('driver', 'request', 'bank', '70000')).rejects.toThrow(
+    'Số dư khả dụng không đủ.',
+  );
+  expect(query).toHaveBeenCalledTimes(2);
+  expect(apply).not.toHaveBeenCalled();
+});

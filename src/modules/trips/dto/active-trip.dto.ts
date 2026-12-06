@@ -1,4 +1,5 @@
 import { Field, Float, ID, InputType, Int, ObjectType } from "@nestjs/graphql";
+import { VehicleType } from "../../vehicles/enums/vehicle-type.enum";
 import {
   IsDateString,
   IsInt,
@@ -66,6 +67,7 @@ export class ActiveUncollectedBooking {
 }
 @ObjectType()
 export class ActiveTripView {
+  @Field(() => VehicleType, { nullable: true }) vehicleType?: VehicleType;
   @Field({ nullable: true }) canCancelBeforeBoarding?: boolean;
   @Field({ nullable: true }) supportsDropoffSettlement?: boolean;
   @Field(() => [ActiveUncollectedBooking], { nullable: true })

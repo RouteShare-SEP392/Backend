@@ -53,6 +53,7 @@ type ActiveTripView {
   tripId: ID!
   uncollectedBookings: [ActiveUncollectedBooking!]
   uploadSeconds: Int!
+  vehicleType: VehicleType
   viewerId: ID!
   viewerPollSeconds: Int!
 }
@@ -336,6 +337,30 @@ type AdminVerificationCounts {
   vehicles: Int!
 }
 
+type AdminWalletFinanceEntry {
+  amount: String!
+  bookingId: String
+  createdAt: DateTime!
+  driverId: String!
+  feeDue: String
+  id: String!
+  kind: String!
+  outstanding: String
+  passengerPaid: String
+  transactionCode: String
+  tripId: String
+}
+
+type AdminWalletFinancePeriod {
+  accrued: String!
+  collected: String!
+  date: String!
+  deposits: String!
+  endDate: String!
+  outstanding: String!
+  withdrawals: String!
+}
+
 type AppSettings {
   activeGpsAccuracyMeters: Int!
   activeGpsFutureSkewSeconds: Int!
@@ -492,11 +517,17 @@ type AssistantTripMatch {
   driverCompletedTrips: Int
   driverName: String
   driverRating: Float
+  dropoffFraction: String
+  dropoffTripLegId: ID
+  estimatedFareDetails: EstimatedFareDetails
   estimatedTotalAmount: String
   nearestPickupDistanceKm: Float
   nearestPickupLabel: String
+  pickupFraction: String
+  pickupTripLegId: ID
   plannedDropoffTime: String
   plannedPickupTime: String!
+  repeatPassengerDiscountPercent: Int
   routeStops: [String!]
   tripId: ID!
   vehicleModel: String
@@ -655,6 +686,7 @@ type BookingPreviewDto {
   dropoffLatitude: Float!
   dropoffLongitude: Float!
   dropoffTripLegId: ID!
+  estimatedFareDetails: EstimatedFareDetails
   estimatedTotalAmount: String!
   originalEstimatedTotalAmount: String!
   pickupFraction: String!
@@ -681,8 +713,15 @@ input BookingPreviewInput {
   dropoffLabel: String!
   pickup: LatLngInput!
   pickupLabel: String!
+  searchPassage: BookingSearchPassageInput
   seatsBooked: Int!
   tripId: ID!
+}
+
+type BookingReceiptDocumentView {
+  downloadUrl: String
+  id: ID!
+  state: String!
 }
 
 enum BookingRejectionReason {
@@ -691,10 +730,11 @@ enum BookingRejectionReason {
   SEATS_UNAVAILABLE
 }
 
-type BookingReceiptDocumentView {
-  downloadUrl: String
-  id: ID!
-  state: String!
+input BookingSearchPassageInput {
+  dropoffFraction: String!
+  dropoffTripLegId: ID!
+  pickupFraction: String!
+  pickupTripLegId: ID!
 }
 
 type BookingSettlementDto {
@@ -720,6 +760,7 @@ type BookingTransferDto {
   accountHolder: String!
   accountNumber: String!
   amount: String!
+  bankBin: String!
   bankName: String!
   qrPayload: String!
   reference: String!
@@ -1001,13 +1042,6 @@ type DriverTripSummary {
   walletFeeOutstanding: String
 }
 
-type DriverWallet {
-  availableVnd: String!
-  depositedVnd: String!
-  heldVnd: String!
-  withdrawnVnd: String!
-}
-
 type DriverVerification {
   backPhotoUrl: String
   createdAt: DateTime!
@@ -1030,6 +1064,13 @@ enum DriverVerificationType {
   IDENTITY_CARD
 }
 
+type DriverWallet {
+  availableVnd: String!
+  depositedVnd: String!
+  heldVnd: String!
+  withdrawnVnd: String!
+}
+
 type EarlyDropoffQuoteDto {
   bookingId: ID!
   fraction: String!
@@ -1047,6 +1088,83 @@ input EnrollmentMutationInput {
   clientRequestId: String!
   enrollmentId: ID!
   expectedVersion: Int!
+}
+
+type EstimatedFareDetails {
+  baseAmount: String!
+  costPerKm: String
+  discountAmount: String!
+  distanceMeters: Float
+  platformFee: String!
+  platformFeePercent: String
+  roundingAdjustment: String!
+}
+
+type FeeEntry {
+  amount: String!
+  createdAt: DateTime!
+  id: ID!
+  kind: String!
+  note: String
+}
+
+enum FeePeriod {
+  day
+  month
+  quarter
+  week
+}
+
+type FeePolicy {
+  effectiveAt: DateTime
+  publishMode: Int!
+  walletActive: Boolean!
+}
+
+type FeeReceivingAccount {
+  accountHolder: String!
+  accountNumber: String!
+  bankName: String!
+}
+
+type FeeReport {
+  buckets: [FeeReportBucket!]!
+  cash: String!
+  end: DateTime!
+  fees: String!
+  net: String!
+  other: String!
+  start: DateTime!
+  topups: String!
+  transfer: String!
+  unpaid: String!
+}
+
+type FeeReportBucket {
+  cash: String!
+  other: String!
+  start: DateTime!
+  transfer: String!
+}
+
+type FeeTopup {
+  amount: String!
+  confirmedAt: DateTime
+  createdAt: DateTime!
+  driverId: ID!
+  id: ID!
+  receivingAccount: FeeReceivingAccount
+}
+
+type FeeWallet {
+  balance: String!
+  effectiveAt: DateTime
+  entries: [FeeEntry!]!
+  lowBalance: Boolean!
+  pendingTopup: FeeTopup
+  publishMode: Int!
+  receivingAccount: FeeReceivingAccount
+  suggestedTopup: String!
 }
 
 """User gender: MALE, FEMALE, OTHER"""
@@ -1105,12 +1223,11 @@ enum LuggageCapacity {
 }
 
 type Mutation {
-  requestBookingReceipt(bookingId: ID!): BookingReceiptDocumentView!
-  submitWalletBankAccount(accountHolder: String!, accountNumber: String!, bankBin: String!): WalletBankAccount!
-  lookupWalletBankBeneficiary(accountNumber: String!, bankBin: String!): String!
   acceptEarlyDropoff(quoteId: ID!, revision: String!): EarlyDropoffQuoteDto!
   acceptRecurringInvitation(input: RecurringInvitationActionInput!): RecurringEnrollmentOutcomeView!
   acknowledgeReviewInvitation(invitationId: ID!): Boolean!
+  adminAdjustDriverFeeWallet(amount: String!, driverId: ID!, reason: String!, requestId: ID!): ID!
+  adminConfirmDriverFeeTopup(bankReference: String!, id: ID!, receivedAmount: String!): ID!
   adminDeductConduct(input: DeductConductInput!): ID!
   adminDeductSupportCaseConduct(caseId: ID!, code: String!, reason: String!): ID!
   adminReverseConduct(decisionId: ID!, reason: String!): ID!
@@ -1122,6 +1239,8 @@ type Mutation {
   Dành cho Admin: Phê duyệt hoặc từ chối giấy tờ phương tiện (có kiểm tra đối soát GPLX)
   """
   adminReviewVehicleVerification(input: AdminReviewVehicleVerificationInput!): VehicleVerification!
+  adminSetDriverFeePolicy(mode: Int!): Int!
+  adminTransferLegacyDriverFeeBalance(amount: String!, driverId: ID!, reference: String!, requestId: ID!): ID!
   alightBooking(bookingId: ID!): Boolean!
   approveRecurringEnrollment(input: EnrollmentMutationInput!): RecurringEnrollmentView!
   archiveRecurringTripTemplate(input: ArchiveRecurringTemplateInput!): RecurringTemplateView!
@@ -1158,6 +1277,7 @@ type Mutation {
 
   """Đăng nhập với Google ID Token"""
   loginWithGoogle(idToken: String!): AuthResponse!
+  lookupWalletBankBeneficiary(accountNumber: String!, bankBin: String!): String!
   markBookingChatRead(conversationId: ID!, throughMessageId: ID!): Boolean!
 
   """Đánh dấu thông báo đã đọc"""
@@ -1182,13 +1302,12 @@ type Mutation {
   rejectRecurringEnrollment(input: RejectRecurringEnrollmentInput!): RecurringEnrollmentView!
   renewRecurringEnrollmentConsent(input: RenewRecurringConsentInput!): RecurringEnrollmentView!
   reopenSupportCase(id: ID!, reason: String!): SupportCase!
-  requestWalletTopup(amountVnd: String!, clientRequestId: ID!): WalletTopup!
-  requestWalletTopupCheck(id: ID!): Boolean!
-  requestWalletWithdrawal(amountVnd: String!, bankAccountId: ID!, clientRequestId: ID!): WalletWithdrawal!
   reportBookingIncident(bookingId: ID!, clientRequestId: ID!, description: String!): BookingIncidentReport!
   reportBookingUnpaid(bookingId: ID!, note: String): BookingSettlementDto!
   reportEnrollmentIncident(clientRequestId: ID!, description: String!, enrollmentId: ID!): BookingIncidentReport!
   reportPassengerAbsence(bookingId: ID!, explanation: String): Boolean!
+  requestBookingReceipt(bookingId: ID!): BookingReceiptDocumentView!
+  requestDriverFeeTopup(amount: String!): FeeTopup!
 
   """Yêu cầu gửi mã OTP để đặt lại mật khẩu"""
   requestForgotPasswordOtp(email: String!): GenericResponse!
@@ -1202,6 +1321,9 @@ type Mutation {
 
   """Yêu cầu gửi mã OTP xác thực email khi đăng ký tài khoản"""
   requestRegisterOtp(email: String!, phone: String): GenericResponse!
+  requestWalletTopup(amountVnd: String!, clientRequestId: ID!): WalletTopup!
+  requestWalletTopupCheck(id: ID!): Boolean!
+  requestWalletWithdrawal(amountVnd: String!, bankAccountId: ID!, clientRequestId: ID!): WalletWithdrawal!
   requeueSupportCase(id: ID!, reason: String!): AdminSupportCase!
 
   """Xác thực và đặt lại mật khẩu mới"""
@@ -1234,6 +1356,7 @@ type Mutation {
 
   """Nộp giấy đăng ký xe (Cà-vẹt) để xác thực phương tiện"""
   submitVehicleVerification(input: SubmitVehicleVerificationInput!): VehicleVerification!
+  submitWalletBankAccount(accountHolder: String!, accountNumber: String!, bankBin: String!): WalletBankAccount!
 
   """Bật/tắt trạng thái hoạt động của phương tiện"""
   toggleVehicleActive(vehicleId: ID!): Vehicle!
@@ -1333,37 +1456,7 @@ input PublishRecurringBatchInput {
   templateId: ID!
 }
 
-type AdminWalletFinancePeriod {
-  date: String!
-  endDate: String!
-  accrued: String!
-  collected: String!
-  outstanding: String!
-  deposits: String!
-  withdrawals: String!
-}
-
-type AdminWalletFinanceEntry {
-  id: String!
-  driverId: String!
-  kind: String!
-  amount: String!
-  createdAt: DateTime!
-  tripId: String
-  bookingId: String
-  feeDue: String
-  outstanding: String
-  passengerPaid: String
-}
-
 type Query {
-  adminWalletFinanceOverview(days: Int!, weekly: Boolean!): [AdminWalletFinancePeriod!]!
-  adminWalletFinanceTransactions(page: Int!, kind: String!): [AdminWalletFinanceEntry!]!
-  myBookingReceipt(attachment: Boolean! = false, download: Boolean! = false, id: ID!): BookingReceiptDocumentView!
-  myWalletHistory(bookingId: ID, kind: String! = "ALL", limit: Int! = 5, offset: Int! = 0): [WalletHistoryEntry!]!
-  myWalletWithdrawals: [WalletWithdrawal!]!
-  myWalletBankAccounts: [WalletBankAccount!]!
-  myWalletTopup(id: ID!): WalletTopup!
   activeTrip(bookingId: ID, tripId: ID!): ActiveTripView!
   adminAccountConduct(page: Int! = 1, role: ConductAccountRole!, userId: ID!): ConductHistory!
   adminBookingIncidentReport(messageBefore: ID, reportId: ID!): BookingIncidentReportDetail!
@@ -1371,10 +1464,13 @@ type Query {
   adminConductCatalog: [ConductTopic!]!
   adminConductHistory(page: Int! = 1): AdminConductPage!
   adminDashboardStats: AdminDashboardStats!
+  adminDriverFeeReport(date: DateTime!, driverId: ID, period: FeePeriod!): FeeReport!
+  adminDriverFeeWallet(driverId: ID!, page: Int! = 1): FeeWallet!
   adminDriverVerification(id: ID!): DriverVerification!
   adminDriverVerificationQueue(input: AdminDriverVerificationInput!): AdminDriverVerificationPage!
   adminJourneyBookings(input: AdminPageInput!, tripId: ID!): AdminJourneyBookingPage!
   adminOperationalRecords(filter: AdminOperationalFilter, input: AdminPageInput, section: String!): AdminOperationalPage!
+  adminPendingDriverFeeTopups(page: Int! = 1): [FeeTopup!]!
 
   """Dành cho Admin: Lấy danh sách giấy tờ tài xế đang chờ duyệt"""
   adminPendingDriverVerifications: [DriverVerification!]!
@@ -1399,6 +1495,9 @@ type Query {
   adminVehicleVerification(id: ID!): VehicleVerification!
   adminVehicleVerificationQueue(input: AdminPageInput!): AdminVehicleVerificationPage!
   adminVerificationCounts: AdminVerificationCounts!
+  adminWalletAudit(exceptionsOnly: Boolean! = false, page: Int! = 1, reference: String! = ""): [WalletAuditEntry!]!
+  adminWalletFinanceOverview(days: Int!, weekly: Boolean!): [AdminWalletFinancePeriod!]!
+  adminWalletFinanceTransactions(kind: String!, page: Int!): [AdminWalletFinanceEntry!]!
   appSettings: AppSettings!
   assistantConversation(id: ID!): AssistantConversation!
   boardingCode(bookingId: ID!): String!
@@ -1410,6 +1509,7 @@ type Query {
 
   """Tính tuyến đường lái xe qua Goong Maps (Direction API)"""
   computeRoute(destination: LatLngInput!, origin: LatLngInput!): ComputedRoute!
+  driverFeePolicy: FeePolicy!
   driverRecurringEnrollments(after: String, first: Int! = 20, templateId: ID!): RecurringEnrollmentPage!
   driverTripBookings(after: String, first: Int! = 20, status: BookingStatus, tripId: ID!): BookingPage!
   driverTripSummary(tripId: ID!): DriverTripSummary!
@@ -1425,9 +1525,12 @@ type Query {
   me: User!
   myActiveRecurringEnrollment(templateId: ID!): RecurringEnrollmentView
   myActiveTrips: [ActiveTripView!]!
+  myBookingReceipt(attachment: Boolean! = false, download: Boolean! = false, id: ID!): BookingReceiptDocumentView!
   myBookings(after: String, first: Int! = 20, scope: BookingListScope! = ALL): BookingPage!
   myChatInbox(offset: Int! = 0): [ChatInboxItem!]!
   myConductHistory(page: Int! = 1, role: ConductAccountRole!): ConductHistory!
+  myDriverFeeReport(date: DateTime!, period: FeePeriod!): FeeReport!
+  myDriverFeeWallet(page: Int! = 1): FeeWallet!
 
   """Lấy thông tin hồ sơ tài xế của người dùng hiện tại"""
   myDriverProfile: DriverProfile
@@ -1452,6 +1555,10 @@ type Query {
 
   """Lấy danh sách các phương tiện đã đăng ký của người dùng hiện tại"""
   myVehicles: [Vehicle!]!
+  myWalletBankAccounts: [WalletBankAccount!]!
+  myWalletHistory(bookingId: ID, kind: String! = "ALL", limit: Int! = 5, offset: Int! = 0): [WalletHistoryEntry!]!
+  myWalletTopup(id: ID!): WalletTopup!
+  myWalletWithdrawals: [WalletWithdrawal!]!
 
   """Lấy chi tiết tọa độ và địa chỉ từ placeId (Lazy Place Detail)"""
   placeDetail(placeId: String!): PlaceResult
@@ -2169,9 +2276,7 @@ type SupportAdmin {
 
 type SupportCase {
   answer: String!
-  bookingCode: String
   bookingId: ID
-  counterpartName: String
   createdAt: DateTime!
   id: ID!
   issueLabel: String!
@@ -2184,6 +2289,8 @@ type SupportCase {
 }
 
 type SupportCatalog {
+  bookingCode: String
+  counterpartName: String
   issues: [SupportIssue!]!
   phoneSuffix: String
   subject: SupportSubjectSummary!
@@ -2400,6 +2507,7 @@ type TripSearchMatch {
   dropoffLatitude: Float!
   dropoffLongitude: Float!
   dropoffTripLegId: ID!
+  estimatedFareDetails: EstimatedFareDetails
   estimatedTotalAmount: String
 
   """Chuyến khớp tốt nhất (gần giờ + gần điểm đón/đến)"""
@@ -2529,41 +2637,6 @@ input UpdateSystemSettingsInput {
   walletMinWithdrawalVnd: Int
 }
 
-type WalletBankAccount {
-  accountHolder: String!
-  bankBin: String!
-  driverId: ID!
-  id: ID!
-  lastFour: String!
-  status: String!
-}
-
-type WalletWithdrawal {
-  id: ID!
-  amountVnd: String!
-  status: String!
-}
-
-type WalletHistoryEntry {
-  id: String!
-  kind: String!
-  amountVnd: String!
-  status: String!
-  createdAt: DateTime!
-  reference: String
-  feesVnd: String
-  bookingId: ID
-  tripId: ID
-}
-
-type WalletTopup {
-  amountVnd: String!
-  checkoutUrl: String
-  id: ID!
-  qrCode: String
-  state: String!
-}
-
 type User {
   avatarUrl: String
   bio: String
@@ -2664,4 +2737,54 @@ type VerifyOtpResponse {
   message: String
   resetToken: String
   success: Boolean!
+}
+
+type WalletAuditEntry {
+  amount: String!
+  availableVnd: String
+  createdAt: DateTime!
+  driverId: ID!
+  id: ID!
+  kind: String!
+  reference: String!
+  refundedAt: DateTime
+  status: String!
+  transactionCode: String!
+}
+
+type WalletBankAccount {
+  accountHolder: String!
+  bankBin: String!
+  driverId: ID!
+  id: ID!
+  lastFour: String!
+  status: String!
+}
+
+type WalletHistoryEntry {
+  amountVnd: String!
+  bookingId: ID
+  createdAt: DateTime!
+  feesVnd: String
+  id: String!
+  kind: String!
+  reference: String
+  refundedAt: DateTime
+  status: String!
+  transactionCode: String!
+  tripId: ID
+}
+
+type WalletTopup {
+  amountVnd: String!
+  checkoutUrl: String
+  id: ID!
+  qrCode: String
+  state: String!
+}
+
+type WalletWithdrawal {
+  amountVnd: String!
+  id: ID!
+  status: String!
 }

@@ -29,7 +29,7 @@ export async function estimateBookingFare(manager: EntityManager, spans: readonl
         NULLIF(ST_Length(r.geometry::geography),0) AS distance_meters
         FROM trip_legs tl JOIN trip_route_legs r ON r.id=tl.route_leg_id
         WHERE tl.id=$1`, [span.tripLegId, a, b]);
-      if (!rows.length || !Number.isFinite(Number(rows[0].distance_meters)))
+      if (rows[0]?.distance_meters == null || !Number.isFinite(Number(rows[0].distance_meters)))
         throw new BadRequestException('Không thể ước tính chi phí chặng.');
       const occupiedSeats = confirmed.filter(o => o.tripLegId === span.tripLegId &&
         Number(o.startFraction) < b && Number(o.endFraction) > a)

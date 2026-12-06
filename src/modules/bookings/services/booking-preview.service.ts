@@ -12,8 +12,9 @@ import { TripStatus } from '../../trips/enums/trip-status.enum';
 import { buildLegSpans, minimumAvailableSeats } from '../engines/seat-capacity.engine';
 import { estimateBookingFare } from '../engines/estimated-fare.engine';
 import { encodePolyline } from '../../maps/utils/polyline';
-import { discountedEstimate } from '../engines/repeat-passenger-discount.engine';
+import { estimateFareDetails } from '../engines/repeat-passenger-discount.engine';
 import { readRepeatPassengerRate } from './repeat-passenger-rate';
+import { projectSavedPositions } from '../../trips/services/search/trip-route-position-query';
 
 @Injectable()
 export class BookingPreviewService {
@@ -29,7 +30,25 @@ export class BookingPreviewService {
     if (trip.driverId === passengerId) throw new BadRequestException('Bạn không thể đặt chỗ trên chuyến của mình.');
     const settings = await this.settings.getAppSettings();
     const radius = Math.min(settings.maxSearchRadiusMeters, 5000);
-    let pairs = await this.candidates.findForTripCandidates(trip.id,input.pickup,input.dropoff,radius);
+    const passage = input.searchPassage;
+    let pairs: RouteCandidatePair[];
+    if (passage) {
+      const positions = await projectSavedPositions(this.db.manager, trip.id, [
+        { ...input.pickup, key: 'pickup', legId: passage.pickupTripLegId, hint: passage.pickupFraction },
+        { ...input.dropoff, key: 'dropoff', legId: passage.dropoffTripLegId, hint: passage.dropoffFraction },
+      ], radius);
+      const pickup = positions.get('pickup');
+      const dropoff = positions.get('dropoff');
+      if (!pickup || !dropoff || Number(pickup.fraction) !== Number(passage.pickupFraction) ||
+          Number(dropoff.fraction) !== Number(passage.dropoffFraction) || pickup.plannedAt >= dropoff.plannedAt ||
+          pickup.sequenceOrder > dropoff.sequenceOrder ||
+          (pickup.sequenceOrder === dropoff.sequenceOrder && Number(pickup.fraction) >= Number(dropoff.fraction))) {
+        throw new ConflictException('Chặng đã chọn không còn khớp. Vui lòng tìm lại chuyến.');
+      }
+      pairs = [{ tripId: trip.id, pickup, dropoff }];
+    } else {
+      pairs = await this.candidates.findForTripCandidates(trip.id,input.pickup,input.dropoff,radius);
+    }
     if (!pairs.length) throw new BadRequestException('Điểm đón hoặc trả không khớp tuyến chuyến đi.');
     const [{now}] = await this.db.query('SELECT clock_timestamp() AS now');
     const legRows: Array<{id: string; sequence_order: number; distance_meters: number; cost_per_km: string}> =
@@ -51,6 +70,7 @@ export class BookingPreviewService {
         if(candidate.pickup.plannedAt<=new Date(now)) continue;
         future=true;
         const selected=buildLegSpans(candidate.pickup,candidate.dropoff,legRows.map(row=>({id:row.id,sequenceOrder:Number(row.sequence_order)})));
+        if (!selected.length) continue;
         const seats=availableWithPriority(trip.totalSeatsOffered,selected,confirmed,rights,passengerId);
         if(seats>=input.seatsBooked) {pair=candidate;spans=selected;available=seats;break;}
       }
@@ -68,11 +88,12 @@ export class BookingPreviewService {
       this.db.manager, trip, passengerId, settings.repeatPassengerDiscountMaxPercent,
     );
     const fee = trip.platformFeePercentSnapshot ?? "10";
-    const originalEstimatedTotalAmount = discountedEstimate(baseEstimate, 0, fee);
-    const estimatedTotalAmount = discountedEstimate(baseEstimate, repeatPassengerDiscountPercent, fee);
-    const geometryRows: Array<{geometry: {coordinates: number[][]}; distance_meters: number}> = await this.db.query(`
+    const fare = estimateFareDetails(baseEstimate, repeatPassengerDiscountPercent, fee);
+    const geometryRows: Array<{geometry: {coordinates: number[][]}; distance_meters: number; pricing_distance_meters?: number}> = await this.db.query(`
       SELECT ST_AsGeoJSON(segment.line)::json AS geometry,
-        ST_Length(segment.line::geography) AS distance_meters
+        ST_Length(segment.line::geography) AS distance_meters,
+        l.distance_meters * ST_Length(segment.line::geography) /
+          NULLIF(ST_Length(r.geometry::geography), 0) AS pricing_distance_meters
       FROM jsonb_to_recordset($2::jsonb) AS s(trip_leg_id uuid,start_fraction double precision,end_fraction double precision)
       JOIN trip_legs l ON l.id=s.trip_leg_id AND l.trip_id=$1
       JOIN trip_route_legs r ON r.id=l.route_leg_id AND r.trip_id=l.trip_id
@@ -86,6 +107,8 @@ export class BookingPreviewService {
     const distanceMeters = geometryRows.reduce((total, row) => total + row.distance_meters, 0);
     const segmentDistanceMeters = segmentPolyline && Number.isFinite(distanceMeters) && distanceMeters > 0
       ? distanceMeters : null;
+    const pricingDistance = geometryRows.reduce((sum, row) => sum + Number(row.pricing_distance_meters ?? NaN), 0);
+    const rates = new Set(fareSpans.map(span => span.costPerKm));
     return {segmentPolyline, segmentDistanceMeters, tripId: trip.id, pickupLabel: input.pickupLabel.trim(), dropoffLabel: input.dropoffLabel.trim(),
       requestedPickupLatitude: input.pickup.latitude, requestedPickupLongitude: input.pickup.longitude,
       requestedDropoffLatitude: input.dropoff.latitude, requestedDropoffLongitude: input.dropoff.longitude,
@@ -94,7 +117,11 @@ export class BookingPreviewService {
       plannedPickupTime: pair.pickup.plannedAt, dropoffTripLegId: pair.dropoff.tripLegId,
       dropoffFraction: pair.dropoff.fraction, dropoffLatitude: pair.dropoff.latitude,
       dropoffLongitude: pair.dropoff.longitude, plannedDropoffTime: pair.dropoff.plannedAt,
-      availableSeatsOnSegment: available, protectedSeatsOnSegment:minimumAvailableSeats(trip.totalSeatsOffered,spans,confirmed)-available, seatsBooked: input.seatsBooked, estimatedTotalAmount,
-      originalEstimatedTotalAmount, repeatPassengerDiscountPercent};
+      availableSeatsOnSegment: available, protectedSeatsOnSegment:minimumAvailableSeats(trip.totalSeatsOffered,spans,confirmed)-available, seatsBooked: input.seatsBooked, ...fare,
+      estimatedFareDetails: {
+        ...fare.estimatedFareDetails,
+        distanceMeters: geometryRows.length === spans.length && Number.isFinite(pricingDistance) && pricingDistance > 0 ? pricingDistance : undefined,
+        costPerKm: rates.size === 1 ? fareSpans[0].costPerKm : undefined,
+      }};
   }
 }

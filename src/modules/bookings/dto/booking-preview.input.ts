@@ -1,10 +1,21 @@
 import { Field, ID, InputType, Int } from '@nestjs/graphql';
 import { Type } from 'class-transformer';
-import { IsInt, IsString, IsUUID, Max, Min, ValidateNested } from 'class-validator';
+import { IsInt, IsOptional, IsString, IsUUID, Matches, Max, Min, ValidateNested } from 'class-validator';
 import { LatLngInput } from '../../maps/dto/lat-lng.input';
 
 @InputType()
+export class BookingSearchPassageInput {
+  @Field(() => ID) @IsUUID() pickupTripLegId: string;
+  @Field() @Matches(/^(?:0(?:\.\d{1,9})?|1(?:\.0{1,9})?)$/) pickupFraction: string;
+  @Field(() => ID) @IsUUID() dropoffTripLegId: string;
+  @Field() @Matches(/^(?:0(?:\.\d{1,9})?|1(?:\.0{1,9})?)$/) dropoffFraction: string;
+}
+
+@InputType()
 export class BookingPreviewInput {
+  @Field(() => BookingSearchPassageInput, { nullable: true })
+  @IsOptional() @ValidateNested() @Type(() => BookingSearchPassageInput)
+  searchPassage?: BookingSearchPassageInput;
   @Field(() => ID) @IsUUID() tripId: string;
   @Field(() => LatLngInput) @ValidateNested() @Type(() => LatLngInput) pickup: LatLngInput;
   @Field(() => String) @IsString() pickupLabel: string;

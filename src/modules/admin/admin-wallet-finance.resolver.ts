@@ -19,6 +19,7 @@ class AdminWalletFinancePeriod {
 
 @ObjectType()
 class AdminWalletFinanceEntry {
+  @Field(() => String, { nullable: true }) transactionCode: string | null;
   @Field() id: string;
   @Field() driverId: string;
   @Field() kind: string;

@@ -5,6 +5,19 @@ import {
   isUsable,
   RouteProgress,
 } from "./route-progress.engine";
+
+export function passedPendingStop(
+  next: ActiveMilestone | undefined,
+  position: RouteProgress,
+  proximityMeters: number,
+): boolean {
+  return (
+    !!next &&
+    next.type !== "DESTINATION" &&
+    position.routeMeters - next.routeMeters > proximityMeters
+  );
+}
+
 export function journeyActionPolicy(
   next: ActiveMilestone | undefined,
   position: RouteProgress | null,
@@ -26,6 +39,18 @@ export function journeyActionPolicy(
       ...result,
       actionBlockedReason: "Cần GPS mới và rõ vị trí trước khi thao tác.",
     };
+  if (passedPendingStop(next, position, policy.activeProximityMeters)) {
+    const stop =
+      next.type === "REST"
+        ? "điểm nghỉ"
+        : next.type === "PICKUP"
+          ? "điểm đón"
+          : "điểm trả";
+    return {
+      ...result,
+      actionBlockedReason: `Xe đã đi qua ${stop} chưa xử lý. Hãy quay lại khi an toàn để xác nhận.`,
+    };
+  }
   if (
     Math.abs(position.routeMeters - next.routeMeters) >
       policy.activeProximityMeters ||

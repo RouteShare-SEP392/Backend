@@ -4,6 +4,7 @@ import { Type } from 'class-transformer';
 import { TripStopInput } from '../trips/dto/trip-stop.input';
 import { PlaceResult } from '../maps/dto/place-result.dto';
 import { BookingStatus } from '../bookings/enums/booking-status.enum';
+import { EstimatedFareDetails } from '../bookings/dto/estimated-fare-details.dto';
 import { ComputedTripRoute, RoutePoint as ComputedRoutePoint } from '../maps/dto/route-result.dto';
 import { ScheduledTripStop } from '../trips/dto/trip-route-preview.dto';
 import { LuggageCapacity } from '../trips/enums/luggage-capacity.enum';
@@ -36,6 +37,12 @@ export class AssistantChatMessage {
 
 @ObjectType()
 export class AssistantTripMatch {
+  @Field(() => ID, { nullable: true }) pickupTripLegId?: string;
+  @Field(() => String, { nullable: true }) pickupFraction?: string;
+  @Field(() => ID, { nullable: true }) dropoffTripLegId?: string;
+  @Field(() => String, { nullable: true }) dropoffFraction?: string;
+  @Field(() => EstimatedFareDetails, { nullable: true }) estimatedFareDetails?: EstimatedFareDetails;
+  @Field(() => Int, { nullable: true }) repeatPassengerDiscountPercent?: number;
   @Field(() => ID) tripId!: string;
   @Field() plannedPickupTime!: string;
   @Field(() => Int) availableSeatsOnSegment!: number;

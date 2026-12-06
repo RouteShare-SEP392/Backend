@@ -50,3 +50,53 @@ it("blocks stale, inaccurate or wrong-occurrence GPS", () => {
       .allowedActions,
   ).toEqual([]);
 });
+
+it.each([
+  ["PICKUP", "điểm đón", "ARRIVE_PICKUP"],
+  ["REST", "điểm nghỉ", "ARRIVE_REST"],
+])(
+  "requires a nearby confirmation at %s and warns if the driver passes it",
+  (type, label, action) => {
+    const stop = { ...next, type, routeMeters: 300, arrivedAt: undefined };
+    const before = journeyActionPolicy(stop, point, policy, now);
+    expect(before.allowedActions).toEqual([]);
+    expect(before.actionBlockedReason).not.toContain("đã đi qua");
+    const atStop = journeyActionPolicy(
+      stop,
+      { ...point, routeMeters: 300 },
+      policy,
+      now,
+    );
+    expect(atStop.allowedActions).toEqual([action]);
+    const passed = journeyActionPolicy(
+      stop,
+      { ...point, routeMeters: 451 },
+      policy,
+      now,
+    );
+    expect(passed.nextMilestoneId).toBe(stop.id);
+    expect(passed.allowedActions).toEqual([]);
+    expect(passed.actionBlockedReason).toContain(`đã đi qua ${label}`);
+  },
+);
+
+it("only enables continuing after arrival and the full scheduled rest", () => {
+  const departure = new Date(now.getTime() + 60000);
+  const rest = {
+    ...next,
+    type: "REST",
+    restArrivedAt: now,
+    restDepartureAt: departure,
+  };
+  expect(journeyActionPolicy(rest, point, policy, now).allowedActions).toEqual(
+    [],
+  );
+  expect(
+    journeyActionPolicy(
+      rest,
+      { ...point, sampledAt: departure },
+      policy,
+      departure,
+    ).allowedActions,
+  ).toEqual(["DEPART_REST"]);
+});

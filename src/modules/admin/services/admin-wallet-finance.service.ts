@@ -19,7 +19,8 @@ export class AdminWalletFinanceService {
           CASE WHEN operation_id LIKE 'booking-fee:%' OR operation_id LIKE 'topup-fee:%'
             THEN -available_delta_vnd ELSE 0 END,
           CASE WHEN operation_id LIKE 'topup:%' THEN available_delta_vnd ELSE 0 END,
-          CASE WHEN operation_id LIKE 'withdrawal-settle:%' THEN -held_delta_vnd ELSE 0 END
+           CASE WHEN operation_id LIKE 'withdrawal-settle:%' AND available_delta_vnd = 0
+             THEN -held_delta_vnd ELSE 0 END
         FROM driver_wallet_journal
         WHERE operation_id LIKE 'booking-fee:%' OR operation_id LIKE 'topup-fee:%'
           OR operation_id LIKE 'topup:%' OR operation_id LIKE 'withdrawal-settle:%'
@@ -54,19 +55,24 @@ export class AdminWalletFinanceService {
       WITH entries AS (
         SELECT j.*, CASE
           WHEN operation_id LIKE 'topup:%' THEN 'TOPUP'
-          WHEN operation_id LIKE 'withdrawal-settle:%' THEN 'WITHDRAWAL'
+           WHEN operation_id LIKE 'withdrawal-settle:%' AND available_delta_vnd = 0 THEN 'WITHDRAWAL'
           WHEN operation_id LIKE 'booking-fee:%' OR operation_id LIKE 'topup-fee:%' THEN 'FEE'
         END AS kind
         FROM driver_wallet_journal j
       )
       SELECT e.operation_id AS id, e.driver_id AS "driverId", e.kind,
+        CASE e.kind WHEN 'TOPUP' THEN 'NV-' || topup.order_code::text
+          WHEN 'WITHDRAWAL' THEN 'RV-' || substr(e.operation_id, length('withdrawal-settle:') + 1)
+          ELSE 'FP-' || e.operation_id END AS "transactionCode",
         (abs(e.available_delta_vnd + e.held_delta_vnd))::text AS amount,
         e.created_at AS "createdAt", e.booking_id AS "bookingId", b.trip_id AS "tripId",
         f.due_vnd::text AS "feeDue", (f.due_vnd - f.collected_vnd)::text AS outstanding,
         b.receipt_confirmed_amount::text AS "passengerPaid"
       FROM entries e LEFT JOIN bookings b ON b.id = e.booking_id
+       LEFT JOIN driver_wallet_topups topup ON topup.driver_id = e.driver_id
+         AND e.operation_id = 'topup:' || topup.id::text AND e.kind = 'TOPUP'
       LEFT JOIN driver_wallet_fee_receivables f ON f.booking_id = e.booking_id AND f.driver_id = e.driver_id
-      WHERE e.kind IS NOT NULL AND ($1 = 'ALL' OR e.kind = $1)
+       WHERE e.kind IS NOT NULL AND ($1 = 'ALL' OR e.kind = $1)
       ORDER BY e.created_at DESC, e.driver_id, e.operation_id DESC LIMIT 31 OFFSET $2
     `, [kind, (page - 1) * 30]);
   }
