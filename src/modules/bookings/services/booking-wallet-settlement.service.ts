@@ -20,6 +20,28 @@ export class BookingWalletSettlementService {
     private readonly notifications: NotificationDeliveryService,
   ) {}
 
+  async previewDriverCredit(
+    manager: EntityManager,
+    bookingId: string,
+    fare: () => Promise<{ totalAmount: string; platformFee: string } | null>,
+  ): Promise<string | null> {
+    const [hold] = await manager.query(
+      `SELECT amount_vnd FROM booking_wallet_holds
+       WHERE booking_id = $1 AND released_at IS NULL AND settled_at IS NULL`,
+      [bookingId],
+    );
+    if (!hold) return null;
+    const quote = await fare();
+    if (!quote) return null;
+    const cents = moneyCents(quote.totalAmount);
+    const total = cents / 100n;
+    if (cents < 0n || cents % 100n !== 0n || total > BigInt(hold.amount_vnd))
+      return null;
+    return (
+      total - allocateWalletFee(quote.platformFee, total).collectedVnd
+    ).toString();
+  }
+
   async settle(manager: EntityManager, bookingId: string, at: Date) {
     if (!manager.queryRunner?.isTransactionActive)
       throw new Error(

@@ -1127,6 +1127,7 @@ type EarlyDropoffQuoteDto {
   revision: String!
   totalAmount: String!
   tripLegId: ID!
+  walletDriverCreditVnd: String
 }
 
 input EnrollmentMutationInput {

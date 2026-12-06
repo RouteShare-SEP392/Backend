@@ -2,6 +2,23 @@ import type { EntityManager } from 'typeorm';
 import { BookingWalletSettlementService } from './booking-wallet-settlement.service';
 
 describe('BookingWalletSettlementService', () => {
+  it.each([
+    ['65000.00', '60000'],
+    ['95000.00', null],
+  ])(
+    'previews the driver credit only when the hold covers %s',
+    async (totalAmount, expected) => {
+      const { query, apply, manager, service } = setup();
+      query.mockReset().mockResolvedValueOnce([{ amount_vnd: '90000' }]);
+      await expect(
+        service.previewDriverCredit(manager, 'booking', async () => ({
+          totalAmount,
+          platformFee: '5000.00',
+        })),
+      ).resolves.toBe(expected);
+      expect(apply).not.toHaveBeenCalled();
+    },
+  );
   function setup(totalAmount = '65000.00') {
     const query = jest
       .fn()

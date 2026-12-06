@@ -132,7 +132,16 @@ export class EarlyDropoffService {
         "SELECT q.*,ST_Y(location) AS latitude,ST_X(location) AS longitude FROM booking_early_dropoff_quotes q WHERE booking_id=$1 AND superseded_at IS NULL AND completed_at IS NULL ORDER BY created_at DESC,id DESC LIMIT 1",
         [bookingId],
       );
-      return q ? this.output(q) : null;
+      if (!q) return null;
+      const quote = this.output(q);
+      if (actorId !== c.trip.driver_id || !q.accepted_at || !this.walletSettlement) return quote;
+      const walletDriverCreditVnd = await this.walletSettlement.previewDriverCredit(m, bookingId, async () => {
+        const calculation = await this.fares.calculate(
+          m, bookingId, { tripLegId: q.trip_leg_id, fraction: q.route_fraction }, "EARLY",
+        );
+        return this.revision(calculation) === q.revision ? calculation.allocation : null;
+      });
+      return { ...quote, walletDriverCreditVnd };
     });
   }
 
