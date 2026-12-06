@@ -72,6 +72,9 @@ export class FeeReport {
 
 @ObjectType()
 export class WalletAuditEntry {
+  @Field() transactionCode: string;
+  @Field(() => Date, { nullable: true }) refundedAt: Date | null;
+  @Field(() => String, { nullable: true }) availableVnd: string | null;
   @Field(() => ID) id: string;
   @Field(() => ID) driverId: string;
   @Field() kind: string;

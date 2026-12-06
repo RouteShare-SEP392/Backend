@@ -56,27 +56,34 @@ export class DriverFeesService {
           ELSE COALESCE(t.provider_status, CASE WHEN t.payment_link_id IS NULL
             AND t.created_at < now() - interval '30 seconds' THEN 'CHECKOUT_UNAVAILABLE'
             ELSE 'PENDING_PAYMENT' END) END AS status,
-        t.amount_vnd::text AS amount, t.order_code::text AS reference, t.created_at
+        t.amount_vnd::text AS amount, t.order_code::text AS reference, t.created_at,
+        'NV-' || t.order_code::text AS code, NULL::timestamptz AS refunded_at
       FROM driver_wallet_topups t
       UNION ALL
       SELECT t.id::text || ':' || x.provider_reference, t.driver_id, 'TOPUP_TRANSFER', x.status,
-        x.amount_vnd::text, x.provider_reference, x.recorded_at
+        x.amount_vnd::text, x.provider_reference, x.recorded_at, 'NV-' || t.order_code::text, NULL::timestamptz
       FROM driver_wallet_topup_transfers x JOIN driver_wallet_topups t ON t.id=x.topup_id
       WHERE x.status='RECONCILIATION'
       UNION ALL
       SELECT w.id::text, w.driver_id, 'WITHDRAWAL', w.status, w.amount_vnd::text,
-        w.id::text, w.created_at FROM driver_wallet_withdrawals w
+        w.id::text, w.created_at, 'RV-' || w.id::text, j.created_at
+      FROM driver_wallet_withdrawals w LEFT JOIN driver_wallet_journal j ON j.driver_id=w.driver_id
+        AND j.operation_id='withdrawal-settle:' || w.id::text
+        AND j.available_delta_vnd=w.amount_vnd AND j.held_delta_vnd=-w.amount_vnd
       UNION ALL
       SELECT j.operation_id, j.driver_id, 'LEGACY_TRANSFER', 'CREDITED', j.available_delta_vnd::text,
-        substr(l.note, length('LEGACY_WALLET_TRANSFER:') + 1), j.created_at
+        substr(l.note, length('LEGACY_WALLET_TRANSFER:') + 1), j.created_at,
+        'CV-' || l.id::text, NULL::timestamptz
       FROM driver_fee_ledger l JOIN driver_wallet_journal j
         ON j.driver_id=l.driver_id AND j.operation_id='legacy-transfer:' || l.id::text
-    ) SELECT id, driver_id AS "driverId", kind, status, amount, reference, created_at AS "createdAt"
-      FROM entries WHERE (NOT $2::boolean OR status IN ('RECONCILIATION','CHECKOUT_UNAVAILABLE')
-        OR (kind='WITHDRAWAL' AND status IN ('QUEUED','PROCESSING')))
+    ) SELECT id, e.driver_id AS "driverId", kind, status, amount, reference, e.created_at AS "createdAt",
+        code AS "transactionCode", refunded_at AS "refundedAt", wallet.available_vnd::text AS "availableVnd"
+      FROM entries e LEFT JOIN driver_wallets wallet ON wallet.driver_id=e.driver_id
+      WHERE (NOT $2::boolean OR status IN ('RECONCILIATION','CHECKOUT_UNAVAILABLE')
+        OR (kind='WITHDRAWAL' AND (status IN ('QUEUED','PROCESSING') OR (status='FAILED' AND refunded_at IS NULL))))
         AND ($3='' OR lower(reference)=lower($3) OR lower(id)=lower($3)
-          OR driver_id::text=lower($3))
-      ORDER BY created_at DESC,id DESC LIMIT 30 OFFSET $1`, [this.offset(page), exceptionsOnly, reference.trim()]);
+          OR lower(code)=lower($3) OR e.driver_id::text=lower($3))
+      ORDER BY e.created_at DESC,id DESC LIMIT 30 OFFSET $1`, [this.offset(page), exceptionsOnly, reference.trim()]);
   }
 
   async requestTopup(id: string, amount: string) {

@@ -9,6 +9,8 @@ export class WalletHistoryEntry {
   @Field() amountVnd: string;
   @Field() status: string;
   @Field() createdAt: Date;
+  @Field() transactionCode: string;
+  @Field(() => Date, { nullable: true }) refundedAt: Date | null;
   @Field(() => String, { nullable: true }) reference: string | null;
   @Field(() => String, { nullable: true }) feesVnd: string | null;
   @Field(() => ID, { nullable: true }) bookingId: string | null;
@@ -37,7 +39,10 @@ export class WalletHistoryService {
     return this.db.query(
       `
       SELECT id, kind, amount AS "amountVnd", status, created_at AS "createdAt",
-        reference, fees AS "feesVnd", booking_id AS "bookingId", trip_id AS "tripId"
+        reference, fees AS "feesVnd", booking_id AS "bookingId", trip_id AS "tripId",
+        CASE kind WHEN 'TOPUP' THEN 'NV-' || reference
+          WHEN 'WITHDRAWAL' THEN 'RV-' || id ELSE 'FP-' || id END AS "transactionCode",
+        refunded_at AS "refundedAt"
       FROM (
         SELECT t.id::text, 'TOPUP' AS kind, t.amount_vnd::text AS amount,
           CASE WHEN t.credited_at IS NOT NULL THEN 'CREDITED'
@@ -48,14 +53,19 @@ export class WalletHistoryService {
           CASE WHEN t.credited_at IS NOT NULL THEN
             (SELECT COALESCE(-sum(j.available_delta_vnd), 0)::text FROM driver_wallet_journal j
              WHERE j.driver_id = $1 AND j.operation_id LIKE 'topup-fee:' || t.id::text || ':%')
-          END AS fees, NULL::uuid AS booking_id, NULL::uuid AS trip_id
+           END AS fees, NULL::uuid AS booking_id, NULL::uuid AS trip_id, NULL::timestamptz AS refunded_at
         FROM driver_wallet_topups t WHERE t.driver_id = $1 AND $2 IN ('ALL', 'TOPUP')
         UNION ALL
-        SELECT id::text, 'WITHDRAWAL', amount_vnd::text, status, created_at, id::text, NULL, NULL::uuid, NULL::uuid
-        FROM driver_wallet_withdrawals WHERE driver_id = $1 AND $2 IN ('ALL', 'WITHDRAWAL')
+         SELECT w.id::text, 'WITHDRAWAL', w.amount_vnd::text, w.status, w.created_at, w.id::text,
+           NULL, NULL::uuid, NULL::uuid, j.created_at
+         FROM driver_wallet_withdrawals w
+         LEFT JOIN driver_wallet_journal j ON j.driver_id = w.driver_id
+           AND j.operation_id = 'withdrawal-settle:' || w.id::text
+           AND j.available_delta_vnd = w.amount_vnd AND j.held_delta_vnd = -w.amount_vnd
+         WHERE w.driver_id = $1 AND $2 IN ('ALL', 'WITHDRAWAL')
         UNION ALL
         SELECT j.operation_id, 'FEE', (-j.available_delta_vnd)::text, 'SUCCEEDED',
-          j.created_at, NULL, NULL, CASE WHEN t.id IS NOT NULL THEN b.id END, t.id
+           j.created_at, NULL, NULL, CASE WHEN t.id IS NOT NULL THEN b.id END, t.id, NULL::timestamptz
         FROM driver_wallet_journal j
         LEFT JOIN bookings b ON b.id = j.booking_id
         LEFT JOIN trips t ON t.id = b.trip_id AND t.driver_id = j.driver_id
