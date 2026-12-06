@@ -52,6 +52,13 @@ export class VehiclesService {
       throw new ConflictException('Biển số xe này đã được đăng ký trên hệ thống.');
     }
 
+    if (!await this.driversService.checkLicenseCompatibility(profile.id, input.vehicleType)) {
+      throw new BadRequestException('Bạn cần giấy phép lái xe đã được duyệt và phù hợp với loại xe.');
+    }
+    if (input.vehicleType === VehicleType.MOTORBIKE && input.seatCapacity !== 2) {
+      throw new BadRequestException('Xe máy phải có 2 chỗ, tính cả tài xế.');
+    }
+
     const vehicle = this.vehicleRepo.create({
       driverProfileId: profile.id,
       driverProfile: profile,

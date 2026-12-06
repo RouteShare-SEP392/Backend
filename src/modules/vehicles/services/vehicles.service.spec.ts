@@ -133,6 +133,7 @@ describe('VehiclesService', () => {
 
     it('should clean plate number and create vehicle successfully', async () => {
       vehicleRepo.findOne.mockResolvedValue(null);
+      driversService.checkLicenseCompatibility.mockResolvedValue(true);
 
       const result = await service.createVehicle('uuid-user-1', {
         make: 'Toyota',
@@ -146,6 +147,23 @@ describe('VehiclesService', () => {
 
       expect(result.plateNumber).toBe('29A12345');
       expect(vehicleRepo.save).toHaveBeenCalled();
+    });
+
+    it('requires an approved compatible license and exactly two seats for a new motorbike', async () => {
+      const input = {
+        make: 'Honda', model: 'Vision', color: 'Trắng', plateNumber: '29A-123.45',
+        vehicleType: VehicleType.MOTORBIKE, seatCapacity: 2,
+      };
+
+      await expect(service.createVehicle('uuid-user-1', input)).rejects.toThrow(BadRequestException);
+      expect(driversService.checkLicenseCompatibility).toHaveBeenCalledWith(mockProfile.id, VehicleType.MOTORBIKE);
+      driversService.checkLicenseCompatibility.mockResolvedValue(true);
+      await expect(service.createVehicle('uuid-user-1', { ...input, seatCapacity: 3 })).rejects.toThrow(BadRequestException);
+      expect(vehicleRepo.save).not.toHaveBeenCalled();
+      await expect(service.createVehicle('uuid-user-1', input)).resolves.toMatchObject({
+        verificationStatus: VerificationStatus.NOT_SUBMITTED,
+        seatCapacity: 2,
+      });
     });
   });
 
