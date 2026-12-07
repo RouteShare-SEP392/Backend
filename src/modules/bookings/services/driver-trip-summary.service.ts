@@ -24,8 +24,14 @@ export class DriverTripSummaryService {
       this.db.query(
         `SELECT s.trip_leg_id AS "tripLegId",s.start_fraction AS "startFraction",
         s.end_fraction AS "endFraction",s.seats_booked AS "seatsBooked",
-        b.pickup_label AS "pickupLabel",b.dropoff_label AS "dropoffLabel"
+        b.pickup_label AS "pickupLabel",b.dropoff_label AS "dropoffLabel",
+        CASE WHEN $2::boolean AND s.trip_leg_id=b.dropoff_trip_leg_id AND s.end_fraction=b.dropoff_fraction
+          AND s.end_fraction>0 AND r.geometry IS NOT NULL
+          THEN ST_Length(ST_LineSubstring(r.geometry,0,s.end_fraction::double precision)::geography)
+        END AS "dropoffRouteMeters"
         FROM booking_segments s JOIN bookings b ON b.id=s.booking_id
+        LEFT JOIN trip_legs l ON $2::boolean AND l.id=s.trip_leg_id
+        LEFT JOIN trip_route_legs r ON r.id=l.route_leg_id
         WHERE s.trip_id=$1 AND (b.status='CONFIRMED' OR ($2::boolean AND b.status='COMPLETED')) ORDER BY b.planned_pickup_time,b.id`,
         [tripId, trip.status === "COMPLETED"],
       ),

@@ -18,4 +18,32 @@ describe('driver seat map', () => {
     ]);
     expect(rows.map(r => r.availableSeats)).toEqual([3, 2, 0, 1, 3]);
   });
+
+  const rider = (endFraction: string, dropoffRouteMeters: number) => ({
+    tripLegId: 'leg', startFraction: '0', endFraction, dropoffRouteMeters,
+    seatsBooked: 1, pickupLabel: 'A', dropoffLabel: 'Khu điểm trả',
+  });
+
+  it('groups three nearby dropoffs ending at the destination and retains peak occupancy', () => {
+    const rows = buildSeatMap(3, legs, [rider('0.99', 9900), rider('0.997', 9970), rider('1', 10000)]);
+    expect(rows).toEqual([{
+      tripLegId: 'leg', startFraction: '0.000000000', endFraction: '1.000000000',
+      fromLabel: 'A', toLabel: 'D', reservedSeats: 3, availableSeats: 0,
+    }]);
+  });
+
+  it('caps the full cluster at 100 m instead of chaining gaps and preserves a later empty leg tail', () => {
+    const rows = buildSeatMap(3, legs, [rider('0.980', 9800), rider('0.986', 9860), rider('0.992', 9920)]);
+    expect(rows.map(r => [r.endFraction, r.availableSeats])).toEqual([
+      ['0.986000000', 0], ['0.992000000', 2], ['1.000000000', 3],
+    ]);
+  });
+
+  it('keeps pickups visible between nearby dropoffs', () => {
+    const rows = buildSeatMap(3, legs, [
+      rider('0.990', 9900), rider('1', 10000),
+      { ...rider('1', 10000), startFraction: '0.995', pickupLabel: 'Điểm đón' },
+    ]);
+    expect(rows.map(r => r.toLabel)).toEqual(['Khu điểm trả', 'Điểm đón', 'D']);
+  });
 });
