@@ -1,3 +1,4 @@
+import { ManageConductRules1795161636000 } from '../../core/database/migrations/1795161636000-ManageConductRules';
 import { randomUUID } from 'node:crypto';
 import { INestApplication, ValidationPipe } from '@nestjs/common';
 import { ApolloDriver } from '@nestjs/apollo';
@@ -43,7 +44,7 @@ const port = Number(process.env.ROUTESHARE_CONDUCT_TEST_PORT);
     const runner = db.createQueryRunner();
     try { await new CreateConductDecisions1795161609000().up(runner); } finally { await runner.release(); }
     const linkRunner = db.createQueryRunner();
-    try { await new LinkConductDecisionToSupportCase1795161629000().up(linkRunner); } finally { await linkRunner.release(); }
+    try { await new LinkConductDecisionToSupportCase1795161629000().up(linkRunner); await new ManageConductRules1795161636000().up(linkRunner); } finally { await linkRunner.release(); }
     for (const c of cases) {
       await db.query("INSERT INTO trips VALUES($1,$2,'COMPLETED')", [c.tripId,driver]);
       await db.query("INSERT INTO bookings VALUES($1,$2,$3,'COMPLETED')", [c.bookingId,c.tripId,subject]);
@@ -67,6 +68,21 @@ const port = Number(process.env.ROUTESHARE_CONDUCT_TEST_PORT);
     const response = await fetch(`${await app.getUrl()}/graphql`, { method: 'POST', headers, body: JSON.stringify({ query, variables }) });
     return response.json();
   }
+
+  it('serializes rule changes and refuses obsolete or inactive decisions', async () => {
+    const input = { code: 'P99', topicId: 'PICKUP', role: 'PASSENGER', title: 'Kiểm tra', guidance: 'Xác minh', points: 2, active: true, expectedVersion: 0, reason: 'Kiểm thử' };
+    const mutation = 'mutation Save($input: SaveConductRuleInput!) { saveConductRule(input: $input) { version } }';
+    expect((await gql(mutation, { input }, subject)).errors).toBeDefined();
+    expect((await gql(mutation, { input }, admin)).data.saveConductRule.version).toBe(1);
+    const change = { ...input, expectedVersion: 1, points: 3 };
+    const race = await Promise.allSettled([service.saveRule(admin, change), service.saveRule(admin, change)]);
+    expect(race.filter(r => r.status === 'fulfilled')).toHaveLength(1);
+    const decision = { ...cases[0], userId: subject, role, code: input.code, reason: 'Kiểm tra' };
+    await expect(service.deduct(admin, decision)).rejects.toThrow(/thay đổi/);
+    await service.saveRule(admin, { ...change, expectedVersion: 2, active: false });
+    await expect(service.deduct(admin, { ...decision, expectedVersion: 3 })).rejects.toThrow(/không hợp lệ/);
+    expect(await db.query("SELECT * FROM conduct_rule_changes WHERE code='P99'")).toHaveLength(3);
+  });
 
   it('enforces owner and Admin permissions through HTTP and exposes a persisted decision and reversal', async () => {
     const tripId = randomUUID();

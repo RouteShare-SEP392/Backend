@@ -1,11 +1,13 @@
 import { Field, ID, InputType, Int, ObjectType, registerEnumType } from '@nestjs/graphql';
-import { IsEnum, IsOptional, IsUUID, Length } from 'class-validator';
+import { IsBoolean, IsInt, IsIn, Matches, Min, Max, IsEnum, IsOptional, IsUUID, Length } from 'class-validator';
 
 export enum ConductAccountRole { PASSENGER = 'PASSENGER', DRIVER = 'DRIVER' }
 registerEnumType(ConductAccountRole, { name: 'ConductAccountRole' });
 
 @ObjectType()
 export class ConductRule {
+  @Field() active: boolean;
+  @Field(() => Int) version: number;
   @Field() code: string;
   @Field(() => String) role: ConductAccountRole | 'BOTH';
   @Field() title: string;
@@ -46,7 +48,21 @@ export class ConductHistory {
 }
 
 @InputType()
+export class SaveConductRuleInput {
+  @Field() @Matches(/^[PDS][0-9]{2}$/) code: string;
+  @Field() @Length(1, 64) topicId: string;
+  @Field() @IsIn(['DRIVER','PASSENGER','BOTH']) role: string;
+  @Field() @Length(1, 150) title: string;
+  @Field() @Length(1, 2000) guidance: string;
+  @Field(() => Int) @IsInt() @Min(1) @Max(4) points: number;
+  @Field() @IsBoolean() active: boolean;
+  @Field(() => Int) @IsInt() @Min(0) expectedVersion: number;
+  @Field() @Length(1, 500) reason: string;
+}
+
+@InputType()
 export class DeductConductInput {
+  @Field(() => Int, { nullable: true }) @IsOptional() @Min(1) expectedVersion?: number;
   @Field(() => ID) @IsUUID() userId: string;
   @Field(() => ConductAccountRole) @IsEnum(ConductAccountRole) role: ConductAccountRole;
   @Field(() => ID) @IsUUID() tripId: string;

@@ -1,3 +1,4 @@
+import { ManageConductRules1795161636000 } from '../../../core/database/migrations/1795161636000-ManageConductRules';
 import { randomUUID } from "node:crypto";
 import { DataSource } from "typeorm";
 import { ConfigService } from "@nestjs/config";
@@ -47,6 +48,7 @@ local("post-trip support PostgreSQL flow", () => {
       ExpandPickupDropoffSupportIssues1795161612000,
       AddSupportCasePhotos1795161613000,
       LinkConductDecisionToSupportCase1795161629000,
+      ManageConductRules1795161636000,
     ],
   });
   const passenger = randomUUID();

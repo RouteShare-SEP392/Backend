@@ -962,6 +962,8 @@ type ConductHistory {
 }
 
 type ConductRule {
+  active: Boolean!
+  version: Int!
   code: String!
   guidance: String!
   points: Int!
@@ -1026,7 +1028,20 @@ A date-time string at UTC, such as 2019-12-03T09:54:33Z, compliant with the date
 """
 scalar DateTime
 
+input SaveConductRuleInput {
+  code: String!
+  role: String!
+  topicId: String!
+  title: String!
+  guidance: String!
+  points: Int!
+  active: Boolean!
+  reason: String!
+  expectedVersion: Int!
+}
+
 input DeductConductInput {
+  expectedVersion: Int
   bookingId: ID
   code: String!
   occurredAt: DateTime
@@ -1306,8 +1321,9 @@ type Mutation {
   acknowledgeReviewInvitation(invitationId: ID!): Boolean!
   adminAdjustDriverFeeWallet(amount: String!, driverId: ID!, reason: String!, requestId: ID!): ID!
   adminConfirmDriverFeeTopup(bankReference: String!, id: ID!, receivedAmount: String!): ID!
+  saveConductRule(input: SaveConductRuleInput!): ConductRule!
   adminDeductConduct(input: DeductConductInput!): ID!
-  adminDeductSupportCaseConduct(caseId: ID!, code: String!, reason: String!): ID!
+  adminDeductSupportCaseConduct(caseId: ID!, code: String!, expectedVersion: Int, reason: String!): ID!
   adminReverseConduct(decisionId: ID!, reason: String!): ID!
 
   """Dành cho Admin: Phê duyệt hoặc từ chối giấy tờ xác thực tài xế"""
@@ -1542,7 +1558,7 @@ type Query {
   adminAccountConduct(page: Int! = 1, role: ConductAccountRole!, userId: ID!): ConductHistory!
   adminBookingIncidentReport(messageBefore: ID, reportId: ID!): BookingIncidentReportDetail!
   adminBookingIncidentReports(before: ID, first: Int! = 20): [BookingIncidentReport!]!
-  adminConductCatalog: [ConductTopic!]!
+  adminConductCatalog(includeInactive: Boolean! = false): [ConductTopic!]!
   adminConductHistory(page: Int! = 1): AdminConductPage!
   adminDashboardStats: AdminDashboardStats!
   adminDriverFeeReport(date: DateTime!, driverId: ID, period: FeePeriod!): FeeReport!
