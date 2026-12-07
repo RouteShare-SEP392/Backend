@@ -118,7 +118,7 @@ export class BookingQueryService {
 
   async findForActor(actorId: string, bookingId: string): Promise<BookingDto> {
     const rows = await this.db.query(
-      `SELECT ${actorFields("$2")},
+      `SELECT ${actorFields("$2")}, b.estimated_fare_details AS "estimatedFareDetails",
       (SELECT sum((s.end_fraction-s.start_fraction)*l.distance_meters)::double precision
        FROM booking_segments s JOIN trip_legs l ON l.id=s.trip_leg_id
        WHERE s.booking_id=b.id) AS "bookedDistanceMeters"
