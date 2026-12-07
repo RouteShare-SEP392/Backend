@@ -15,6 +15,7 @@ import { lifecycleNotificationId } from "../../../notifications/utils/lifecycle-
 import { BOOKING_EVENTS } from "../../events/booking-event.constants";
 import { segmentSummary } from "../../../notifications/services/notification-content";
 import { BoardingCodeService } from "../boarding-code.service";
+import { UNCOLLECTED_FARE_PREDICATE } from "../../engines/uncollected-fare-predicate";
 
 const RECURRING_COMPLETION_REMINDER = "recurring.publication.after_completion";
 
@@ -124,6 +125,15 @@ export class TripJourneyOperationService {
         if (pendingFares.length)
           throw new ConflictException(
             "Có chặng chưa chốt chi phí. Vui lòng tải lại.",
+          );
+        // Receipt confirmation takes the same trip lock before recording payment and fees.
+        const [uncollectedFare] = await m.query(
+          `SELECT b.id FROM bookings b WHERE b.trip_id=$1 AND ${UNCOLLECTED_FARE_PREDICATE} LIMIT 1`,
+          [tripId],
+        );
+        if (uncollectedFare)
+          throw new ConflictException(
+            "Xác nhận đã thu các khoản còn lại trước khi kết thúc chuyến.",
           );
       }
       await this.context.proximity(

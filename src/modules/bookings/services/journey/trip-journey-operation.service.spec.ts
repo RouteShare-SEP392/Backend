@@ -36,7 +36,7 @@ it("keeps the rest pending until arrival and the full rest interval are confirme
 });
 
 describe("Recurring trip completion reminder", () => {
-  function fixture(eligible: boolean) {
+  function fixture(eligible: boolean, receiptConfirmed = true, totalAmount = 9600, exempt = false) {
     const now = new Date("2026-11-29T12:00:00Z");
     const trip = { driver_id: "driver", status: "IN_PROGRESS", journey_fare_policy_version: 2 };
     let completionWritten = false;
@@ -44,6 +44,8 @@ describe("Recurring trip completion reminder", () => {
     const manager = {
       query: jest.fn(async (sql: string) => {
         if (sql.startsWith("SELECT * FROM trips")) return [trip];
+        if (sql.includes("receipt_confirmed_at IS NULL"))
+          return !receiptConfirmed && totalAmount > 0 && !exempt ? [{ id: "booking" }] : [];
         if (sql.includes("clock_timestamp()")) return [{ now }];
         if (sql.startsWith("UPDATE trips")) {
           completionWritten = true;
@@ -71,8 +73,24 @@ describe("Recurring trip completion reminder", () => {
       { persist, enqueueCreated } as never,
       {} as never,
     );
-    return { service, manager, notice, persist, enqueueCreated };
+    return { service, manager, notice, persist, enqueueCreated, trip, confirmReceipt: () => { receiptConfirmed = true; } };
   }
+
+  it("blocks completion before writes until an outstanding fare is received", async () => {
+    const { service, manager, persist, trip, confirmReceipt } = fixture(false, false);
+    await expect(service.complete("driver", "trip")).rejects.toThrow("Xác nhận đã thu");
+    expect(trip.status).toBe("IN_PROGRESS");
+    expect(manager.query.mock.calls.some(([sql]) => sql.startsWith("UPDATE trips"))).toBe(false);
+    expect(persist).not.toHaveBeenCalled();
+    confirmReceipt();
+    await expect(service.complete("driver", "trip")).resolves.toBe(true);
+    expect(trip.status).toBe("COMPLETED");
+  });
+
+  it.each([[0, false], [9600, true]])("allows completion when no payment is required (%s, %s)", async (amount, exempt) => {
+    const { service } = fixture(false, false, amount, exempt);
+    await expect(service.complete("driver", "trip")).resolves.toBe(true);
+  });
 
   it("persists a driver-only reminder with completion and does not recreate it on replay", async () => {
     const { service, manager, notice, persist, enqueueCreated } = fixture(true);
