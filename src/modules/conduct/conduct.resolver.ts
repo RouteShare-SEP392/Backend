@@ -6,7 +6,7 @@ import { GqlJwtGuard } from '../../common/guards/gql-jwt.guard';
 import { RolesGuard } from '../../common/guards/roles.guard';
 import { UserRole } from '../users/enums/user-role.enum';
 import { ConductAccountRole, ConductHistory, ConductTopic, DeductConductInput } from './conduct.dto';
-import { CONDUCT_TOPICS } from './conduct-policy';
+import { ConductRule, SaveConductRuleInput } from './conduct.dto';
 import { ConductService } from './conduct.service';
 
 @Resolver()
@@ -16,8 +16,14 @@ export class ConductResolver {
 
   @Query(() => [ConductTopic])
   @Roles(UserRole.ADMIN)
-  adminConductCatalog() {
-    return CONDUCT_TOPICS;
+  adminConductCatalog(@Args('includeInactive', {type: () => Boolean, defaultValue: false}) includeInactive: boolean) {
+    return this.conduct.catalog(includeInactive);
+  }
+
+  @Mutation(() => ConductRule)
+  @Roles(UserRole.ADMIN)
+  saveConductRule(@CurrentUser('id') actor: string, @Args('input') input: SaveConductRuleInput) {
+    return this.conduct.saveRule(actor,input);
   }
 
   @Query(() => ConductHistory)
@@ -44,8 +50,8 @@ export class ConductResolver {
   @Roles(UserRole.ADMIN)
   adminDeductSupportCaseConduct(@CurrentUser('id') admin: string,
     @Args('caseId', { type: () => ID }, ParseUUIDPipe) caseId: string,
-    @Args('code') code: string, @Args('reason') reason: string) {
-    return this.conduct.deductFromCase(admin, caseId, code, reason);
+    @Args('code') code: string, @Args('reason') reason: string, @Args('expectedVersion', {type: () => Int, nullable:true}) expectedVersion?:number) {
+    return this.conduct.deductFromCase(admin, caseId, code, reason, expectedVersion);
   }
 
   @Mutation(() => ID)

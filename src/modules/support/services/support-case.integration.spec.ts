@@ -1,3 +1,7 @@
+import { AdminReadService } from '../../admin/services/admin-read.service';
+import { IncidentHandlingService } from './incident-handling.service';
+import { HandleConversationReports1795161637000 } from '../../../core/database/migrations/1795161637000-HandleConversationReports';
+import { ManageConductRules1795161636000 } from '../../../core/database/migrations/1795161636000-ManageConductRules';
 import { randomUUID } from "node:crypto";
 import { DataSource } from "typeorm";
 import { ConfigService } from "@nestjs/config";
@@ -47,6 +51,8 @@ local("post-trip support PostgreSQL flow", () => {
       ExpandPickupDropoffSupportIssues1795161612000,
       AddSupportCasePhotos1795161613000,
       LinkConductDecisionToSupportCase1795161629000,
+      ManageConductRules1795161636000,
+      HandleConversationReports1795161637000,
     ],
   });
   const passenger = randomUUID();
@@ -86,6 +92,10 @@ local("post-trip support PostgreSQL flow", () => {
       CREATE TABLE booking_chat_conversations (id uuid PRIMARY KEY, booking_id uuid, enrollment_id uuid);
       CREATE TABLE booking_chat_messages (id uuid PRIMARY KEY, conversation_id uuid, position bigint, sender_id uuid,
         body text, milestone text, created_at timestamptz, expires_at timestamptz);
+      CREATE TABLE driver_verifications(id uuid, status text, reviewed_by uuid, reviewed_at timestamptz);
+      CREATE TABLE vehicle_verifications(LIKE driver_verifications);
+      CREATE TABLE admin_setting_changes(id uuid,setting_key text,previous_value text,next_value text,created_at timestamptz,actor_id uuid);
+      CREATE TABLE booking_incident_reports(id uuid PRIMARY KEY, reporter_id uuid, booking_id uuid, enrollment_id uuid);
       CREATE TABLE notifications (
         id uuid PRIMARY KEY,event_id uuid,recipient_id uuid,notification_type text,booking_id uuid,trip_id uuid,
         aggregate_version int,title text,body text,recurring_template_id uuid,recurring_enrollment_id uuid,
@@ -318,6 +328,30 @@ local("post-trip support PostgreSQL flow", () => {
     ).toHaveLength(1);
     await adminCases.claim(admin, created.id);
     await adminCases.publish(admin, created.id, "Đã xử lý.");
+  });
+
+  it("claims a conversation once and publishes only the public answer once", async () => {
+    const handling = new IncidentHandlingService(db, delivery);
+    for (const enrollment of [false, true]) {
+      const id = randomUUID();
+      await db.query('INSERT INTO booking_incident_reports(id, reporter_id, booking_id, enrollment_id) VALUES($1,$2,$3,$4)',
+        [id, passenger, enrollment ? null : bookingId, enrollment ? randomUUID() : null]);
+      const owners = [admin, secondAdmin];
+      const attempts = await Promise.allSettled(owners.map(actor => handling.claim(actor,id)));
+      expect(attempts.filter(a => a.status === 'fulfilled')).toHaveLength(1);
+      const index = attempts.findIndex(a => a.status === 'fulfilled');
+      await expect(handling.publish(owners[1-index],id,'Sai người')).rejects.toThrow();
+      await expect(handling.publish(owners[index],id,'  ')).rejects.toThrow();
+      const results = await Promise.allSettled([1,2].map(() => handling.publish(owners[index],id,id,'Riêng tư')));
+      expect(results.filter(r => r.status === 'fulfilled')).toHaveLength(1);
+      expect(await db.query('SELECT recipient_id,body FROM notifications WHERE body=$1',[id]))
+        .toEqual([{recipient_id:passenger,body:id}]);
+      expect(await db.query('SELECT internal_note FROM booking_incident_reports WHERE id=$1',[id]))
+        .toEqual([{internal_note:'Riêng tư'}]);
+      const audit = await new AdminReadService(db).records('audit',{page:1,pageSize:10,search:id},{status:'CONVERSATION_REPORT'});
+      expect(audit.items.map(row => row.detail)).toEqual(['RESOLVED','CLAIMED']);
+      expect(JSON.stringify(audit.items)).not.toContain('Riêng tư');
+    }
   });
 
   it("deduplicates, claims atomically, protects internal details and publishes a reporter notification", async () => {

@@ -74,10 +74,10 @@ it("copies only selected eligible messages and keeps existing expiry on retries"
     { query } as never,
     new ChatReportEvidenceReader({ query } as never),
   );
-  await expect(service.saveEvidence(requestId, [bookingId])).resolves.toBe(1);
+  await expect(service.saveEvidence(requestId, [bookingId], requestId)).resolves.toBe(1);
   expect(query).toHaveBeenCalledWith(
     expect.stringContaining("interval '720 hours'"),
-    [requestId, [bookingId]],
+    [requestId, [bookingId], requestId],
   );
   const sql = query.mock.calls[0][0];
   expect(sql).toContain("chat.booking_id = report.booking_id");

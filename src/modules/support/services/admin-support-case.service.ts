@@ -11,6 +11,7 @@ import { ChatReportEvidenceReader } from "../../chat/services/chat-report-eviden
 import { NotificationDeliveryService } from "../../notifications/services/notification-delivery.service";
 import { AdminSupportCase } from "../dto/support-case.dto";
 import { CASE_FIELDS, SupportCaseService } from "./support-case.service";
+import { catalog } from "../../conduct/services/rules";
 import { conductReportGuidance } from "../../conduct/conduct-report-guidance";
 
 @Injectable()
@@ -142,7 +143,7 @@ export class AdminSupportCaseService {
         ...found,
         conductDecision: conductDecision ?? null,
         conductSubjectName: fare?.conductSubjectName ?? null,
-        conductGuidance: conductReportGuidance(found.handlingIssueKey, found.subject.role, found.bookingId),
+        conductGuidance: conductReportGuidance(found.handlingIssueKey, found.subject.role, found.bookingId, (await catalog(manager)).flatMap(t => t.rules)),
         ...(found.assignedAdminId === actor
           ? await this.cases.photoLinks(manager, id, actor, true)
           : { photoUrls: [], photoLinksUnavailable: false }),

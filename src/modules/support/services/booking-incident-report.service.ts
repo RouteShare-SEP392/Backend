@@ -16,6 +16,9 @@ import { ChatReportEvidenceReader } from "../../chat/services/chat-report-eviden
 const REPORT_FIELDS =
   'id, booking_id AS "bookingId", enrollment_id AS "enrollmentId", reporter_id AS "reporterId", description, created_at AS "createdAt"';
 
+const ADMIN_FIELDS = `${REPORT_FIELDS}, assigned_admin_id AS "assignedAdminId",
+  claimed_at AS "claimedAt", resolved_at AS "resolvedAt"`;
+
 @Injectable()
 export class BookingIncidentReportService {
   constructor(
@@ -95,7 +98,7 @@ export class BookingIncidentReportService {
       throw new BadRequestException("Tham số tải báo cáo không hợp lệ.");
     }
     return this.db.query(
-      `SELECT ${REPORT_FIELDS} FROM booking_incident_reports
+      `SELECT ${ADMIN_FIELDS} FROM booking_incident_reports
        WHERE $1::uuid IS NULL OR (created_at, id) < (
          SELECT created_at, id FROM booking_incident_reports WHERE id = $1
        )
@@ -104,7 +107,7 @@ export class BookingIncidentReportService {
     );
   }
 
-  async saveEvidence(reportId: string, ids: string[]): Promise<number> {
+  async saveEvidence(reportId: string, ids: string[], actor: string): Promise<number> {
     if (
       !isUUID(reportId) ||
       !ids.length ||
@@ -114,12 +117,12 @@ export class BookingIncidentReportService {
       throw new BadRequestException("Danh sách tin nhắn không hợp lệ.");
     }
     const [row] = await this.db.query(
-      `WITH saved AS (
+      `WITH owned AS (SELECT * FROM booking_incident_reports WHERE id=$1 AND assigned_admin_id=$3 AND resolved_at IS NULL FOR UPDATE), saved AS (
         INSERT INTO booking_incident_evidence
           (report_id, message_id, position, sender_id, body, sent_at, expires_at)
         SELECT report.id, msg.id, msg.position, msg.sender_id, msg.body, msg.created_at,
                statement_timestamp() + interval '720 hours'
-        FROM booking_incident_reports report
+        FROM owned report
         JOIN booking_chat_conversations chat ON chat.booking_id = report.booking_id OR chat.enrollment_id = report.enrollment_id
         JOIN booking_chat_messages msg ON msg.conversation_id = chat.id
         WHERE report.id = $1 AND msg.id = ANY($2::uuid[])
@@ -128,7 +131,7 @@ export class BookingIncidentReportService {
         ON CONFLICT (report_id, message_id) DO NOTHING
         RETURNING message_id
       ) SELECT count(*)::int AS count FROM saved`,
-      [reportId, ids],
+      [reportId, ids, actor],
     );
     return row.count;
   }
@@ -143,8 +146,8 @@ export class BookingIncidentReportService {
     ) {
       throw new NotFoundException("Không tìm thấy báo cáo.");
     }
-    const [report]: BookingIncidentReport[] = await this.db.query(
-      `SELECT ${REPORT_FIELDS} FROM booking_incident_reports WHERE id = $1`,
+    const [report]: BookingIncidentReportDetail[] = await this.db.query(
+      `SELECT ${ADMIN_FIELDS}, response, internal_note AS "internalNote" FROM booking_incident_reports WHERE id = $1`,
       [reportId],
     );
     if (!report) throw new NotFoundException("Không tìm thấy báo cáo.");

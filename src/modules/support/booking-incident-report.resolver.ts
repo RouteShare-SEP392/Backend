@@ -1,4 +1,4 @@
-import { UseGuards } from "@nestjs/common";
+import { ParseUUIDPipe, UseGuards } from "@nestjs/common";
 import { Args, ID, Int, Mutation, Query, Resolver } from "@nestjs/graphql";
 import { CurrentUser } from "../../common/decorators/current-user.decorator";
 import { Roles } from "../../common/decorators/roles.decorator";
@@ -7,13 +7,30 @@ import { RolesGuard } from "../../common/guards/roles.guard";
 import { UserRole } from "../users/enums/user-role.enum";
 import {
   BookingIncidentReport,
+  AdminIncidentReport,
   BookingIncidentReportDetail,
 } from "./dto/booking-incident-report.dto";
+import { IncidentHandlingService } from "./services/incident-handling.service";
 import { BookingIncidentReportService } from "./services/booking-incident-report.service";
 
 @Resolver()
 export class BookingIncidentReportResolver {
-  constructor(private readonly reports: BookingIncidentReportService) {}
+  constructor(private readonly reports: BookingIncidentReportService, private readonly handling: IncidentHandlingService) {}
+
+  @Mutation(() => Boolean)
+  @UseGuards(GqlJwtGuard, RolesGuard)
+  @Roles(UserRole.ADMIN)
+  claimConversationReport(@CurrentUser("id") actor: string, @Args("id", {type: () => ID}, ParseUUIDPipe) id: string) {
+    return this.handling.claim(actor,id);
+  }
+
+  @Mutation(() => Boolean)
+  @UseGuards(GqlJwtGuard, RolesGuard)
+  @Roles(UserRole.ADMIN)
+  publishConversationResult(@CurrentUser("id") actor: string, @Args("id", {type: () => ID}, ParseUUIDPipe) id: string,
+    @Args("response") response: string, @Args("internalNote", {nullable:true}) note?: string) {
+    return this.handling.publish(actor,id,response,note);
+  }
 
   @Mutation(() => BookingIncidentReport)
   @UseGuards(GqlJwtGuard)
@@ -42,7 +59,7 @@ export class BookingIncidentReportResolver {
     );
   }
 
-  @Query(() => [BookingIncidentReport])
+  @Query(() => [AdminIncidentReport])
   @UseGuards(GqlJwtGuard, RolesGuard)
   @Roles(UserRole.ADMIN)
   adminBookingIncidentReports(
@@ -67,9 +84,10 @@ export class BookingIncidentReportResolver {
   @UseGuards(GqlJwtGuard, RolesGuard)
   @Roles(UserRole.ADMIN)
   saveBookingIncidentEvidence(
+    @CurrentUser("id") actor: string,
     @Args("reportId", { type: () => ID }) reportId: string,
     @Args("messageIds", { type: () => [ID] }) messageIds: string[],
   ) {
-    return this.reports.saveEvidence(reportId, messageIds);
+    return this.reports.saveEvidence(reportId, messageIds, actor);
   }
 }

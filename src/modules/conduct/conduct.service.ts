@@ -2,7 +2,9 @@ import { BadRequestException, ConflictException, Injectable, NotFoundException }
 import { randomUUID } from 'node:crypto';
 import { DataSource, EntityManager } from 'typeorm';
 import { ConductAccountRole, ConductDecision, ConductHistory, DeductConductInput } from './conduct.dto';
-import { CONDUCT_RULES } from './conduct-policy';
+import { CONDUCT_TOPICS } from './conduct-policy';
+import { SaveConductRuleInput } from './conduct.dto';
+import { catalog, saveRule } from './services/rules';
 import { lockConduct, readMonthlyConductBalance } from './conduct-gate';
 import { NotificationDeliveryService } from '../notifications/services/notification-delivery.service';
 
@@ -10,17 +12,23 @@ import { NotificationDeliveryService } from '../notifications/services/notificat
 export class ConductService {
   constructor(private readonly db: DataSource, private readonly delivery: NotificationDeliveryService) {}
 
+  catalog(includeInactive: boolean) { return catalog(this.db.manager, includeInactive); }
+
+  saveRule(actor: string, input: SaveConductRuleInput) {
+    return this.db.transaction(m => saveRule(m, actor, input));
+  }
+
   history(userId: string, role: ConductAccountRole, page: number): Promise<ConductHistory> {
     if (!Number.isInteger(page) || page < 1 || page > 10000) throw new BadRequestException('Trang không hợp lệ.');
     return this.db.transaction('REPEATABLE READ', async (m) => {
       const balance = await readMonthlyConductBalance(m, userId, role);
-      const rows = await m.query(`SELECT d.id,d.role,d.code,d.title,d.delta,d.reason,d.created_at AS "createdAt",
+      const rows = await m.query(`SELECT (SELECT topic_id FROM conduct_rules WHERE code=d.code) AS "topicId",d.id,d.role,d.code,d.title,d.delta,d.reason,d.created_at AS "createdAt",
         d.occurred_at AS "occurredAt",d.trip_id AS "tripId",d.booking_id AS "bookingId",d.reverses,r.id AS "reversedBy"
         FROM conduct_decisions d LEFT JOIN conduct_decisions r ON r.reverses=d.id
         WHERE d.user_id=$1 AND d.role=$2 ORDER BY d.created_at DESC,d.id DESC LIMIT 21 OFFSET $3`, [userId, role, (page - 1) * 20]);
-      const items = (rows as Omit<ConductDecision, 'topicLabel'>[]).slice(0, 20).map((row) => ({
+      const items = (rows as (Omit<ConductDecision, 'topicLabel'> & {topicId:string})[]).slice(0, 20).map((row) => ({
         ...row,
-        topicLabel: CONDUCT_RULES.find(({ code }) => code === row.code)?.topicLabel ?? null,
+        topicLabel: CONDUCT_TOPICS.find(t => t.id === row.topicId)?.label ?? null,
       }));
       return { balance, items, hasMore: rows.length > 20 };
     });
@@ -32,7 +40,7 @@ export class ConductService {
     return result.id;
   }
 
-  async deductFromCase(adminId: string, caseId: string, code: string, reason: string): Promise<string> {
+  async deductFromCase(adminId: string, caseId: string, code: string, reason: string, expectedVersion?: number): Promise<string> {
     const result = await this.db.transaction(async (m) => {
       const [subject] = await m.query(`SELECT c.reporter_id, c.booking_id AS "bookingId", b.trip_id AS "tripId",
         b.passenger_id, t.driver_id FROM support_cases c
@@ -44,7 +52,7 @@ export class ConductService {
       return this.recordDeduction(m, adminId, {
         userId: targetIsDriver ? subject.driver_id : subject.passenger_id,
         role: targetIsDriver ? ConductAccountRole.DRIVER : ConductAccountRole.PASSENGER,
-        tripId: subject.tripId, bookingId: subject.bookingId, code, reason,
+        tripId: subject.tripId, bookingId: subject.bookingId, code, reason, expectedVersion,
       }, caseId);
     });
     await this.delivery.enqueueCreated(result.notices).catch(() => {
@@ -55,7 +63,9 @@ export class ConductService {
 
   private async recordDeduction(m: EntityManager, adminId: string, input: DeductConductInput, caseId?: string) {
     const reason = this.reason(input.reason);
-    const rule = CONDUCT_RULES.find(({ code, role }) => code === input.code && (role === 'BOTH' || role === input.role));
+    const [rule] = await m.query("SELECT * FROM conduct_rules WHERE code=$1 AND active AND role IN ('BOTH',$2) FOR SHARE", [input.code,input.role]);
+    if (rule && rule.version !== (input.expectedVersion ?? 1))
+      throw new ConflictException('Quy tắc đã thay đổi. Vui lòng tải lại trước khi xác nhận.');
     if (!rule || adminId === input.userId) throw new BadRequestException('Quy tắc hoặc tài khoản không hợp lệ.');
     if (input.occurredAt && (!Number.isFinite(input.occurredAt.getTime()) || input.occurredAt.getTime() > Date.now()))
       throw new BadRequestException('Thời điểm xảy ra không hợp lệ.');
@@ -75,9 +85,9 @@ export class ConductService {
     const points = Math.min(rule.points, await readMonthlyConductBalance(m, input.userId, input.role, decidedAt));
     if (!points) throw new ConflictException('Tài khoản đã hết điểm ở vai trò này.');
     const id = randomUUID();
-    const rows = await m.query(`INSERT INTO conduct_decisions(id,user_id,admin_id,role,trip_id,booking_id,code,title,delta,reason,occurred_at,created_at,support_case_id)
-      VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13) ON CONFLICT DO NOTHING RETURNING id`,
-      [id,input.userId,adminId,input.role,input.tripId,input.bookingId ?? null,input.code,rule.title,-points,reason,input.occurredAt ?? null,decidedAt,caseId ?? null]);
+    const rows = await m.query(`INSERT INTO conduct_decisions(id,user_id,admin_id,role,trip_id,booking_id,code,title,delta,reason,occurred_at,created_at,support_case_id,rule_version)
+      VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14) ON CONFLICT DO NOTHING RETURNING id`,
+      [id,input.userId,adminId,input.role,input.tripId,input.bookingId ?? null,input.code,rule.title,-points,reason,input.occurredAt ?? null,decidedAt,caseId ?? null,rule.version]);
     if (!rows.length) throw new ConflictException('Tài khoản và vai trò này đã có quyết định cho chuyến.');
     const notices = await this.notice(m, id, input.userId, input.role, input.tripId, -points);
     return { id, notices };

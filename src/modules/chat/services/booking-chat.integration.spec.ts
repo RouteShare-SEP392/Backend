@@ -1,3 +1,6 @@
+import { HideChatForParticipant1795161602000 } from '../../../core/database/migrations/1795161602000-HideChatForParticipant';
+import { HandleConversationReports1795161637000 } from '../../../core/database/migrations/1795161637000-HandleConversationReports';
+import { IncidentHandlingService } from '../../support/services/incident-handling.service';
 import { ChatPushDeliveryService } from '../../notifications/services/chat-push-delivery.service';
 import { AddChatPushDelivery1795075200000 } from '../../../core/database/migrations/1795075200000-AddChatPushDelivery';
 import { closeEnrollmentChats } from './enrollment-chat-lifecycle';
@@ -39,7 +42,7 @@ const port = Number(process.env.CHAT_LOCAL_PG_PORT);
     }).initialize();
     await db.query(`CREATE SCHEMA ${schema}`);
     await db.query(`
-      CREATE TABLE users (id uuid PRIMARY KEY, full_name text NOT NULL);
+      CREATE TABLE users (id uuid PRIMARY KEY, full_name text NOT NULL, avatar_url text);
       CREATE TABLE trips (id uuid PRIMARY KEY, driver_id uuid NOT NULL REFERENCES users(id), departure_time timestamptz NOT NULL);
       CREATE TABLE bookings (
         id uuid PRIMARY KEY, trip_id uuid NOT NULL REFERENCES trips(id),
@@ -49,7 +52,9 @@ const port = Number(process.env.CHAT_LOCAL_PG_PORT);
     const runner = db.createQueryRunner();
     try {
       await new CreateBookingChat1794902400000().up(runner);
+      await new HideChatForParticipant1795161602000().up(runner);
       await new CreateBookingIncidentReports1794902401000().up(runner);
+      await new HandleConversationReports1795161637000().up(runner);
       await new CreateBookingIncidentEvidence1794902402000().up(runner);
     } finally {
       await runner.release();
@@ -151,8 +156,10 @@ const port = Number(process.env.CHAT_LOCAL_PG_PORT);
     await expect(messages.send(passenger, page.conversationId, randomUUID(), 'Đã đến')).rejects.toThrow('Cuộc trò chuyện đã đóng.');
 
     const report = await reports.submit(passenger, booking, randomUUID(), 'Cần kiểm tra điểm đón');
-    await expect(reports.saveEvidence(report.id, [first.id])).resolves.toBe(1);
-    await expect(reports.saveEvidence(report.id, [first.id])).resolves.toBe(0);
+    await new IncidentHandlingService(db, {} as never).claim(stranger, report.id);
+    await expect(reports.saveEvidence(report.id, [first.id], passenger)).resolves.toBe(0);
+    await expect(reports.saveEvidence(report.id, [first.id], stranger)).resolves.toBe(1);
+    await expect(reports.saveEvidence(report.id, [first.id], stranger)).resolves.toBe(0);
     await db.query('DELETE FROM booking_chat_messages WHERE id = $1', [first.id]);
     expect((await reports.detail(report.id)).savedEvidence.map(message => message.id)).toEqual([first.id]);
     await db.query("UPDATE booking_incident_evidence SET expires_at = now() - interval '1 second' WHERE report_id = $1", [report.id]);
@@ -187,7 +194,9 @@ const port = Number(process.env.CHAT_LOCAL_PG_PORT);
     const reports = new BookingIncidentReportService(db, new ChatReportEvidenceReader(db));
     const report = await reports.submitEnrollment(driver, enrolled, randomUUID(), 'Cần kiểm tra lịch');
     expect(report).toMatchObject({ bookingId: null, enrollmentId: enrolled });
-    await expect(reports.saveEvidence(report.id, [sent.id])).resolves.toBe(1);
+    await new IncidentHandlingService(db, {} as never).claim(stranger, report.id);
+    await expect(reports.saveEvidence(report.id, [sent.id], passenger)).resolves.toBe(0);
+    await expect(reports.saveEvidence(report.id, [sent.id], stranger)).resolves.toBe(1);
     expect((await reports.detail(report.id)).savedEvidence.map(message => message.id)).toEqual([sent.id]);
     await expect(db.query('INSERT INTO booking_chat_conversations (booking_id, enrollment_id) VALUES ($1, $2)', [booking, pending]))
       .rejects.toMatchObject({ code: '23514' });

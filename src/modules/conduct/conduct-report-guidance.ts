@@ -25,13 +25,13 @@ const GUIDANCE = new Map<string, IssueGuidance>([
   ['threat', { codes: ['S02'], note: 'Xác minh nội dung, thời điểm và người đe dọa; xử lý nhu cầu an toàn riêng nếu có.' }],
 ]);
 
-export function conductReportGuidance(issueKey: string, reporterRole: string, bookingId: string | null) {
+export function conductReportGuidance(issueKey: string, reporterRole: string, bookingId: string | null, available: readonly {code:string;role:string;title:string;points:number;guidance:string;topicLabel:string}[] = CONDUCT_RULES) {
   const guidance = GUIDANCE.get(issueKey);
   const reportedRole: ConductRole | null = bookingId
     ? reporterRole === 'DRIVER' ? 'PASSENGER' : reporterRole === 'PASSENGER' ? 'DRIVER' : null
     : null;
   // This is an advisory lookup for a report about the other participant, never a finding of fault.
-  const rules = reportedRole ? CONDUCT_RULES.filter((rule) =>
+  const rules = reportedRole ? available.filter((rule) =>
     guidance?.codes.includes(rule.code) && (rule.role === reportedRole || rule.role === 'BOTH')) : [];
   return {
     reportedRole,
