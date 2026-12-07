@@ -1,3 +1,4 @@
+import { AdminReadService } from '../../admin/services/admin-read.service';
 import { IncidentHandlingService } from './incident-handling.service';
 import { HandleConversationReports1795161637000 } from '../../../core/database/migrations/1795161637000-HandleConversationReports';
 import { ManageConductRules1795161636000 } from '../../../core/database/migrations/1795161636000-ManageConductRules';
@@ -91,6 +92,9 @@ local("post-trip support PostgreSQL flow", () => {
       CREATE TABLE booking_chat_conversations (id uuid PRIMARY KEY, booking_id uuid, enrollment_id uuid);
       CREATE TABLE booking_chat_messages (id uuid PRIMARY KEY, conversation_id uuid, position bigint, sender_id uuid,
         body text, milestone text, created_at timestamptz, expires_at timestamptz);
+      CREATE TABLE driver_verifications(id uuid, status text, reviewed_by uuid, reviewed_at timestamptz);
+      CREATE TABLE vehicle_verifications(LIKE driver_verifications);
+      CREATE TABLE admin_setting_changes(id uuid,setting_key text,previous_value text,next_value text,created_at timestamptz,actor_id uuid);
       CREATE TABLE booking_incident_reports(id uuid PRIMARY KEY, reporter_id uuid, booking_id uuid, enrollment_id uuid);
       CREATE TABLE notifications (
         id uuid PRIMARY KEY,event_id uuid,recipient_id uuid,notification_type text,booking_id uuid,trip_id uuid,
@@ -344,6 +348,9 @@ local("post-trip support PostgreSQL flow", () => {
         .toEqual([{recipient_id:passenger,body:id}]);
       expect(await db.query('SELECT internal_note FROM booking_incident_reports WHERE id=$1',[id]))
         .toEqual([{internal_note:'Riêng tư'}]);
+      const audit = await new AdminReadService(db).records('audit',{page:1,pageSize:10,search:id},{status:'CONVERSATION_REPORT'});
+      expect(audit.items.map(row => row.detail)).toEqual(['RESOLVED','CLAIMED']);
+      expect(JSON.stringify(audit.items)).not.toContain('Riêng tư');
     }
   });
 

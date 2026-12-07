@@ -40,6 +40,17 @@ const RECORD_SOURCES = {
     NULL::text,concat(coalesce(c.previous_value,'—'),' → ',c.next_value),c.created_at
     FROM admin_setting_changes c LEFT JOIN users a ON a.id=c.actor_id
     UNION ALL
+    SELECT concat('rule:',r.code,':',r.version),r.code,coalesce(a.full_name,''),'CONDUCT_RULE',
+    NULL::text,concat('Phiên bản ',r.version,' · ',r.snapshot->>'title',' · ',r.snapshot->>'points',' điểm · ',
+      CASE WHEN (r.snapshot->>'active')::boolean THEN 'Áp dụng' ELSE 'Đã ngừng' END,' · ',r.reason),r.created_at
+    FROM conduct_rule_changes r JOIN users a ON a.id=r.admin_id
+    UNION ALL
+    SELECT concat('incident:',r.id,':',e.kind),r.id::text,coalesce(a.full_name,''),'CONVERSATION_REPORT',
+    NULL::text,e.kind,e.occurred_at
+    FROM booking_incident_reports r JOIN users a ON a.id=r.assigned_admin_id
+    CROSS JOIN LATERAL (VALUES ('CLAIMED',r.claimed_at),('RESOLVED',r.resolved_at)) e(kind,occurred_at)
+    WHERE e.occurred_at IS NOT NULL
+    UNION ALL
     SELECT concat('conduct:', c.id),c.id::text,coalesce(a.full_name,''),'CONDUCT_DECISION',
     NULL::text,CASE WHEN c.reverses IS NULL THEN 'RECORDED' ELSE 'REVERSED' END,c.created_at
     FROM conduct_decisions c LEFT JOIN users a ON a.id=c.admin_id`,
