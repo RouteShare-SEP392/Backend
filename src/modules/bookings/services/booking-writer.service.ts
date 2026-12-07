@@ -17,7 +17,7 @@ import { BOOKING_EVENTS } from '../events/booking-event.constants';
 import { CreateBookingInput } from '../dto/create-booking.input';
 import { BookingNotificationWork } from '../events/booking-notification-work';
 import { estimateBookingFare } from '../engines/estimated-fare.engine';
-import { discountedEstimate } from '../engines/repeat-passenger-discount.engine';
+import { estimateFareDetails } from '../engines/repeat-passenger-discount.engine';
 import { readRepeatPassengerRate } from './repeat-passenger-rate';
 import { SettingsService } from '../../settings/services/settings.service';
 import { minimumAvailableSeats } from '../engines/seat-capacity.engine';
@@ -108,7 +108,9 @@ export class BookingWriterService {
         if (authority.kind !== 'RECURRING' && discountRate !== (input.acceptedRepeatPassengerDiscountPercent ?? 0)) {
           throw new ConflictException('Ưu đãi đã thay đổi. Vui lòng kiểm tra giá và xác nhận lại.');
         }
-        const estimate = discountedEstimate(originalEstimate, discountRate, trip.platformFeePercentSnapshot ?? "10");
+        const { estimatedTotalAmount: estimate, estimatedFareDetails } = estimateFareDetails(
+          originalEstimate, discountRate, trip.platformFeePercentSnapshot ?? '10',
+        );
         let walletMaximum: bigint | undefined;
         if (input.walletQuoteReference) {
           const quote = authority.kind === 'ORDINARY' && await this.walletQuotes?.quote(manager, {
@@ -170,6 +172,7 @@ export class BookingWriterService {
           seatsBooked: input.seatsBooked,
           status,
           estimatedTotalAmount: estimate,
+          estimatedFareDetails,
           roundPayableToHundreds: true,
           discountPercent: String(discountRate),
           discountSource: discountRate > 0 ? 'WISHLIST' : 'NONE',
@@ -256,11 +259,13 @@ export class BookingWriterService {
       throw new ConflictException('Không còn đủ ghế trên toàn chặng.');
     const fare=await loadFareSpans(manager,route.spans);
     await assertRecurringBookingAuthority(manager,rightId,passengerId,trip,route.spans,booking.seatsBooked,route.pickup.plannedAt,String(Math.max(...fare.map(span=>Number(span.costPerKm)))));
-    booking.estimatedTotalAmount=discountedEstimate(
+    const estimate = estimateFareDetails(
       await estimateBookingFare(manager,fare,confirmed,booking.seatsBooked),
       Number(booking.discountPercent ?? 0),
       trip.platformFeePercentSnapshot ?? "10",
     );
+    booking.estimatedTotalAmount = estimate.estimatedTotalAmount;
+    booking.estimatedFareDetails = estimate.estimatedFareDetails;
     booking.status=BookingStatus.CONFIRMED;booking.transitionVersion+=1;booking.confirmedAt=new Date(now);
     await manager.save(booking);
     await this.openConfirmedChat(manager, booking.id, new Date(now));

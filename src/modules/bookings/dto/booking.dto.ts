@@ -3,6 +3,7 @@ import { BookingStatus } from "../enums/booking-status.enum";
 import { BookingRejectionReason } from "../enums/booking-rejection-reason.enum";
 import { Booking } from "../entities/booking.entity";
 import { VehicleType } from "../../vehicles/enums/vehicle-type.enum";
+import { EstimatedFareDetails } from './estimated-fare-details.dto';
 @ObjectType()
 export class DriverRecurringPassengerTag {
   @Field(() => ID) enrollmentId: string;
@@ -48,6 +49,8 @@ export class BookingDto {
   @Field(() => BookingStatus) status: BookingStatus;
   @Field(() => Int) seatsBooked: number;
   @Field(() => String, { nullable: true }) estimatedTotalAmount: string | null;
+  @Field(() => EstimatedFareDetails, { nullable: true })
+  estimatedFareDetails?: EstimatedFareDetails | null;
   @Field(() => Date) plannedPickupTime: Date;
   @Field(() => Date, { nullable: true }) originalAcceptedPickupTime?: Date;
   @Field(() => String, { nullable: true }) replacementTripId?: string;

@@ -676,6 +676,7 @@ type BookingDto {
   dropoffLabel: String!
   dropoffLatitude: Float
   dropoffLongitude: Float
+  estimatedFareDetails: EstimatedFareDetails
   estimatedTotalAmount: String
   exemptionReason: String
   expiresAt: DateTime

@@ -106,6 +106,9 @@ export class Booking {
     nullable: true,
   })
   estimatedTotalAmount: string | null;
+
+  @Column({ name: 'estimated_fare_details', type: 'jsonb', nullable: true })
+  estimatedFareDetails?: import('../dto/estimated-fare-details.dto').EstimatedFareDetails | null;
   @Column({
     name: "base_amount",
     type: "decimal",

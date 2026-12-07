@@ -694,6 +694,7 @@ For active reminder-only templates, retain the driver reminder at 18:00 Friday V
 
 - Use original RouteShare branding, icons and artwork in passenger receipt PDFs. Order the sections as a header with vehicle and people artwork, total paid, passenger review when available, fare breakdown, recorded payment method, and the booking pickup and dropoff itinerary.
 - Passenger search, Assistant search and booking preview expose the estimated cost share, platform fee, driver-funded discount, nonzero rounding adjustment and total for the requested seats. Use the existing fare policy and do not estimate missing components in the client.
+- Persist the estimated breakdown together with the booking total at creation and whenever confirmation recalculates the estimate. Return it on authorized booking detail reads. Leave the breakdown absent for existing bookings without a saved breakdown; do not reconstruct it from the rounded total.
 - Explain the estimate using the matched on-route pricing distance, stored per-km rate when uniform across the segment, and the trip's snapshotted platform fee percentage.
 - When search passes a matched passage to booking preview, revalidate those positions against the saved route, pickup deadline and current capacity. Do not silently substitute another passage; ask the passenger to search again if the match is no longer valid. Recalculate estimates with current confirmed occupancy.
 

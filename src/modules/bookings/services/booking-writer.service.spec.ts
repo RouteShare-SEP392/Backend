@@ -60,7 +60,12 @@ it('requires the current discount to be accepted and preserves it on replay', as
     .rejects.toThrow('Ưu đãi đã thay đổi');
   const accepted = {...input,acceptedRepeatPassengerDiscountPercent:15};
   const first = await writer.create(manager as never,'passenger',accepted as never,{kind:'ORDINARY'});
-  expect(first.booking).toMatchObject({discountPercent:'15',discountSource:'WISHLIST',estimatedTotalAmount:'1100.00'});
+  expect(first.booking).toMatchObject({
+    discountPercent: '15',
+    discountSource: 'WISHLIST',
+    estimatedTotalAmount: '1100.00',
+    estimatedFareDetails: { baseAmount: '1200.00', platformFee: '120.00', discountAmount: '198.00' },
+  });
   const replay = await writer.create(manager as never,'passenger',accepted as never,{kind:'ORDINARY'});
   expect(replay.booking.id).toBe(first.booking.id);
   expect(replay.notices).toEqual([]);
