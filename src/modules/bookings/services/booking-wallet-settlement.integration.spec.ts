@@ -40,11 +40,15 @@ describeLocal('Booking wallet settlement on PostgreSQL', () => {
     const runner = db.createQueryRunner();
     try {
       await runner.query(`
-        CREATE TABLE users (id uuid PRIMARY KEY);
-        CREATE TABLE trips (id uuid PRIMARY KEY, driver_id uuid NOT NULL REFERENCES users(id));
+        CREATE TABLE users (id uuid PRIMARY KEY, full_name text);
+        CREATE TABLE trips (id uuid PRIMARY KEY, driver_id uuid NOT NULL REFERENCES users(id),
+          departure_time timestamptz NOT NULL DEFAULT now());
+        CREATE TABLE trip_stops (trip_id uuid, sequence_order integer, stop_name text);
         CREATE TABLE bookings (
           id uuid PRIMARY KEY, trip_id uuid NOT NULL REFERENCES trips(id),
           fare_status text, total_amount numeric(12,2), platform_fee numeric(12,2),
+          passenger_id uuid, booking_code text, status text, no_payment_reason text,
+          requested_at timestamptz NOT NULL DEFAULT now(), driver_earnings numeric(12,2),
           receipt_confirmed_at timestamptz, receipt_confirmed_by uuid REFERENCES users(id),
           receipt_confirmed_amount numeric(12,2),
           receipt_method varchar(16) CHECK (receipt_method IN ('CASH','BANK_TRANSFER'))
@@ -77,15 +81,15 @@ describeLocal('Booking wallet settlement on PostgreSQL', () => {
     } finally {
       await runner.release();
     }
-    await db.query('INSERT INTO users VALUES ($1), ($2)', [passenger, driver]);
-    await db.query('INSERT INTO trips VALUES ($1, $2)', [trip, driver]);
+    await db.query("INSERT INTO users VALUES ($1,'Khách ví'), ($2,'Tài xế')", [passenger, driver]);
+    await db.query('INSERT INTO trips (id, driver_id) VALUES ($1, $2)', [trip, driver]);
     await db.query(
       'INSERT INTO driver_wallets VALUES ($1, 100000, 0), ($2, 0, 0)',
       [passenger, driver],
     );
     await db.query(
-      "INSERT INTO bookings (id, trip_id, fare_status, total_amount, platform_fee) VALUES ($1,$2,'FINALIZED',65000,5000)",
-      [booking, trip],
+      "INSERT INTO bookings (id, trip_id, fare_status, total_amount, platform_fee, passenger_id, status, booking_code) VALUES ($1,$2,'FINALIZED',65000,5000,$3,'COMPLETED','RS-WALLET')",
+      [booking, trip, passenger],
     );
     await db.query(
       `INSERT INTO driver_wallet_journal
@@ -250,5 +254,44 @@ describeLocal('Booking wallet settlement on PostgreSQL', () => {
     await expect(releaseAt('2026-12-06T16:59:00Z')).resolves.toBe(0n);
     await expect(releaseAt('2026-12-06T17:00:00Z')).resolves.toBe(10000n);
     await expect(releaseAt('2026-12-06T17:00:00Z')).resolves.toBe(0n);
+  });
+
+  it('reports one fee per settlement and keeps unpaid and zero-fare bookings distinct', async () => {
+    const cash = '77777777-7777-4777-8777-777777777777';
+    const unpaid = '88888888-8888-4888-8888-888888888888';
+    const free = '99999999-9999-4999-8999-999999999999';
+    await db.query(
+      `INSERT INTO bookings (id, trip_id, fare_status, total_amount, passenger_id, status, booking_code)
+       VALUES ($1,$4,'FINALIZED',30000.25,$5,'COMPLETED','RS-CASH'),
+              ($2,$4,'FINALIZED',10000,$5,'COMPLETED','RS-UNPAID'),
+              ($3,$4,'FINALIZED',0,$5,'COMPLETED','RS-FREE')`,
+      [cash, unpaid, free, trip, passenger],
+    );
+    await db.query("UPDATE bookings SET receipt_confirmed_at=now(), receipt_confirmed_amount=total_amount, receipt_method='CASH' WHERE id=$1", [cash]);
+    await db.query(
+      "INSERT INTO driver_wallet_fee_receivables VALUES ($1,$3,now(),3000,2300),($2,$3,now(),5000,5000)",
+      [cash, booking, driver],
+    );
+    await db.transaction(async (manager) => {
+      await ledger.apply(manager, driver, {
+        operationId: `booking-fee:${cash}`,
+        bookingId: cash,
+        availableDeltaVnd: -2300n,
+        heldDeltaVnd: 0n,
+      });
+    });
+    const finance = new AdminWalletFinanceService(db);
+    await expect(finance.trips(14, 1)).resolves.toEqual([
+      expect.objectContaining({ tripId: trip, bookingCount: 4, unpaidCount: 1, passengerPaid: '95000.25', platformCollected: '7300' }),
+    ]);
+    await expect(finance.tripBookings(trip, 1)).resolves.toEqual(expect.arrayContaining([
+      expect.objectContaining({ bookingId: booking, platformCollected: '5000', driverShare: '60000' }),
+      expect.objectContaining({ bookingId: cash, platformCollected: '2300', passengerPaid: '30000.25' }),
+      expect.objectContaining({ bookingId: unpaid, passengerPaid: null, collectionStatus: 'UNPAID' }),
+      expect.objectContaining({ bookingId: free, fare: '0.00', collectionStatus: 'NOT_REQUIRED' }),
+    ]));
+    await expect(finance.overview(1, false)).resolves.toEqual([
+      expect.objectContaining({ passengerPaid: '95000.25', collected: '7300', outstanding: '700' }),
+    ]);
   });
 });
