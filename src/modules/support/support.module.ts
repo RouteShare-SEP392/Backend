@@ -7,6 +7,7 @@ import { AdminSupportCatalogResolver } from "./admin-support-catalog.resolver";
 import { AdminSupportCatalogService } from "./services/admin-support-catalog.service";
 import { AdminSupportCaseService } from "./services/admin-support-case.service";
 import { BookingIncidentReportResolver } from "./booking-incident-report.resolver";
+import { IncidentHandlingService } from "./services/incident-handling.service";
 import { BookingIncidentReportService } from "./services/booking-incident-report.service";
 import { SupportCatalogService } from "./services/support-catalog.service";
 import { SupportCatalogResolver } from "./support-catalog.resolver";
@@ -17,6 +18,7 @@ import { SupportCaseService } from "./services/support-case.service";
   imports: [AuthModule, ChatModule, NotificationsModule],
   providers: [
     BookingIncidentReportResolver,
+    IncidentHandlingService,
     BookingIncidentReportService,
     SupportCatalogResolver,
     SupportCatalogService,

@@ -12,7 +12,16 @@ export class BookingIncidentReport {
 }
 
 @ObjectType()
-export class BookingIncidentReportDetail extends BookingIncidentReport {
+export class AdminIncidentReport extends BookingIncidentReport {
+  @Field(() => ID, {nullable:true}) assignedAdminId: string | null;
+  @Field(() => GraphQLISODateTime, {nullable:true}) claimedAt: Date | null;
+  @Field(() => GraphQLISODateTime, {nullable:true}) resolvedAt: Date | null;
+}
+
+@ObjectType()
+export class BookingIncidentReportDetail extends AdminIncidentReport {
+  @Field(() => String, {nullable:true}) response: string | null;
+  @Field(() => String, {nullable:true}) internalNote: string | null;
   @Field(() => [BookingChatMessage]) messages: BookingChatMessage[];
   @Field(() => [BookingChatMessage]) savedEvidence: BookingChatMessage[];
 }

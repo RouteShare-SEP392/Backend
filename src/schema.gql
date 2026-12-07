@@ -722,7 +722,24 @@ type BookingIncidentReport {
   reporterId: ID!
 }
 
+type AdminIncidentReport {
+  bookingId: ID
+  createdAt: DateTime!
+  description: String!
+  enrollmentId: ID
+  id: ID!
+  reporterId: ID!
+  assignedAdminId: ID
+  claimedAt: DateTime
+  resolvedAt: DateTime
+}
+
 type BookingIncidentReportDetail {
+  assignedAdminId: ID
+  claimedAt: DateTime
+  resolvedAt: DateTime
+  response: String
+  internalNote: String
   bookingId: ID
   createdAt: DateTime!
   description: String!
@@ -1345,6 +1362,8 @@ type Mutation {
   cancelDriverTrip(input: CancelDriverTripInput!): TripChangeResult!
   cancelRecurringBookings(input: CancelRecurringBookingsInput!): RecurringCancellationResultView!
   changeDriverTrip(input: ChangeTripInput!): TripChangeResult!
+  claimConversationReport(id: ID!): Boolean!
+  publishConversationResult(id: ID!, response: String!, internalNote: String): Boolean!
   claimSupportCase(id: ID!): AdminSupportCase!
   completeEarlyDropoff(quoteId: ID!, revision: String!): BookingSettlementDto!
 
@@ -1557,7 +1576,7 @@ type Query {
   activeTrip(bookingId: ID, tripId: ID!): ActiveTripView!
   adminAccountConduct(page: Int! = 1, role: ConductAccountRole!, userId: ID!): ConductHistory!
   adminBookingIncidentReport(messageBefore: ID, reportId: ID!): BookingIncidentReportDetail!
-  adminBookingIncidentReports(before: ID, first: Int! = 20): [BookingIncidentReport!]!
+  adminBookingIncidentReports(before: ID, first: Int! = 20): [AdminIncidentReport!]!
   adminConductCatalog(includeInactive: Boolean! = false): [ConductTopic!]!
   adminConductHistory(page: Int! = 1): AdminConductPage!
   adminDashboardStats: AdminDashboardStats!
