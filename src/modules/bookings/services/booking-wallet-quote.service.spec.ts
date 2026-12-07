@@ -42,7 +42,7 @@ describe('BookingWalletQuoteService', () => {
     expect(query).not.toHaveBeenCalled();
   });
 
-  it('returns the maximum and available balance for an eligible wallet', async () => {
+  it('quotes an eligible single booking regardless of the trip source', async () => {
     const { manager, query, service } = setup();
     query
       .mockResolvedValueOnce([{ available_vnd: '90000' }])
@@ -52,6 +52,6 @@ describe('BookingWalletQuoteService', () => {
       availableVnd: '90000',
       reference: expect.stringMatching(/^[a-f0-9]{64}$/),
     });
-    expect(query.mock.calls[0][0]).toContain('recurring_trip_occurrences');
+    expect(query.mock.calls[0][0]).not.toMatch(/recurring_trip_occurrences|trip_changes/);
   });
 });
