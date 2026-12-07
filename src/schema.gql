@@ -370,6 +370,30 @@ type AdminVerificationCounts {
   vehicles: Int!
 }
 
+type AdminBookingRevenue {
+  bookingCode: String!
+  bookingId: ID!
+  collectionStatus: String!
+  driverShare: String
+  fare: String
+  passengerName: String
+  passengerPaid: String
+  paymentMethod: String
+  platformCollected: String
+}
+
+type AdminTripRevenue {
+  bookingCount: Int!
+  departureTime: DateTime!
+  destination: String
+  driverName: String
+  origin: String
+  passengerPaid: String
+  platformCollected: String!
+  tripId: ID!
+  unpaidCount: Int!
+}
+
 type AdminWalletFinanceEntry {
   amount: String!
   bookingId: String
@@ -392,6 +416,7 @@ type AdminWalletFinancePeriod {
   deposits: String!
   endDate: String!
   outstanding: String!
+  passengerPaid: String!
   withdrawals: String!
 }
 
@@ -1504,6 +1529,8 @@ input PublishRecurringBatchInput {
 }
 
 type Query {
+  adminBookingRevenue(page: Int!, tripId: ID!): [AdminBookingRevenue!]!
+  adminTripRevenue(days: Int!, page: Int!): [AdminTripRevenue!]!
   activeTrip(bookingId: ID, tripId: ID!): ActiveTripView!
   adminAccountConduct(page: Int! = 1, role: ConductAccountRole!, userId: ID!): ConductHistory!
   adminBookingIncidentReport(messageBefore: ID, reportId: ID!): BookingIncidentReportDetail!
