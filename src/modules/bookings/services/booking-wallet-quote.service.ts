@@ -44,14 +44,6 @@ export class BookingWalletQuoteService {
             SELECT 1 FROM trips t JOIN driver_wallets receiver ON receiver.driver_id = t.driver_id
             WHERE t.id = $2 AND t.journey_fare_policy_version = 2
           )
-          AND NOT EXISTS (
-            SELECT 1 FROM recurring_trip_occurrences o WHERE o.current_trip_id = $2
-            UNION ALL
-            SELECT 1 FROM trip_changes c JOIN recurring_trip_occurrences o
-              ON o.template_id::text = c.before_values#>>'{recurring,templateId}'
-              AND o.local_date::text = c.before_values#>>'{recurring,localDate}'
-              WHERE c.trip_id = $2
-          )
         LIMIT 1`,
       [scope.passengerId, scope.tripId],
     );
