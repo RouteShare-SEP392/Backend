@@ -29,6 +29,10 @@ export class DriverSeatInterval {
 export class DriverTripSummary {
   @Field({ nullable: true }) collectedAmount?: string;
   @Field(() => String, { nullable: true }) netCollectedAmount?: string | null;
+  @Field(() => String, { nullable: true }) driverWalletCredit?: string | null;
+  @Field(() => String, { nullable: true }) walletPlatformCredit?: string | null;
+  @Field(() => String, { nullable: true }) cashCollectedAmount?: string | null;
+  @Field(() => String, { nullable: true }) cashPlatformFee?: string | null;
   @Field(() => String, { nullable: true }) walletFeeDebited?: string | null;
   @Field(() => String, { nullable: true }) walletFeeOutstanding?: string | null;
   @Field(() => String, { nullable: true }) collectedPlatformFee?: string | null;

@@ -16,7 +16,13 @@ import { BookingListScope } from "../enums/booking-list-scope.enum";
 const FIELDS = `CASE WHEN b.fare_status<>'FINALIZED' THEN 'UNFINALIZED' WHEN b.no_payment_reason IS NOT NULL OR b.total_amount=0 THEN 'NOT_REQUIRED' WHEN b.receipt_confirmed_at IS NOT NULL THEN 'RECEIVED' ELSE 'UNCONFIRMED' END AS "collectionState",
  b.receipt_confirmed_at AS "receiptConfirmedAt",b.receipt_method AS "receiptMethod",b.no_payment_reason AS "exemptionReason",coalesce(t.journey_fare_policy_version,0)=2 AS "supportsDropoffSettlement",
  (SELECT amount_vnd::text FROM booking_wallet_holds h WHERE h.booking_id=b.id AND h.released_at IS NULL AND h.settled_at IS NULL) AS "walletHeldVnd",
- (SELECT released_vnd::text FROM booking_wallet_settlements s WHERE s.booking_id=b.id) AS "walletReleasedVnd",
+ (SELECT amount_vnd::text FROM booking_wallet_holds h WHERE h.booking_id=b.id) AS "walletOriginalHoldVnd",
+ coalesce(
+   (SELECT released_vnd::text FROM booking_wallet_settlements s WHERE s.booking_id=b.id),
+   (SELECT j.available_delta_vnd::text FROM booking_wallet_holds h JOIN driver_wallet_journal j
+     ON j.driver_id=h.owner_id AND j.operation_id='booking-release:' || b.id::text
+     WHERE h.booking_id=b.id AND j.booking_id=b.id)
+ ) AS "walletReleasedVnd",
  b.fare_status AS "fareStatus",b.total_amount AS "totalAmount",b.cancellation_reason_code AS "cancellationReasonCode",
  b.cancellation_explanation AS "cancellationExplanation",
  b.base_amount AS "baseAmount", b.discount_percent AS "discountPercent", b.discount_amount AS "discountAmount",
@@ -64,7 +70,9 @@ function actorFields(actorParameter: string): string {
   return `${FIELDS},
     CASE WHEN t.driver_id=${actorParameter} THEN coalesce(
       (SELECT platform_credit_vnd::numeric FROM booking_wallet_settlements s WHERE s.booking_id=b.id),
-      b.platform_fee) END AS "platformFee",
+      b.platform_fee)
+      WHEN b.passenger_id=${actorParameter} THEN b.platform_fee END AS "platformFee",
+    t.platform_fee_percent_snapshot::text AS "farePlatformFeePercent",
     CASE WHEN t.driver_id=${actorParameter} THEN b.discount_source END AS "discountSource",
     CASE WHEN (t.driver_id=${actorParameter} OR (b.passenger_id=${actorParameter} AND b.discount_amount > 0))
       AND b.fare_status='FINALIZED'

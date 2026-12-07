@@ -8,6 +8,8 @@ import { AllowBookingWalletJournalMovements1795161634000 } from '../../../core/d
 import { NotificationDeliveryService } from '../../notifications/services/notification-delivery.service';
 import { AdminWalletFinanceService } from '../../admin/services/admin-wallet-finance.service';
 import { BookingWalletHoldService } from '../../wallets/services/accounts/booking-wallet-hold.service';
+import { WalletHistoryService } from '../../wallets/services/accounts/wallet-history.service';
+import { DRIVER_RECEIPT_BOOKINGS, DRIVER_RECEIPT_TOTALS } from '../engines/driver-receipt-totals';
 import { WalletLedgerService } from '../../wallets/services/accounts/wallet-ledger.service';
 import { BookingWalletSettlementService } from './booking-wallet-settlement.service';
 
@@ -42,7 +44,7 @@ describeLocal('Booking wallet settlement on PostgreSQL', () => {
       await runner.query(`
         CREATE TABLE users (id uuid PRIMARY KEY, full_name text);
         CREATE TABLE trips (id uuid PRIMARY KEY, driver_id uuid NOT NULL REFERENCES users(id),
-          departure_time timestamptz NOT NULL DEFAULT now());
+          departure_time timestamptz NOT NULL DEFAULT now(), wallet_fee_collection_enabled boolean NOT NULL DEFAULT true);
         CREATE TABLE trip_stops (trip_id uuid, sequence_order integer, stop_name text);
         CREATE TABLE bookings (
           id uuid PRIMARY KEY, trip_id uuid NOT NULL REFERENCES trips(id),
@@ -70,8 +72,13 @@ describeLocal('Booking wallet settlement on PostgreSQL', () => {
         CREATE TABLE driver_wallet_fee_receivables (
           booking_id uuid, driver_id uuid, created_at timestamptz, due_vnd bigint, collected_vnd bigint
         );
-        CREATE TABLE driver_wallet_topups (id uuid PRIMARY KEY, driver_id uuid, order_code bigint);
-        CREATE TABLE driver_wallet_withdrawals (id uuid, driver_id uuid, reconciliation_number bigint);
+        CREATE TABLE driver_wallet_topups (
+          id uuid PRIMARY KEY, driver_id uuid, order_code bigint, amount_vnd bigint,
+          credited_at timestamptz, provider_status text, checkout_url text, created_at timestamptz
+        );
+        CREATE TABLE driver_wallet_withdrawals (
+          id uuid, driver_id uuid, reconciliation_number bigint, amount_vnd bigint, status text, created_at timestamptz
+        );
       `);
       await new AddDriverWalletJournal1795161615000().up(runner);
       await new LinkWalletFeeEntries1795161629000().up(runner);
@@ -190,6 +197,61 @@ describeLocal('Booking wallet settlement on PostgreSQL', () => {
     await expect(
       db.query('SELECT count(*)::int AS count FROM notification_push_outbox'),
     ).resolves.toEqual([{ count: 2 }]);
+    const history = new WalletHistoryService(db);
+    await expect(history.list(passenger, 'ALL', 0, 10, booking)).resolves.toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ kind: 'BOOKING_HOLD', amountVnd: '90000', availableDeltaVnd: '-90000' }),
+        expect.objectContaining({ kind: 'BOOKING_PAYMENT', amountVnd: '65000', availableDeltaVnd: '25000' }),
+      ]),
+    );
+    const driverHistory = await history.list(driver, 'ALL', 0, 10, booking);
+    expect(driverHistory.filter(({ kind }) => kind === 'BOOKING_INCOME')).toEqual([
+      expect.objectContaining({ amountVnd: '60000', availableDeltaVnd: '60000' }),
+    ]);
+    await expect(db.query(`SELECT ${DRIVER_RECEIPT_TOTALS} FROM ${DRIVER_RECEIPT_BOOKINGS} WHERE trip_id=$1`, [trip]))
+      .resolves.toEqual([{ netCollectedAmount: '60000.00', collectedPlatformFee: '5000' }]);
+    const mixed = db.createQueryRunner();
+    await mixed.startTransaction();
+    try {
+      const cashBooking = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+      const fullHoldBooking = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
+      await mixed.query(
+        `INSERT INTO bookings (id,trip_id,receipt_method,receipt_confirmed_at,receipt_confirmed_amount)
+         VALUES ($1,$2,'CASH',now(),9600), ($3,$2,'CASH',now(),9600)`,
+        [cashBooking, trip, 'cccccccc-cccc-4ccc-8ccc-cccccccccccc'],
+      );
+      await mixed.query(
+        `INSERT INTO driver_wallet_fee_receivables (booking_id,driver_id,due_vnd,collected_vnd)
+         VALUES ($1,$2,950,500), ($3,$2,950,950)`,
+        [cashBooking, driver, 'cccccccc-cccc-4ccc-8ccc-cccccccccccc'],
+      );
+      await expect(mixed.query(
+        `SELECT ${DRIVER_RECEIPT_TOTALS},
+           sum(wallet_driver_credit)::text AS "walletCredit",
+           sum(receipt_confirmed_amount) FILTER (WHERE receipt_method='CASH')::text AS "cash"
+         FROM ${DRIVER_RECEIPT_BOOKINGS} WHERE trip_id=$1`, [trip],
+      )).resolves.toEqual([{
+        netCollectedAmount: '77300.00', collectedPlatformFee: '6900',
+        walletCredit: '60000', cash: '19200.00',
+      }]);
+      await mixed.query('UPDATE driver_wallets SET available_vnd=50000 WHERE driver_id=$1', [passenger]);
+      await mixed.query(
+        `INSERT INTO bookings (id,trip_id,fare_status,total_amount,platform_fee)
+         VALUES ($1,$2,'FINALIZED',38200,3000)`, [fullHoldBooking, trip],
+      );
+      await holds.reserve(mixed.manager, fullHoldBooking, passenger, 38200n);
+      await settlement.settle(mixed.manager, fullHoldBooking, new Date());
+      const transactionalHistory = new WalletHistoryService(mixed.manager as unknown as DataSource);
+      await expect(transactionalHistory.list(passenger, 'ALL', 0, 10, fullHoldBooking)).resolves.toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({ kind: 'BOOKING_HOLD', availableDeltaVnd: '-38200' }),
+          expect.objectContaining({ kind: 'BOOKING_PAYMENT', amountVnd: '38200', availableDeltaVnd: '0' }),
+        ]),
+      );
+    } finally {
+      await mixed.rollbackTransaction();
+      await mixed.release();
+    }
     const finance = new AdminWalletFinanceService(db);
     await expect(finance.transactions(1, 'BOOKING_WALLET')).resolves.toEqual([
       expect.objectContaining({

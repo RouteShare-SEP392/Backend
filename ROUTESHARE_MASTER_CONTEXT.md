@@ -702,6 +702,8 @@ For active reminder-only templates, retain the driver reminder at 18:00 Friday V
 
 - Round the platform fee receivable for wallet collection once per booking to the nearest 100 VND, with 50 VND rounded up. Persist the original fee and the rounded receivable. Apply collections and outstanding balances against the persisted receivable. Preserve the finalized passenger fare and recorded receipt amount.
 
+- Passenger wallet history must distinguish booked fare from the change in available balance. Show the amount used from the hold and the recorded release as part of settlement. Driver history separates net wallet credits, cash receipts, and platform fees collected or outstanding.
+
 - Use backend-provided amounts for fare estimates, finalized payables, confirmed receipts and wallet fees. Format monetary values in the frontend without rounding. Display recorded legacy amounts in booking history, details and receipt PDFs.
 
 - Accrue the platform fee at owner-driver receipt confirmation. Commit the receipt, fee receivable, available wallet debit, remaining fee debt and durable downstream work atomically. Admin tracks finalized bookings without receipt confirmation separately from fee debt.
