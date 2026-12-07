@@ -7,6 +7,7 @@ import {
   WalletWorkScheduler,
 } from './queues/wallet-work.processor';
 import { WalletLedgerService } from './services/accounts/wallet-ledger.service';
+import { BookingWalletHoldService } from './services/accounts/booking-wallet-hold.service';
 import { WalletAccountService } from './services/accounts/wallet-account.service';
 import { WalletsResolver } from './wallets.resolver';
 import { PayosPayoutClient } from './services/payos/payos-payout-client.service';
@@ -23,16 +24,21 @@ import { WalletTopupReconciliationWorker } from './queues/wallet-topup-reconcili
 import { WalletPayoutWorker } from './queues/wallet-payout.worker';
 import { WalletWithdrawalRequestService } from './services/payouts/wallet-withdrawal-request.service';
 import { SettingsModule } from '../settings/settings.module';
+import { NotificationsModule } from '../notifications/notifications.module';
+import { WalletBalanceNotificationService } from './services/accounts/wallet-balance-notification.service';
 
 @Module({
   imports: [
     SettingsModule,
+    NotificationsModule,
     BullModule.registerQueue({ name: WALLET_WORK_QUEUE }),
   ],
   controllers: [PayosWebhookController],
   providers: [
     WalletHistoryService,
     WalletLedgerService,
+    BookingWalletHoldService,
+    WalletBalanceNotificationService,
     WalletAccountService,
     WalletsResolver,
     PayosPayoutClient,
@@ -50,6 +56,6 @@ import { SettingsModule } from '../settings/settings.module';
     WalletWorkProcessor,
     WalletWorkScheduler,
   ],
-  exports: [WalletLedgerService],
+  exports: [WalletLedgerService, BookingWalletHoldService],
 })
 export class WalletsModule {}

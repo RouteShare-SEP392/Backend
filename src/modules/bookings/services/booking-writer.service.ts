@@ -26,13 +26,17 @@ import { PendingCapacityService } from './pending-capacity.service';
 import { BookingNotificationService } from '../../notifications/services/booking-notification.service';
 import { CreatedNotification } from '../../notifications/services/notification-delivery.service';
 import { bookingFingerprint, matchBookingRequest, confirmedSegments, fareSpans as loadFareSpans, capacityRejectionWork } from './booking-write-data';
+import { BookingWalletQuoteService } from './booking-wallet-quote.service';
+import { BookingWalletHoldService } from '../../wallets/services/accounts/booking-wallet-hold.service';
 export interface BookingWriteResult { booking: Booking; notices: CreatedNotification[] }
 export type BookingWriteAuthority = {kind:'ORDINARY'} | {kind:'RECURRING';enrollmentOccurrenceId:string;actorId?:string|null};
 @Injectable()
 export class BookingWriterService {
   constructor(private readonly routes: BookingRouteService, private readonly notifications: BookingNotificationService,
     private readonly pendingCapacity: PendingCapacityService,
-    private readonly settings: SettingsService) {}
+    private readonly settings: SettingsService,
+    private readonly walletQuotes?: BookingWalletQuoteService,
+    private readonly walletHolds?: BookingWalletHoldService) {}
   async create(manager: EntityManager, passengerId: string, input: CreateBookingInput, authority: BookingWriteAuthority): Promise<BookingWriteResult> {
     if (!(input.acceptedPickupTime instanceof Date) || !Number.isFinite(input.acceptedPickupTime.getTime()) ||
       !Number.isInteger(input.seatsBooked) || input.seatsBooked<1 || input.seatsBooked>4 || !input.pickupLabel?.trim() || !input.dropoffLabel?.trim())
@@ -105,6 +109,36 @@ export class BookingWriterService {
           throw new ConflictException('Ưu đãi đã thay đổi. Vui lòng kiểm tra giá và xác nhận lại.');
         }
         const estimate = discountedEstimate(originalEstimate, discountRate, trip.platformFeePercentSnapshot ?? "10");
+        let walletMaximum: bigint | undefined;
+        if (input.walletQuoteReference) {
+          const quote = authority.kind === 'ORDINARY' && await this.walletQuotes?.quote(manager, {
+            passengerId,
+            tripId: trip.id,
+            now: new Date(now),
+            pickupAt: route.pickup.plannedAt,
+            dropoffAt: route.dropoff.plannedAt,
+            spans: fareSpans,
+            seats: input.seatsBooked,
+            discountPercent: discountRate,
+            feePercent: trip.platformFeePercentSnapshot ?? '10',
+          });
+          if (!quote || quote.reference !== input.walletQuoteReference || !this.walletHolds) {
+            throw new ConflictException('Báo giá ví đã thay đổi. Vui lòng xem lại trước khi đặt chỗ.');
+          }
+          walletMaximum = BigInt(quote.maximumVnd);
+          const [wallet] = await manager.query(
+            'SELECT available_vnd FROM driver_wallets WHERE driver_id = $1 FOR UPDATE',
+            [passengerId],
+          );
+          const shortfall = walletMaximum - BigInt(wallet?.available_vnd ?? 0);
+          if (!wallet || shortfall > 0n) {
+            throw new ConflictException({
+              message: 'Số dư ví không đủ để tạm giữ cho chuyến đi.',
+              code: 'BOOKING_WALLET_INSUFFICIENT_FUNDS',
+              shortfallVnd: shortfall.toString(),
+            });
+          }
+        }
         await assertPassengerScheduleAvailable(manager, passengerId, trip.id, route.pickup.plannedAt, route.dropoff.plannedAt);
         const status = authority.kind==='RECURRING' || trip.isInstantBooking
           ? BookingStatus.CONFIRMED
@@ -145,6 +179,9 @@ export class BookingWriterService {
             status === BookingStatus.CONFIRMED ? new Date(now) : null,
         });
         await manager.getRepository(Booking).save(booking);
+        if (walletMaximum !== undefined) {
+          await this.walletHolds!.reserve(manager, booking.id, passengerId, walletMaximum);
+        }
         await manager.getRepository(BookingSegment).save(
           route.spans.map((span) =>
             manager.getRepository(BookingSegment).create({

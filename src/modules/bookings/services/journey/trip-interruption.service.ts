@@ -18,6 +18,7 @@ import { positionKey } from "../../../trips/utils/trip-position-key";
 import { isUsable, RouteProgress } from "../../../trips/engines/route-progress.engine";
 import { SettingsService } from "../../../settings/services/settings.service";
 import { BOOKING_EVENTS } from "../../events/booking-event.constants";
+import { BookingWalletHoldService } from "../../../wallets/services/accounts/booking-wallet-hold.service";
 
 @Injectable()
 export class TripInterruptionService {
@@ -27,6 +28,7 @@ export class TripInterruptionService {
     private readonly codes: BoardingCodeService,
     private readonly redis: RedisService,
     private readonly settings?: SettingsService,
+    private readonly walletHolds?: BookingWalletHoldService,
   ) {}
   async breakdown(
     actorId: string,
@@ -93,6 +95,7 @@ export class TripInterruptionService {
           [b.id, actorId, now],
         );
         ids.push(b.id);
+        await this.walletHolds?.release(m, b.id);
         await closeBookingChat(m, b.id, new Date(now), b.boarded ? 'GRACE' : 'IMMEDIATE');
         notices.push(
           ...(await this.delivery.persist(m, {

@@ -1,7 +1,7 @@
 import { EarlyDropoffService } from "./early-dropoff.service";
 import { createHash } from "crypto";
 
-function completionFixture() {
+function completionFixture(walletSettlement?: unknown) {
   const clock = new Date("2026-12-06T02:00:00Z");
   const calculation = { input: {}, allocation: { totalAmount: "10000" } };
   const revision = createHash("sha256")
@@ -18,9 +18,10 @@ function completionFixture() {
     superseded_at: null as Date | null,
     completed_at: null as Date | null,
   };
-  const trip = { id: "t", driver_id: "d", journey_fare_policy_version: 2 };
+  const trip = { id: "t", driver_id: "d", status: "IN_PROGRESS", journey_fare_policy_version: 2 };
   const booking = {
     id: "b",
+    status: "CONFIRMED",
     passenger_id: "p",
     pickup_label: "A",
     dropoff_label: "B",
@@ -61,6 +62,7 @@ function completionFixture() {
     { persist, enqueueCreated: jest.fn() } as never,
     { legs: async () => [], milestones } as never,
     { invalidate: jest.fn() } as never,
+    walletSettlement as never,
   );
   return {
     service,
@@ -76,6 +78,16 @@ function completionFixture() {
   };
 }
 describe("early dropoff consent", () => {
+  it("exposes the accepted wallet credit only to the owner driver", async () => {
+    const previewDriverCredit = jest.fn(async () => "9000");
+    const { service, quote } = completionFixture({ previewDriverCredit });
+    await expect(service.current("p", "b")).resolves.not.toHaveProperty("walletDriverCreditVnd");
+    expect(previewDriverCredit).not.toHaveBeenCalled();
+    await expect(service.current("d", "b")).resolves.toHaveProperty("walletDriverCreditVnd", "9000");
+    quote.accepted_at = null;
+    await expect(service.current("d", "b")).resolves.not.toHaveProperty("walletDriverCreditVnd");
+    expect(previewDriverCredit).toHaveBeenCalledTimes(1);
+  });
   it("rejects invalid coordinates before any quote or money can be written", async () => {
     const service = new EarlyDropoffService(
       {} as never,

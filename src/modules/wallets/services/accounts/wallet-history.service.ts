@@ -72,7 +72,22 @@ export class WalletHistoryService {
         LEFT JOIN bookings b ON b.id = j.booking_id
         LEFT JOIN trips t ON t.id = b.trip_id AND t.driver_id = j.driver_id
         WHERE j.driver_id = $1 AND $2 IN ('ALL', 'FEE')
-          AND (j.booking_id IS NOT NULL OR j.operation_id LIKE 'booking-fee:%' OR j.operation_id LIKE 'topup-fee:%')
+          AND (j.operation_id LIKE 'booking-fee:%' OR j.operation_id LIKE 'topup-fee:%')
+        UNION ALL
+        SELECT j.operation_id,
+            CASE WHEN j.operation_id LIKE 'booking-hold:%' THEN 'BOOKING_HOLD'
+                 WHEN j.operation_id LIKE 'booking-release:%' THEN 'BOOKING_RELEASE'
+                 WHEN j.operation_id LIKE 'booking-wallet-charge:%' THEN 'BOOKING_PAYMENT'
+                 ELSE 'BOOKING_INCOME' END,
+            (CASE WHEN j.operation_id LIKE 'booking-wallet-charge:%'
+              THEN -j.held_delta_vnd - j.available_delta_vnd
+              ELSE abs(j.available_delta_vnd) END)::text,
+            'SUCCEEDED', j.created_at, NULL, NULL, b.id, b.trip_id, NULL::timestamptz,
+            'VC-' || b.id::text
+        FROM driver_wallet_journal j JOIN bookings b ON b.id = j.booking_id
+        WHERE j.driver_id = $1 AND $2 = 'ALL'
+          AND (j.operation_id LIKE 'booking-hold:%' OR j.operation_id LIKE 'booking-release:%'
+            OR j.operation_id LIKE 'booking-wallet-charge:%' OR j.operation_id LIKE 'booking-wallet-credit:%')
       ) entries WHERE ($5::uuid IS NULL OR booking_id = $5)
       ORDER BY created_at DESC, kind, id DESC LIMIT $3 OFFSET $4
     `,

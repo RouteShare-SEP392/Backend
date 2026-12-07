@@ -38,6 +38,9 @@ import {
   minimumAvailableSeats,
 } from "../engines/seat-capacity.engine";
 import { PendingCapacityService } from "./pending-capacity.service";
+import { BookingWalletHoldService } from "../../wallets/services/accounts/booking-wallet-hold.service";
+import { lifecycleNotificationId } from "../../notifications/utils/lifecycle-notification-id";
+import { formatRecordedVnd } from "../engines/finalized-fare.engine";
 
 @Injectable()
 export class BookingCommandService {
@@ -49,6 +52,7 @@ export class BookingCommandService {
     private readonly pendingCapacity: PendingCapacityService = new PendingCapacityService(),
     private readonly positions?: TripPositionService,
     private readonly boardingCodes?: BoardingCodeService,
+    private readonly walletHolds?: BookingWalletHoldService,
   ) {}
 
   fingerprint(input: CreateBookingInput): string { return bookingFingerprint(input); }
@@ -116,6 +120,53 @@ export class BookingCommandService {
 
   async expireDue(bookingId: string): Promise<boolean> {
     return (await this.transition("expire", null, bookingId)).expired;
+  }
+
+  async switchWalletToCash(passengerId: string, bookingId: string): Promise<boolean> {
+    const notices = await this.db.transaction(async (manager) => {
+      await manager.query(
+        'SELECT id FROM trips WHERE id = (SELECT trip_id FROM bookings WHERE id = $1 AND passenger_id = $2) FOR UPDATE',
+        [bookingId, passengerId],
+      );
+      const [booking] = await manager.query(
+        `SELECT b.status, t.driver_id,
+          EXISTS(SELECT 1 FROM booking_stop_events e WHERE e.booking_id = b.id AND e.event_type = 'BOARD') AS boarded
+         FROM bookings b JOIN trips t ON t.id = b.trip_id
+         WHERE b.id = $1 AND b.passenger_id = $2 FOR UPDATE OF b`,
+        [bookingId, passengerId],
+      );
+      if (!booking) throw new NotFoundException('Không tìm thấy đặt chỗ.');
+      if (booking.boarded || ![BookingStatus.PENDING, BookingStatus.CONFIRMED].includes(booking.status)) {
+        throw new ConflictException('Không thể đổi phương thức thanh toán của đặt chỗ này.');
+      }
+      const [hold] = await manager.query(
+        'SELECT amount_vnd, released_at FROM booking_wallet_holds WHERE booking_id = $1',
+        [bookingId],
+      );
+      if (!hold || !this.walletHolds) throw new ConflictException('Đặt chỗ chưa dùng Ví RouteShare.');
+      if (hold.released_at) return [];
+      const released = await this.walletHolds.release(manager, bookingId);
+      return this.delivery.persist(manager, {
+        eventId: lifecycleNotificationId('wallet.booking_switched_to_cash', bookingId),
+        type: 'wallet.booking_switched_to_cash',
+        bookingId,
+        aggregateVersion: 1,
+        messages: [
+          {
+            recipientId: passengerId,
+            title: 'Đã đổi sang thanh toán tiền mặt',
+            body: `Đã trả ${formatRecordedVnd(released.toString())} về số dư khả dụng.`,
+          },
+          {
+            recipientId: booking.driver_id,
+            title: 'Khách đã đổi phương thức thanh toán',
+            body: 'Đặt chỗ này sẽ thanh toán bằng tiền mặt.',
+          },
+        ],
+      });
+    });
+    await this.delivery.enqueueCreated(notices);
+    return true;
   }
 
   private async transition(
@@ -388,6 +439,15 @@ export class BookingCommandService {
       booking.cancelledBy = actorId;
     }
     await manager.getRepository(Booking).save(booking);
+    let walletReleasedVnd: string | undefined;
+    if (
+      status === BookingStatus.REJECTED ||
+      status === BookingStatus.CANCELLED ||
+      status === BookingStatus.EXPIRED
+    ) {
+      const released = await this.walletHolds?.release(manager, booking.id);
+      if (released && released > 0n) walletReleasedVnd = released.toString();
+    }
     if (status === BookingStatus.CANCELLED) await closeBookingChat(manager, booking.id, now, 'IMMEDIATE');
     if (status === BookingStatus.CONFIRMED) {
       await this.writer.openConfirmedChat(manager, booking.id, now);
@@ -412,6 +472,7 @@ export class BookingCommandService {
       actorId,
       status,
       bookingCode: booking.bookingCode,
+      walletReleasedVnd,
       estimatedTotalAmount: booking.estimatedTotalAmount,
       rejectionReasonCode: booking.rejectionReasonCode,
       driverRejectionExplanation: booking.driverRejectionExplanation,

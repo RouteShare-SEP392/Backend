@@ -23,6 +23,8 @@ import { segmentSummary } from "../../notifications/services/notification-conten
 import { EarlyDropoffQuoteDto } from "../dto/booking-settlement.dto";
 import { formatRecordedVnd, moneyCents, moneyText } from "../engines/finalized-fare.engine";
 import { BOOKING_EVENTS } from "../events/booking-event.constants";
+import { BookingWalletSettlementService } from "./booking-wallet-settlement.service";
+import { BookingCollectionState } from "../enums/booking-collection-state.enum";
 
 @Injectable()
 export class EarlyDropoffService {
@@ -33,6 +35,7 @@ export class EarlyDropoffService {
     private readonly delivery: NotificationDeliveryService,
     private readonly itinerary: ActiveItineraryService,
     private readonly codes: BoardingCodeService,
+    private readonly walletSettlement?: BookingWalletSettlementService,
   ) {}
 
   async propose(
@@ -129,7 +132,16 @@ export class EarlyDropoffService {
         "SELECT q.*,ST_Y(location) AS latitude,ST_X(location) AS longitude FROM booking_early_dropoff_quotes q WHERE booking_id=$1 AND superseded_at IS NULL AND completed_at IS NULL ORDER BY created_at DESC,id DESC LIMIT 1",
         [bookingId],
       );
-      return q ? this.output(q) : null;
+      if (!q) return null;
+      const quote = this.output(q);
+      if (actorId !== c.trip.driver_id || !q.accepted_at || !this.walletSettlement) return quote;
+      const walletDriverCreditVnd = await this.walletSettlement.previewDriverCredit(m, bookingId, async () => {
+        const calculation = await this.fares.calculate(
+          m, bookingId, { tripLegId: q.trip_leg_id, fraction: q.route_fraction }, "EARLY",
+        );
+        return this.revision(calculation) === q.revision ? calculation.allocation : null;
+      });
+      return { ...quote, walletDriverCreditVnd };
     });
   }
 
@@ -212,6 +224,7 @@ export class EarlyDropoffService {
         { tripLegId: q.trip_leg_id, fraction: q.route_fraction },
         "EARLY",
       );
+      const wallet = await this.walletSettlement?.settle(m, q.booking_id, c.clock);
       await m.query(
         "UPDATE booking_early_dropoff_quotes SET completed_at=$2 WHERE id=$1",
         [quoteId, c.clock],
@@ -226,13 +239,20 @@ export class EarlyDropoffService {
         BOOKING_EVENTS.ALIGHTED,
         q.booking_id,
         "Đã xuống xe trước điểm trả đã đặt",
-        value.totalAmount == null
+        wallet?.paid
+          ? "Đã thanh toán qua Ví RouteShare."
+          : value.totalAmount == null
           ? ""
           : Number(value.totalAmount) === 0
             ? "Không cần thanh toán."
             : `Cần trả: ${formatRecordedVnd(value.totalAmount)}.`,
       );
-      return { value, bookingId: q.booking_id, notices };
+      notices.push(...(wallet?.notices ?? []));
+      return {
+        value: wallet?.paid ? { ...value, collectionState: BookingCollectionState.RECEIVED, receiptConfirmedAt: c.clock } : value,
+        bookingId: q.booking_id,
+        notices,
+      };
     });
     await this.codes.invalidate(result.bookingId);
     await this.delivery.enqueueCreated(result.notices);

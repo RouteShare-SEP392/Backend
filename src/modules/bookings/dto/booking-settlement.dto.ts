@@ -21,4 +21,5 @@ export class EarlyDropoffQuoteDto {
   @Field() totalAmount: string;
   @Field() remainingObligationAmount: string;
   @Field() passengerAccepted: boolean;
+  @Field(() => String, { nullable: true }) walletDriverCreditVnd?: string | null;
 }

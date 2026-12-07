@@ -15,11 +15,13 @@ import { encodePolyline } from '../../maps/utils/polyline';
 import { estimateFareDetails } from '../engines/repeat-passenger-discount.engine';
 import { readRepeatPassengerRate } from './repeat-passenger-rate';
 import { projectSavedPositions } from '../../trips/services/search/trip-route-position-query';
+import { BookingWalletQuoteService } from './booking-wallet-quote.service';
 
 @Injectable()
 export class BookingPreviewService {
   constructor(private readonly db: DataSource, private readonly candidates: TripRouteCandidatesService,
-    private readonly settings: SettingsService) {}
+    private readonly settings: SettingsService,
+    private readonly walletQuotes?: BookingWalletQuoteService) {}
 
   async preview(passengerId: string, input: BookingPreviewInput): Promise<BookingPreviewDto> {
     if (!Number.isInteger(input.seatsBooked) || input.seatsBooked < 1 || input.seatsBooked > 4 ||
@@ -89,6 +91,17 @@ export class BookingPreviewService {
     );
     const fee = trip.platformFeePercentSnapshot ?? "10";
     const fare = estimateFareDetails(baseEstimate, repeatPassengerDiscountPercent, fee);
+    const walletQuote = await this.walletQuotes?.quote(this.db.manager, {
+      passengerId,
+      tripId: trip.id,
+      now: new Date(now),
+      pickupAt: pair.pickup.plannedAt,
+      dropoffAt: pair.dropoff.plannedAt,
+      spans: fareSpans,
+      seats: input.seatsBooked,
+      discountPercent: repeatPassengerDiscountPercent,
+      feePercent: fee,
+    });
     const geometryRows: Array<{geometry: {coordinates: number[][]}; distance_meters: number; pricing_distance_meters?: number}> = await this.db.query(`
       SELECT ST_AsGeoJSON(segment.line)::json AS geometry,
         ST_Length(segment.line::geography) AS distance_meters,
@@ -109,7 +122,7 @@ export class BookingPreviewService {
       ? distanceMeters : null;
     const pricingDistance = geometryRows.reduce((sum, row) => sum + Number(row.pricing_distance_meters ?? NaN), 0);
     const rates = new Set(fareSpans.map(span => span.costPerKm));
-    return {segmentPolyline, segmentDistanceMeters, tripId: trip.id, pickupLabel: input.pickupLabel.trim(), dropoffLabel: input.dropoffLabel.trim(),
+    return {walletQuote, segmentPolyline, segmentDistanceMeters, tripId: trip.id, pickupLabel: input.pickupLabel.trim(), dropoffLabel: input.dropoffLabel.trim(),
       requestedPickupLatitude: input.pickup.latitude, requestedPickupLongitude: input.pickup.longitude,
       requestedDropoffLatitude: input.dropoff.latitude, requestedDropoffLongitude: input.dropoff.longitude,
       pickupTripLegId: pair.pickup.tripLegId, pickupFraction: pair.pickup.fraction,

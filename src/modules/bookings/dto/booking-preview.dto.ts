@@ -2,7 +2,16 @@ import { Field, Float, ID, Int, ObjectType } from '@nestjs/graphql';
 import { EstimatedFareDetails } from './estimated-fare-details.dto';
 
 @ObjectType()
+export class BookingWalletQuoteDto {
+  @Field(() => String) maximumVnd: string;
+  @Field(() => String) availableVnd: string;
+  @Field(() => String) reference: string;
+}
+
+@ObjectType()
 export class BookingPreviewDto {
+  @Field(() => BookingWalletQuoteDto, { nullable: true })
+  walletQuote?: BookingWalletQuoteDto | null;
   @Field(() => EstimatedFareDetails, { nullable: true }) estimatedFareDetails?: EstimatedFareDetails;
   @Field(() => Float, { nullable: true }) segmentDistanceMeters: number | null;
   @Field(() => String, { nullable: true }) segmentPolyline?: string | null;

@@ -30,6 +30,7 @@ class AdminWalletFinanceEntry {
   @Field(() => String, { nullable: true }) feeDue: string | null;
   @Field(() => String, { nullable: true }) outstanding: string | null;
   @Field(() => String, { nullable: true }) passengerPaid: string | null;
+  @Field(() => String, { nullable: true }) releasedVnd: string | null;
 }
 
 @Resolver()
