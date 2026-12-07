@@ -76,6 +76,7 @@
 - Register push tokens with atomic upsert and reassign on account changes. Logout removes only the current user's token; batch multicast and prune stale/unregistered tokens.
 
 - Driver capacity is displayed by partial route intervals from CONFIRMED bookings; published-trip summaries show offered seats rather than a fixed remaining-seat counter.
+- Group nearby dropoffs only in completed driver seat history. Preserve saved stops and capacity enforcement.
 
 - Booking approval mode is selected when publishing; do not expose post-publication mode changes or a booking-closure control.
 
