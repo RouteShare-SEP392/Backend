@@ -1,8 +1,10 @@
 import { DataSource } from 'typeorm';
 import { AddDriverWalletJournal1795161615000 } from '../../../core/database/migrations/1795161615000-AddDriverWalletJournal';
+import { LinkWalletFeeEntries1795161629000 } from '../../../core/database/migrations/1795161629000-LinkWalletFeeEntries';
 import { AddBookingWalletHolds1795161631000 } from '../../../core/database/migrations/1795161631000-AddBookingWalletHolds';
 import { AddBookingWalletSettlements1795161632000 } from '../../../core/database/migrations/1795161632000-AddBookingWalletSettlements';
 import { AddWalletNotificationSubject1795161633000 } from '../../../core/database/migrations/1795161633000-AddWalletNotificationSubject';
+import { AllowBookingWalletJournalMovements1795161634000 } from '../../../core/database/migrations/1795161634000-AllowBookingWalletJournalMovements';
 import { NotificationDeliveryService } from '../../notifications/services/notification-delivery.service';
 import { AdminWalletFinanceService } from '../../admin/services/admin-wallet-finance.service';
 import { BookingWalletHoldService } from '../../wallets/services/accounts/booking-wallet-hold.service';
@@ -64,13 +66,11 @@ describeLocal('Booking wallet settlement on PostgreSQL', () => {
         CREATE TABLE driver_wallet_fee_receivables (
           booking_id uuid, driver_id uuid, created_at timestamptz, due_vnd bigint, collected_vnd bigint
         );
-        CREATE TABLE driver_wallet_topups (id uuid, driver_id uuid, order_code bigint);
+        CREATE TABLE driver_wallet_topups (id uuid PRIMARY KEY, driver_id uuid, order_code bigint);
         CREATE TABLE driver_wallet_withdrawals (id uuid, driver_id uuid, reconciliation_number bigint);
       `);
       await new AddDriverWalletJournal1795161615000().up(runner);
-      await runner.query(
-        'ALTER TABLE driver_wallet_journal ADD COLUMN booking_id uuid REFERENCES bookings(id), ADD COLUMN topup_id uuid',
-      );
+      await new LinkWalletFeeEntries1795161629000().up(runner);
       await new AddBookingWalletHolds1795161631000().up(runner);
       await new AddBookingWalletSettlements1795161632000().up(runner);
       await new AddWalletNotificationSubject1795161633000().up(runner);
@@ -87,11 +87,64 @@ describeLocal('Booking wallet settlement on PostgreSQL', () => {
       "INSERT INTO bookings (id, trip_id, fare_status, total_amount, platform_fee) VALUES ($1,$2,'FINALIZED',65000,5000)",
       [booking, trip],
     );
+    await db.query(
+      `INSERT INTO driver_wallet_journal
+       (driver_id, operation_id, available_delta_vnd, held_delta_vnd, booking_id)
+       VALUES ($1, $2, -100, 0, $3)`,
+      [driver, `booking-fee:${booking}`, booking],
+    );
+    await expect(
+      db.transaction((manager) =>
+        holds.reserve(manager, booking, passenger, 16700n),
+      ),
+    ).rejects.toMatchObject({
+      driverError: { constraint: 'wallet_journal_fee_reference' },
+    });
+    await expect(
+      db.query('SELECT booking_id FROM booking_wallet_holds'),
+    ).resolves.toEqual([]);
+    await expect(
+      db.query(
+        'SELECT available_vnd, held_vnd FROM driver_wallets WHERE driver_id = $1',
+        [passenger],
+      ),
+    ).resolves.toEqual([{ available_vnd: '100000', held_vnd: '0' }]);
+
+    await db.transaction((manager) =>
+      new AllowBookingWalletJournalMovements1795161634000().up(
+        manager.queryRunner!,
+      ),
+    );
   });
 
   afterAll(async () => {
     if (db?.isInitialized) await db.destroy();
   });
+
+  it.each([
+    ['booking-hold', -100, 99, booking, booking],
+    ['booking-hold', -100, 0, booking, booking],
+    ['booking-hold', -100, 100, booking, null],
+    ['booking-release', 100, -101, booking, booking],
+    ['booking-wallet-charge', 100, -100, booking, booking],
+    ['booking-wallet-credit', -100, 0, booking, booking],
+    ['booking-wallet-credit', 100, 0, driver, booking],
+    ['unrelated-credit', 100, 0, booking, booking],
+  ])(
+    'rejects invalid journal movements for %s',
+    async (kind, available, held, codeId, reference) => {
+      await expect(
+        db.query(
+          `INSERT INTO driver_wallet_journal
+       (driver_id, operation_id, available_delta_vnd, held_delta_vnd, booking_id)
+       VALUES ($1, $2, $3, $4, $5)`,
+          [passenger, `${kind}:${codeId}`, available, held, reference],
+        ),
+      ).rejects.toMatchObject({
+        driverError: { constraint: 'wallet_journal_fee_reference' },
+      });
+    },
+  );
 
   it('rolls back all credits on notification failure, then settles exactly once on retry', async () => {
     await db.transaction((manager) =>
@@ -179,12 +232,21 @@ describeLocal('Booking wallet settlement on PostgreSQL', () => {
 
   it('releases once only when the changed pickup crosses the Vietnam request day', async () => {
     const changedBooking = '66666666-6666-4666-8666-666666666666';
-    await db.query('INSERT INTO bookings (id, trip_id) VALUES ($1, $2)', [changedBooking, trip]);
-    await db.transaction((manager) => holds.reserve(manager, changedBooking, passenger, 10000n));
-    await db.query('UPDATE booking_wallet_holds SET created_at = $2 WHERE booking_id = $1',
-      [changedBooking, new Date('2026-12-06T15:00:00Z')]);
+    await db.query('INSERT INTO bookings (id, trip_id) VALUES ($1, $2)', [
+      changedBooking,
+      trip,
+    ]);
+    await db.transaction((manager) =>
+      holds.reserve(manager, changedBooking, passenger, 10000n),
+    );
+    await db.query(
+      'UPDATE booking_wallet_holds SET created_at = $2 WHERE booking_id = $1',
+      [changedBooking, new Date('2026-12-06T15:00:00Z')],
+    );
     const releaseAt = (date: string) =>
-      db.transaction((manager) => holds.release(manager, changedBooking, new Date(date)));
+      db.transaction((manager) =>
+        holds.release(manager, changedBooking, new Date(date)),
+      );
     await expect(releaseAt('2026-12-06T16:59:00Z')).resolves.toBe(0n);
     await expect(releaseAt('2026-12-06T17:00:00Z')).resolves.toBe(10000n);
     await expect(releaseAt('2026-12-06T17:00:00Z')).resolves.toBe(0n);
