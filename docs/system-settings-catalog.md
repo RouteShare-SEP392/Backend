@@ -124,4 +124,4 @@ The typed GraphQL field `repeatPassengerDiscountMaxPercent` uses the internal ke
 
 ### Booking wallet payment rollout
 
-- `BOOKING_WALLET_TEST_PASSENGER_IDS` is a server deployment setting containing comma-separated test passenger account IDs. An empty or unset value disables new booking wallet quotes and holds. Keep it unset until settlement, release paths, and native acceptance are ready. Existing holds are independent of this setting.
+- Booking wallet eligibility is derived from verified wallet records and the booking scope. Apply the wallet migrations before deploying the feature, then release the compatible mobile and Admin clients.

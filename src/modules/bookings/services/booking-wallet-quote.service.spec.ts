@@ -22,30 +22,25 @@ describe('BookingWalletQuoteService', () => {
     feePercent: '10',
   };
 
-  function setup(enabled = true) {
+  function setup() {
     const query = jest.fn();
     return {
       query,
       manager: { query } as unknown as EntityManager,
-      service: new BookingWalletQuoteService({
-        get: jest.fn().mockReturnValue(enabled ? 'passenger' : undefined),
-      } as never),
+      service: new BookingWalletQuoteService(),
     };
   }
 
-  it.each([true, false])(
-    'hides wallet for a different pickup day or disabled account (enabled=%s)',
-    async (enabled) => {
-      const { manager, query, service } = setup(enabled);
-      await expect(
-        service.quote(manager, {
-          ...scope,
-          pickupAt: new Date('2026-12-06T17:00:00Z'),
-        }),
-      ).resolves.toBeNull();
-      expect(query).not.toHaveBeenCalled();
-    },
-  );
+  it('hides the wallet for pickups on a different Vietnam calendar day', async () => {
+    const { manager, query, service } = setup();
+    await expect(
+      service.quote(manager, {
+        ...scope,
+        pickupAt: new Date('2026-12-06T17:00:00Z'),
+      }),
+    ).resolves.toBeNull();
+    expect(query).not.toHaveBeenCalled();
+  });
 
   it('returns the maximum and available balance for an eligible wallet', async () => {
     const { manager, query, service } = setup();

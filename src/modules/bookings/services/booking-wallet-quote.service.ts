@@ -1,5 +1,4 @@
 import { Injectable } from '@nestjs/common';
-import { ConfigService } from '@nestjs/config';
 import { createHash } from 'node:crypto';
 import type { EntityManager } from 'typeorm';
 import { bookingWalletMaximum } from '../engines/booking-wallet-maximum.engine';
@@ -26,15 +25,8 @@ const vietnamDay = new Intl.DateTimeFormat('en-CA', {
 
 @Injectable()
 export class BookingWalletQuoteService {
-  constructor(private readonly config: ConfigService) {}
-
   async quote(manager: EntityManager, scope: BookingWalletQuoteScope) {
-    const allowed = this.config
-      .get<string>('BOOKING_WALLET_TEST_PASSENGER_IDS', '')
-      ?.split(',')
-      .map((id) => id.trim());
     if (
-      !allowed?.includes(scope.passengerId) ||
       scope.pickupAt <= scope.now ||
       vietnamDay.format(scope.now) !== vietnamDay.format(scope.pickupAt)
     ) {
