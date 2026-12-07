@@ -680,6 +680,7 @@ type BookingDto {
   estimatedTotalAmount: String
   exemptionReason: String
   expiresAt: DateTime
+  farePlatformFeePercent: String
   fareStatus: String
   id: ID!
   isRecurringTrip: Boolean
@@ -708,6 +709,7 @@ type BookingDto {
   vehicleType: VehicleType
   walletDriverCreditVnd: String
   walletHeldVnd: String
+  walletOriginalHoldVnd: String
   walletReleasedVnd: String
 }
 
@@ -1095,6 +1097,10 @@ type DriverSeatInterval {
 }
 
 type DriverTripSummary {
+  cashCollectedAmount: String
+  cashPlatformFee: String
+  driverWalletCredit: String
+  walletPlatformCredit: String
   collectedAmount: String
   collectedPlatformFee: String
   confirmedCount: Int!
@@ -2843,6 +2849,7 @@ type WalletBankAccount {
 
 type WalletHistoryEntry {
   amountVnd: String!
+  availableDeltaVnd: String
   bookingId: ID
   createdAt: DateTime!
   feesVnd: String

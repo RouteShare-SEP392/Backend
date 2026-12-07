@@ -8,6 +8,7 @@ export class WalletHistoryEntry {
   @Field() id: string;
   @Field() kind: string;
   @Field() amountVnd: string;
+  @Field(() => String, { nullable: true }) availableDeltaVnd: string | null;
   @Field() status: string;
   @Field() createdAt: Date;
   @Field() transactionCode: string;
@@ -42,7 +43,7 @@ export class WalletHistoryService {
       SELECT id, kind, amount AS "amountVnd", status, created_at AS "createdAt",
         reference, fees AS "feesVnd", booking_id AS "bookingId", trip_id AS "tripId",
         code AS "transactionCode",
-        refunded_at AS "refundedAt"
+        refunded_at AS "refundedAt", available_delta AS "availableDeltaVnd"
       FROM (
         SELECT t.id::text, 'TOPUP' AS kind, t.amount_vnd::text AS amount,
           CASE WHEN t.credited_at IS NOT NULL THEN 'CREDITED'
@@ -54,11 +55,11 @@ export class WalletHistoryService {
             (SELECT COALESCE(-sum(j.available_delta_vnd), 0)::text FROM driver_wallet_journal j
              WHERE j.driver_id = $1 AND j.operation_id LIKE 'topup-fee:' || t.id::text || ':%')
             END AS fees, NULL::uuid AS booking_id, NULL::uuid AS trip_id, NULL::timestamptz AS refunded_at,
-            ${walletReconciliationCode('NV', 't')} AS code
+            ${walletReconciliationCode('NV', 't')} AS code, NULL::text AS available_delta
         FROM driver_wallet_topups t WHERE t.driver_id = $1 AND $2 IN ('ALL', 'TOPUP')
         UNION ALL
          SELECT w.id::text, 'WITHDRAWAL', w.amount_vnd::text, w.status, w.created_at, w.id::text,
-            NULL, NULL::uuid, NULL::uuid, j.created_at, ${walletReconciliationCode('RV', 'w')}
+            NULL, NULL::uuid, NULL::uuid, j.created_at, ${walletReconciliationCode('RV', 'w')}, NULL::text
          FROM driver_wallet_withdrawals w
          LEFT JOIN driver_wallet_journal j ON j.driver_id = w.driver_id
            AND j.operation_id = 'withdrawal-settle:' || w.id::text
@@ -67,7 +68,7 @@ export class WalletHistoryService {
         UNION ALL
         SELECT j.operation_id, 'FEE', (-j.available_delta_vnd)::text, 'SUCCEEDED',
             j.created_at, NULL, NULL, CASE WHEN t.id IS NOT NULL THEN b.id END, t.id, NULL::timestamptz,
-            'FP-' || j.operation_id
+            'FP-' || j.operation_id, j.available_delta_vnd::text
         FROM driver_wallet_journal j
         LEFT JOIN bookings b ON b.id = j.booking_id
         LEFT JOIN trips t ON t.id = b.trip_id AND t.driver_id = j.driver_id
@@ -83,7 +84,7 @@ export class WalletHistoryService {
               THEN -j.held_delta_vnd - j.available_delta_vnd
               ELSE abs(j.available_delta_vnd) END)::text,
             'SUCCEEDED', j.created_at, NULL, NULL, b.id, b.trip_id, NULL::timestamptz,
-            'VC-' || b.id::text
+            'VC-' || b.id::text, j.available_delta_vnd::text
         FROM driver_wallet_journal j JOIN bookings b ON b.id = j.booking_id
         WHERE j.driver_id = $1 AND $2 = 'ALL'
           AND (j.operation_id LIKE 'booking-hold:%' OR j.operation_id LIKE 'booking-release:%'

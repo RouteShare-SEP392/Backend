@@ -24,6 +24,8 @@ export class BookingDto {
   @Field(() => String, { nullable: true }) receiptMethod?: string;
   @Field(() => String, { nullable: true }) walletHeldVnd?: string | null;
   @Field(() => String, { nullable: true }) walletReleasedVnd?: string | null;
+  @Field(() => String, { nullable: true }) walletOriginalHoldVnd?: string | null;
+  @Field(() => String, { nullable: true }) farePlatformFeePercent?: string | null;
   @Field(() => String, { nullable: true }) walletDriverCreditVnd?: string | null;
   @Field({ nullable: true }) exemptionReason?: string;
   @Field({ nullable: true }) supportsDropoffSettlement?: boolean;
