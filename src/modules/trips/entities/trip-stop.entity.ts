@@ -41,6 +41,14 @@ export class TripStop {
   @Column({ name: 'stop_type', type: 'enum', enum: StopType })
   stopType: StopType;
 
+  @Field(() => Boolean)
+  @Column({ name: 'allows_pickup', type: 'boolean', default: false })
+  allowsPickup: boolean;
+
+  @Field(() => Boolean)
+  @Column({ name: 'allows_dropoff', type: 'boolean', default: false })
+  allowsDropoff: boolean;
+
   @Field(() => Float)
   @Column({ name: 'latitude', type: 'decimal', precision: 10, scale: 7 })
   latitude: number;
