@@ -59,6 +59,8 @@ export class BookingDto {
   @Field(() => Date) plannedDropoffTime: Date;
   @Field(() => String) pickupLabel: string;
   @Field(() => String) dropoffLabel: string;
+  @Field(() => String, { nullable: true }) pickupMeetingLabel?: string | null;
+  @Field(() => String, { nullable: true }) dropoffMeetingLabel?: string | null;
   @Field(() => Date, { nullable: true }) expiresAt: Date | null;
   @Field(() => Date) requestedAt: Date;
   @Field(() => Date, { nullable: true }) confirmedAt?: Date | null;

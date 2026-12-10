@@ -37,7 +37,9 @@ export class BookingWriterService {
     private readonly settings: SettingsService,
     private readonly walletQuotes?: BookingWalletQuoteService,
     private readonly walletHolds?: BookingWalletHoldService) {}
-  async create(manager: EntityManager, passengerId: string, input: CreateBookingInput, authority: BookingWriteAuthority): Promise<BookingWriteResult> {
+  async create(manager: EntityManager, passengerId: string, input: CreateBookingInput, authority: BookingWriteAuthority,
+    labels?: { pickupMeetingLabel: string | null; dropoffMeetingLabel: string | null },
+  ): Promise<BookingWriteResult> {
     if (!(input.acceptedPickupTime instanceof Date) || !Number.isFinite(input.acceptedPickupTime.getTime()) ||
       !Number.isInteger(input.seatsBooked) || input.seatsBooked<1 || input.seatsBooked>4 || !input.pickupLabel?.trim() || !input.dropoffLabel?.trim())
       throw new BadRequestException('Thông tin đặt chỗ không hợp lệ.');
@@ -73,6 +75,12 @@ export class BookingWriterService {
           { ...input, tripId: trip.id },
           manager,
         );
+        if (authority.kind === 'ORDINARY' && (
+          Number(route.pickup.fraction) !== Number(input.pickupFraction) ||
+          Number(route.dropoff.fraction) !== Number(input.dropoffFraction)
+        )) {
+          throw new ConflictException('Điểm hẹn đã thay đổi. Vui lòng xem và xác nhận lại chặng đi.');
+        }
         // Both times originate from the saved schedule; tolerate only millisecond
         // projection/serialization rounding, never search time or live GPS ETA.
         if (
@@ -159,6 +167,10 @@ export class BookingWriterService {
             coordinates: [route.pickup.longitude, route.pickup.latitude],
           },
           pickupLabel: input.pickupLabel.trim(),
+          pickupMeetingLabel: labels &&
+            Math.abs(route.pickup.latitude - input.pickup.latitude) <= 1e-7 &&
+            Math.abs(route.pickup.longitude - input.pickup.longitude) <= 1e-7
+            ? labels.pickupMeetingLabel : null,
           plannedPickupTime: input.acceptedPickupTime,
           originalAcceptedPickupTime: input.acceptedPickupTime,
           dropoffTripLegId: route.dropoff.tripLegId,
@@ -168,6 +180,10 @@ export class BookingWriterService {
             coordinates: [route.dropoff.longitude, route.dropoff.latitude],
           },
           dropoffLabel: input.dropoffLabel.trim(),
+          dropoffMeetingLabel: labels &&
+            Math.abs(route.dropoff.latitude - input.dropoff.latitude) <= 1e-7 &&
+            Math.abs(route.dropoff.longitude - input.dropoff.longitude) <= 1e-7
+            ? labels.dropoffMeetingLabel : null,
           plannedDropoffTime: route.dropoff.plannedAt,
           seatsBooked: input.seatsBooked,
           status,

@@ -89,6 +89,10 @@ export class Booking {
   })
   dropoffLocation: { type: "Point"; coordinates: number[] };
   @Column({ name: "dropoff_label", type: "text" }) dropoffLabel: string;
+  @Column({ name: 'pickup_meeting_label', type: 'text', nullable: true })
+  pickupMeetingLabel?: string | null;
+  @Column({ name: 'dropoff_meeting_label', type: 'text', nullable: true })
+  dropoffMeetingLabel?: string | null;
   @Column({ name: "planned_dropoff_time", type: "timestamptz" })
   plannedDropoffTime: Date;
   @Column({ name: "seats_booked", type: "int" }) seatsBooked: number;

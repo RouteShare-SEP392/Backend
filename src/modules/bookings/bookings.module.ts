@@ -1,3 +1,5 @@
+import { MapsModule } from '../maps/maps.module';
+import { BookingMeetingLabelsService } from './services/booking-meeting-labels.service';
 import { BookingWriterService } from "./services/booking-writer.service";
 import { BookingWalletQuoteService } from "./services/booking-wallet-quote.service";
 import { BookingWalletSettlementService } from "./services/booking-wallet-settlement.service";
@@ -53,6 +55,7 @@ import { RepeatPassengerPreferencesService } from "./services/repeat-passenger-p
   imports: [
     BullModule.registerQueue({ name: BOOKING_RECEIPT_QUEUE }),
     TripsModule,
+    MapsModule,
     DriverFeesModule,
     WalletsModule,
     TypeOrmModule.forFeature([
@@ -95,6 +98,7 @@ import { RepeatPassengerPreferencesService } from "./services/repeat-passenger-p
     BookingsResolver,
     BookingCommandService,
     BookingWriterService,
+    BookingMeetingLabelsService,
     BookingWalletQuoteService,
     BookingWalletSettlementService,
     BookingQueryService,

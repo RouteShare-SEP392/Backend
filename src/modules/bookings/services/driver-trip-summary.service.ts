@@ -24,7 +24,8 @@ export class DriverTripSummaryService {
       this.db.query(
         `SELECT s.trip_leg_id AS "tripLegId",s.start_fraction AS "startFraction",
         s.end_fraction AS "endFraction",s.seats_booked AS "seatsBooked",
-        b.pickup_label AS "pickupLabel",b.dropoff_label AS "dropoffLabel",
+        COALESCE(NULLIF(BTRIM(b.pickup_meeting_label), ''), 'Điểm đón trên tuyến') AS "pickupLabel",
+        COALESCE(NULLIF(BTRIM(b.dropoff_meeting_label), ''), 'Điểm trả trên tuyến') AS "dropoffLabel",
         CASE WHEN $2::boolean AND s.trip_leg_id=b.dropoff_trip_leg_id AND s.end_fraction=b.dropoff_fraction
           AND s.end_fraction>0 AND r.geometry IS NOT NULL
           THEN ST_Length(ST_LineSubstring(r.geometry,0,s.end_fraction::double precision)::geography)
@@ -58,6 +59,7 @@ export class DriverTripSummaryService {
       this.db.query(
         `SELECT b.id,coalesce(nullif(u.full_name,''),'Hành khách') AS "passengerName",
         b.seats_booked AS "seatsBooked",b.pickup_label AS "pickupLabel",b.dropoff_label AS "dropoffLabel",
+        b.pickup_meeting_label AS "pickupMeetingLabel",b.dropoff_meeting_label AS "dropoffMeetingLabel",
         b.planned_pickup_time AS "plannedPickupTime",b.planned_dropoff_time AS "plannedDropoffTime",
         ST_Y(b.pickup_location) AS "pickupLatitude",ST_X(b.pickup_location) AS "pickupLongitude",
         ST_Y(b.dropoff_location) AS "dropoffLatitude",ST_X(b.dropoff_location) AS "dropoffLongitude"

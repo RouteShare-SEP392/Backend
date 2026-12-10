@@ -28,9 +28,9 @@ export class BookingNotificationService {
       throw new Error("Dữ liệu thông báo đặt chỗ không hợp lệ.");
     // Read saved booking context within the owning transaction, scoped to both stakeholders.
     const [context] = await manager.query(
-      `SELECT b.pickup_label AS "pickupLabel",
+      `SELECT COALESCE(b.pickup_meeting_label, 'Điểm đón trên tuyến') AS "pickupLabel",
       b.cancellation_reason_code AS "cancellationReasonCode",b.cancellation_explanation AS "cancellationExplanation",
-      b.dropoff_label AS "dropoffLabel", b.planned_pickup_time AS "plannedPickupTime",
+      COALESCE(b.dropoff_meeting_label, 'Điểm trả trên tuyến') AS "dropoffLabel", b.planned_pickup_time AS "plannedPickupTime",
       t.status AS "tripStatus", b.seats_booked AS "seatsBooked", u.full_name AS "passengerName"
       FROM bookings b JOIN trips t ON t.id=b.trip_id JOIN users u ON u.id=b.passenger_id
       WHERE b.id=$1 AND b.trip_id=$2 AND b.passenger_id=$3 AND t.driver_id=$4`,

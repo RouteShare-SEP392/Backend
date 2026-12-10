@@ -7,6 +7,8 @@ export class DriverMapBooking {
   @Field(() => Int) seatsBooked: number;
   @Field() pickupLabel: string;
   @Field() dropoffLabel: string;
+  @Field(() => String, { nullable: true }) pickupMeetingLabel?: string | null;
+  @Field(() => String, { nullable: true }) dropoffMeetingLabel?: string | null;
   @Field(() => Date) plannedPickupTime: Date;
   @Field(() => Date) plannedDropoffTime: Date;
   @Field(() => Float, { nullable: true }) pickupLatitude: number | null;

@@ -9,7 +9,7 @@ const input = {
   pickupLabel:'A',dropoffLabel:'B',pickupTripLegId:'leg',dropoffTripLegId:'leg',pickupFraction:'0',dropoffFraction:'1',
   seatsBooked:2,acceptedPickupTime:at,
 };
-function fixture(instant = false, rate = 0, availableVnd = '90000') {
+function fixture(instant = false, rate = 0, availableVnd = '90000', resolvedDropoffFraction = '1') {
   let saved: Record<string,unknown> | null = null;
   const trip = {id:'trip',driverId:'driver',status:'PUBLISHED',totalSeatsOffered:3,isInstantBooking:instant};
   const manager = {
@@ -27,7 +27,7 @@ function fixture(instant = false, rate = 0, availableVnd = '90000') {
   };
   const routes = {resolve: async () => ({
     pickup:{...input.pickup,tripLegId:'leg',fraction:'0',plannedAt:at},
-    dropoff:{...input.dropoff,tripLegId:'leg',fraction:'1',plannedAt:new Date('2030-01-01T02:00:00Z')},
+    dropoff:{...input.dropoff,tripLegId:'leg',fraction:resolvedDropoffFraction,plannedAt:new Date('2030-01-01T02:00:00Z')},
     spans:[{tripLegId:'leg',startFraction:'0',endFraction:'1'}],
   })};
   const notices = {persistForBoth: async (_m,work) => [{id:'notice',recipientId:'passenger',bookingId:work.bookingId,title:'Đặt chỗ',body:'Chặng A → B'}]};
@@ -93,4 +93,22 @@ it('propagates notice persistence failure to the caller transaction', async () =
 it('does not accept an arbitrary recurring ID as approval authority', async () => {
   const {writer,manager} = fixture();
   await expect(writer.create(manager as never,'passenger',input as never,{kind:'RECURRING',enrollmentOccurrenceId:'forged'})).rejects.toThrow();
+});
+
+it('requires confirmation again if the resolved dropoff moved', async () => {
+  const { writer, manager, reserve } = fixture(false, 0, '90000', '0.99');
+  await expect(writer.create(manager as never, 'passenger', {
+    ...input, walletQuoteReference: 'quote',
+  }, { kind: 'ORDINARY' })).rejects.toThrow('Điểm hẹn đã thay đổi');
+  expect(reserve).not.toHaveBeenCalled();
+});
+
+it('records meeting labels separately from the requested address labels', async () => {
+  const { writer, manager } = fixture();
+  const { booking } = await writer.create(manager as never, 'passenger', input as never,
+    { kind: 'ORDINARY' }, { pickupMeetingLabel: 'Điểm hẹn A', dropoffMeetingLabel: 'Điểm hẹn B' });
+  expect(booking).toMatchObject({
+    pickupLabel: 'A', dropoffLabel: 'B',
+    pickupMeetingLabel: 'Điểm hẹn A', dropoffMeetingLabel: 'Điểm hẹn B',
+  });
 });

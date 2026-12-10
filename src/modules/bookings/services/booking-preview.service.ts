@@ -1,3 +1,4 @@
+import { BookingMeetingLabelsService } from './booking-meeting-labels.service';
 import { assertPassengerScheduleAvailable } from "./passenger-schedule";
 import { availableWithPriority } from '../../trips/engines/recurring-priority.engine';
 import { readRecurringPriority } from '../../trips/services/recurring/recurring-priority-data';
@@ -21,7 +22,8 @@ import { BookingWalletQuoteService } from './booking-wallet-quote.service';
 export class BookingPreviewService {
   constructor(private readonly db: DataSource, private readonly candidates: TripRouteCandidatesService,
     private readonly settings: SettingsService,
-    private readonly walletQuotes?: BookingWalletQuoteService) {}
+    private readonly walletQuotes?: BookingWalletQuoteService,
+    private readonly meetingLabels?: BookingMeetingLabelsService) {}
 
   async preview(passengerId: string, input: BookingPreviewInput): Promise<BookingPreviewDto> {
     if (!Number.isInteger(input.seatsBooked) || input.seatsBooked < 1 || input.seatsBooked > 4 ||
@@ -122,7 +124,8 @@ export class BookingPreviewService {
       ? distanceMeters : null;
     const pricingDistance = geometryRows.reduce((sum, row) => sum + Number(row.pricing_distance_meters ?? NaN), 0);
     const rates = new Set(fareSpans.map(span => span.costPerKm));
-    return {walletQuote, segmentPolyline, segmentDistanceMeters, tripId: trip.id, pickupLabel: input.pickupLabel.trim(), dropoffLabel: input.dropoffLabel.trim(),
+    const meetingLabels = await this.meetingLabels?.resolve(pair.pickup, pair.dropoff);
+    return {...meetingLabels, walletQuote, segmentPolyline, segmentDistanceMeters, tripId: trip.id, pickupLabel: input.pickupLabel.trim(), dropoffLabel: input.dropoffLabel.trim(),
       requestedPickupLatitude: input.pickup.latitude, requestedPickupLongitude: input.pickup.longitude,
       requestedDropoffLatitude: input.dropoff.latitude, requestedDropoffLongitude: input.dropoff.longitude,
       pickupTripLegId: pair.pickup.tripLegId, pickupFraction: pair.pickup.fraction,
