@@ -49,7 +49,7 @@ export async function resolvePublishedStop(
   const fraction = pickup ? 0 : 1;
   if (Number(request.hint) !== fraction) return undefined;
   const [row] = await manager.query(`
-    SELECT s.id AS stop_id, l.id AS leg_id, l.sequence_order, s.latitude, s.longitude,
+    SELECT s.id AS stop_id, l.id AS leg_id, l.sequence_order, s.latitude, s.longitude, s.planned_arrival_time,
       COALESCE(NULLIF(BTRIM(s.stop_name), ''), s.stop_address) AS meeting_label,
       CASE WHEN $3::boolean THEN s.planned_departure_time ELSE s.planned_arrival_time END AS planned_at,
       ST_Distance(p.saved::geography, p.requested::geography) AS distance
@@ -69,6 +69,7 @@ export async function resolvePublishedStop(
     stopId: row.stop_id, meetingLabel: row.meeting_label, tripLegId: row.leg_id,
     sequenceOrder: Number(row.sequence_order), fraction: fraction.toFixed(9),
     latitude: Number(row.latitude), longitude: Number(row.longitude),
-    plannedAt: new Date(row.planned_at), distanceMeters: Number(row.distance),
+    plannedAt: new Date(row.planned_at), arrivalAt: new Date(row.planned_arrival_time),
+    distanceMeters: Number(row.distance),
   };
 }

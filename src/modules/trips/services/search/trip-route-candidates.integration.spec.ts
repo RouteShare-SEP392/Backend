@@ -27,7 +27,7 @@ describeLocal('booking foundation on disposable local PostGIS', () => {
     await db.query(`SET search_path TO ${schema}, public`);
     await db.query(`CREATE TABLE users(id uuid PRIMARY KEY); CREATE TABLE vehicles(id uuid PRIMARY KEY,vehicle_type text);
       CREATE TABLE trips(id uuid PRIMARY KEY,vehicle_id uuid,status text,departure_time timestamptz,estimated_arrival_time timestamptz,total_seats_offered int,driver_id uuid);
-      CREATE TABLE trip_stops(id uuid PRIMARY KEY,trip_id uuid,sequence_order int,planned_departure_time timestamptz,planned_arrival_time timestamptz,latitude double precision,longitude double precision);
+      CREATE TABLE trip_stops(id uuid PRIMARY KEY,trip_id uuid,sequence_order int,planned_departure_time timestamptz,planned_arrival_time timestamptz,stop_name text,stop_address text,latitude double precision,longitude double precision);
       CREATE TABLE trip_route_legs(id uuid PRIMARY KEY,trip_id uuid,sequence_order int,distance_meters int,duration_seconds int,geometry geometry(LineString,4326));
       CREATE TABLE trip_pricing(trip_id uuid,base_cost_per_km numeric(10,2));
       CREATE TABLE driver_passenger_preferences(driver_id uuid,passenger_id uuid,discount_percent integer,is_active boolean);`);

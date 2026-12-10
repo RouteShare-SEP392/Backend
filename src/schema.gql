@@ -764,6 +764,10 @@ type BookingPage {
 }
 
 type BookingPreviewDto {
+  stopOptions: [BookingStopOptionDto!]
+  pickupStopArrivalTime: DateTime
+  pickupStopId: ID
+  dropoffStopId: ID
   availableSeatsOnSegment: Int!
   dropoffFraction: String!
   dropoffLabel: String!
@@ -861,6 +865,20 @@ type BookingTransferDto {
 type BookingTransferStatusDto {
   available: Boolean!
   reference: String
+}
+
+type BookingStopOptionDto {
+  availableSeatsOnSegment: Int!
+  dropoffFraction: String!
+  dropoffMeetingLabel: String!
+  dropoffStopId: ID!
+  dropoffTripLegId: ID!
+  pickupFraction: String!
+  pickupMeetingLabel: String!
+  pickupStopId: ID!
+  pickupTripLegId: ID!
+  plannedDropoffTime: DateTime!
+  plannedPickupTime: DateTime!
 }
 
 type BookingWalletQuoteDto {

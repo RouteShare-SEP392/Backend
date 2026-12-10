@@ -131,8 +131,33 @@ export class BookingPreviewService {
       ? distanceMeters : null;
     const pricingDistance = geometryRows.reduce((sum, row) => sum + Number(row.pricing_distance_meters ?? NaN), 0);
     const rates = new Set(fareSpans.map(span => span.costPerKm));
-    const meetingLabels = await this.meetingLabels?.resolve(pair.pickup, pair.dropoff);
-    return {...meetingLabels, walletQuote, segmentPolyline, segmentDistanceMeters, tripId: trip.id, pickupLabel: input.pickupLabel.trim(), dropoffLabel: input.dropoffLabel.trim(),
+    const published = trip.bookingPointPolicy === BookingPointPolicy.PUBLISHED_STOPS_V1;
+    const meetingLabels = published
+      ? { pickupMeetingLabel: pair.pickup.meetingLabel, dropoffMeetingLabel: pair.dropoff.meetingLabel }
+      : await this.meetingLabels?.resolve(pair.pickup, pair.dropoff);
+    const stopOptions = published
+      ? (await this.candidates.findForTripCandidates(trip.id, input.pickup, input.dropoff, radius))
+        .flatMap(({ pickup, dropoff }) => {
+          if (!pickup.stopId || !dropoff.stopId || pickup.plannedAt <= new Date(now)) return [];
+          const optionSpans = buildLegSpans(pickup, dropoff, legRows.map(
+            row => ({ id: row.id, sequenceOrder: Number(row.sequence_order) }),
+          ));
+          if (!optionSpans.length) return [];
+          const seats = availableWithPriority(trip.totalSeatsOffered, optionSpans, confirmed, rights, passengerId);
+          if (seats < input.seatsBooked) return [];
+          return [{
+            pickupStopId: pickup.stopId, dropoffStopId: dropoff.stopId,
+            pickupTripLegId: pickup.tripLegId, dropoffTripLegId: dropoff.tripLegId,
+            pickupFraction: pickup.fraction, dropoffFraction: dropoff.fraction,
+            pickupMeetingLabel: pickup.meetingLabel || 'Điểm đón',
+            dropoffMeetingLabel: dropoff.meetingLabel || 'Điểm trả',
+            plannedPickupTime: pickup.plannedAt, plannedDropoffTime: dropoff.plannedAt,
+            availableSeatsOnSegment: seats,
+          }];
+        }).slice(0, 10)
+      : undefined;
+    return {...meetingLabels, stopOptions, pickupStopId: pair.pickup.stopId,
+      dropoffStopId: pair.dropoff.stopId, pickupStopArrivalTime: pair.pickup.arrivalAt, walletQuote, segmentPolyline, segmentDistanceMeters, tripId: trip.id, pickupLabel: input.pickupLabel.trim(), dropoffLabel: input.dropoffLabel.trim(),
       requestedPickupLatitude: input.pickup.latitude, requestedPickupLongitude: input.pickup.longitude,
       requestedDropoffLatitude: input.dropoff.latitude, requestedDropoffLongitude: input.dropoff.longitude,
       pickupTripLegId: pair.pickup.tripLegId, pickupFraction: pair.pickup.fraction,

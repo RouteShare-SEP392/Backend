@@ -9,7 +9,30 @@ export class BookingWalletQuoteDto {
 }
 
 @ObjectType()
+export class BookingStopOptionDto {
+  @Field(() => ID) pickupStopId: string;
+  @Field(() => ID) dropoffStopId: string;
+  @Field(() => ID) pickupTripLegId: string;
+  @Field(() => ID) dropoffTripLegId: string;
+  @Field(() => String) pickupFraction: string;
+  @Field(() => String) dropoffFraction: string;
+  @Field(() => String) pickupMeetingLabel: string;
+  @Field(() => String) dropoffMeetingLabel: string;
+  @Field(() => Date) plannedPickupTime: Date;
+  @Field(() => Date) plannedDropoffTime: Date;
+  @Field(() => Int) availableSeatsOnSegment: number;
+}
+
+@ObjectType()
 export class BookingPreviewDto {
+  @Field(() => [BookingStopOptionDto], { nullable: true })
+  stopOptions?: BookingStopOptionDto[];
+  @Field(() => Date, { nullable: true })
+  pickupStopArrivalTime?: Date;
+  @Field(() => ID, { nullable: true })
+  pickupStopId?: string;
+  @Field(() => ID, { nullable: true })
+  dropoffStopId?: string;
   @Field(() => BookingWalletQuoteDto, { nullable: true })
   walletQuote?: BookingWalletQuoteDto | null;
   @Field(() => EstimatedFareDetails, { nullable: true }) estimatedFareDetails?: EstimatedFareDetails;
