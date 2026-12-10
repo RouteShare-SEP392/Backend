@@ -1,3 +1,4 @@
+import { AddBookingPointModes1795161639000 } from '../../../../core/database/migrations/1795161639000-AddBookingPointModes';
 import { DataSource } from 'typeorm';
 import { CreateBookingFoundation1792454400000 } from '../../../../core/database/migrations/1792454400000-CreateBookingFoundation';
 import { TripRouteCandidatesService } from './trip-route-candidates.service';
@@ -26,20 +27,48 @@ describeLocal('booking foundation on disposable local PostGIS', () => {
     await db.query(`SET search_path TO ${schema}, public`);
     await db.query(`CREATE TABLE users(id uuid PRIMARY KEY); CREATE TABLE vehicles(id uuid PRIMARY KEY,vehicle_type text);
       CREATE TABLE trips(id uuid PRIMARY KEY,vehicle_id uuid,status text,departure_time timestamptz,estimated_arrival_time timestamptz,total_seats_offered int,driver_id uuid);
-      CREATE TABLE trip_stops(id uuid PRIMARY KEY,trip_id uuid,sequence_order int,planned_departure_time timestamptz);
+      CREATE TABLE trip_stops(id uuid PRIMARY KEY,trip_id uuid,sequence_order int,planned_departure_time timestamptz,planned_arrival_time timestamptz,latitude double precision,longitude double precision);
       CREATE TABLE trip_route_legs(id uuid PRIMARY KEY,trip_id uuid,sequence_order int,distance_meters int,duration_seconds int,geometry geometry(LineString,4326));
       CREATE TABLE trip_pricing(trip_id uuid,base_cost_per_km numeric(10,2));
       CREATE TABLE driver_passenger_preferences(driver_id uuid,passenger_id uuid,discount_percent integer,is_active boolean);`);
     await db.query(`INSERT INTO users VALUES ($1)`, [userId]);
     await db.query(`INSERT INTO vehicles VALUES ($1,'CAR_4_SEATS')`, [vehicleId]);
     await db.query(`INSERT INTO trips VALUES ($1,$2,'PUBLISHED',now()+interval '1 hour',now()+interval '5 hours',3)`, [tripId,vehicleId]);
-    await db.query(`INSERT INTO trip_stops VALUES ($1,$3,0,now()+interval '1 hour'),($2,$3,1,now()+interval '5 hours')`, [fromId,toId,tripId]);
+    await db.query(`INSERT INTO trip_stops(id,trip_id,sequence_order,planned_departure_time) VALUES ($1,$3,0,now()+interval '1 hour'),($2,$3,1,now()+interval '5 hours')`, [fromId,toId,tripId]);
     await db.query(`INSERT INTO trip_route_legs VALUES ($1,$2,0,400000,14400,ST_GeomFromText('LINESTRING(0 0,1 1,0 1,1 0)',4326))`, [routeId,tripId]);
     await db.query(`INSERT INTO trip_pricing VALUES ($1,1200)`, [tripId]);
     const runner = db.createQueryRunner();
     await runner.connect();
-    try { await new CreateBookingFoundation1792454400000().up(runner); }
+    try {
+      await new CreateBookingFoundation1792454400000().up(runner);
+      await new AddBookingPointModes1795161639000().up(runner);
+    }
     finally { await runner.release(); }
+  });
+
+  it('matches only eligible ordered stops and uses pickup departure and dropoff arrival', async () => {
+    await db.query("UPDATE trips SET booking_point_policy='PUBLISHED_STOPS_V1' WHERE id=$1", [tripId]);
+    await db.query(`UPDATE trip_stops SET latitude=0,
+      longitude=CASE WHEN id=$1 THEN 0 ELSE 1 END,
+      allows_pickup=(id=$1),allows_dropoff=(id=$2),
+      planned_arrival_time=planned_departure_time-interval '10 minutes'
+      WHERE trip_id=$3`, [fromId,toId,tripId]);
+    try {
+      const service = new TripRouteCandidatesService(db);
+      const pickup = {latitude: 0, longitude: 0};
+      const dropoff = {latitude: 0, longitude: 1};
+      const pair = await service.findForTrip(tripId, pickup, dropoff, 50);
+      const [times] = await db.query(`SELECT a.planned_departure_time AS pickup,z.planned_arrival_time AS dropoff
+        FROM trip_stops a CROSS JOIN trip_stops z WHERE a.id=$1 AND z.id=$2`, [fromId,toId]);
+      expect(pair).toMatchObject({
+        pickup: {fraction: '0.000000000', plannedAt: times.pickup},
+        dropoff: {fraction: '1.000000000', plannedAt: times.dropoff},
+      });
+      expect(await service.findForTrip(tripId, {latitude: 0.5, longitude: 0.5}, dropoff, 50)).toBeNull();
+      expect(await service.findForTrip(tripId, dropoff, pickup, 50)).toBeNull();
+    } finally {
+      await db.query('UPDATE trips SET booking_point_policy=NULL WHERE id=$1', [tripId]);
+    }
   });
 
   it('prices a partial route for two seats at the saved 25% rate, matching the booking calculator', async () => {
@@ -170,7 +199,7 @@ describeLocal('booking foundation on disposable local PostGIS', () => {
     const firstStop = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
     const lastStop = 'cccccccc-cccc-4ccc-8ccc-cccccccccccc';
     await db.query(`INSERT INTO trips VALUES ($1,$2,'PUBLISHED',now()+interval '1 hour',now()+interval '3.5 hours',3)`, [restTrip,vehicleId]);
-    await db.query(`INSERT INTO trip_stops VALUES ($1,$4,0,now()+interval '1 hour'),($2,$4,1,now()+interval '2.5 hours'),($3,$4,2,now()+interval '3.5 hours')`, [firstStop,middle,lastStop,restTrip]);
+    await db.query(`INSERT INTO trip_stops(id,trip_id,sequence_order,planned_departure_time) VALUES ($1,$4,0,now()+interval '1 hour'),($2,$4,1,now()+interval '2.5 hours'),($3,$4,2,now()+interval '3.5 hours')`, [firstStop,middle,lastStop,restTrip]);
     await db.query(`INSERT INTO trip_route_legs VALUES ($1,$3,0,10000,3600,ST_GeomFromText('LINESTRING(106 10,106.1 10)',4326)),($2,$3,1,10000,3600,ST_GeomFromText('LINESTRING(106.1 10,106.2 10)',4326))`, [firstRoute,secondRoute,restTrip]);
     await db.query(`INSERT INTO trip_legs(trip_id,route_leg_id,from_stop_id,to_stop_id,sequence_order,distance_meters,cost_per_km,segment_cost)
       VALUES ($1,$2,$4,$5,0,10000,1200,12000),($1,$3,$5,$6,1,10000,1200,12000)`, [restTrip,firstRoute,secondRoute,firstStop,middle,lastStop]);

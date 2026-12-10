@@ -1,3 +1,4 @@
+import { BookingPointPolicy } from '../../trips/enums/booking-point-policy.enum';
 import { BookingMeetingLabelsService } from './booking-meeting-labels.service';
 import { assertPassengerScheduleAvailable } from "./passenger-schedule";
 import { availableWithPriority } from '../../trips/engines/recurring-priority.engine';
@@ -15,7 +16,7 @@ import { estimateBookingFare } from '../engines/estimated-fare.engine';
 import { encodePolyline } from '../../maps/utils/polyline';
 import { estimateFareDetails } from '../engines/repeat-passenger-discount.engine';
 import { readRepeatPassengerRate } from './repeat-passenger-rate';
-import { projectSavedPositions } from '../../trips/services/search/trip-route-position-query';
+import { projectSavedPositions, resolvePublishedStop } from '../../trips/services/search/trip-route-position-query';
 import { BookingWalletQuoteService } from './booking-wallet-quote.service';
 
 @Injectable()
@@ -37,12 +38,18 @@ export class BookingPreviewService {
     const passage = input.searchPassage;
     let pairs: RouteCandidatePair[];
     if (passage) {
-      const positions = await projectSavedPositions(this.db.manager, trip.id, [
-        { ...input.pickup, key: 'pickup', legId: passage.pickupTripLegId, hint: passage.pickupFraction },
-        { ...input.dropoff, key: 'dropoff', legId: passage.dropoffTripLegId, hint: passage.dropoffFraction },
-      ], radius);
-      const pickup = positions.get('pickup');
-      const dropoff = positions.get('dropoff');
+      const pickupRequest = { ...input.pickup, key: 'pickup', legId: passage.pickupTripLegId, hint: passage.pickupFraction };
+      const dropoffRequest = { ...input.dropoff, key: 'dropoff', legId: passage.dropoffTripLegId, hint: passage.dropoffFraction };
+      const published = trip.bookingPointPolicy === BookingPointPolicy.PUBLISHED_STOPS_V1;
+      const positions = published ? null : await projectSavedPositions(
+        this.db.manager, trip.id, [pickupRequest, dropoffRequest], radius,
+      );
+      const pickup = published
+        ? await resolvePublishedStop(this.db.manager, trip.id, pickupRequest, 'pickup', radius)
+        : positions?.get('pickup');
+      const dropoff = published
+        ? await resolvePublishedStop(this.db.manager, trip.id, dropoffRequest, 'dropoff', radius)
+        : positions?.get('dropoff');
       if (!pickup || !dropoff || Number(pickup.fraction) !== Number(passage.pickupFraction) ||
           Number(dropoff.fraction) !== Number(passage.dropoffFraction) || pickup.plannedAt >= dropoff.plannedAt ||
           pickup.sequenceOrder > dropoff.sequenceOrder ||
