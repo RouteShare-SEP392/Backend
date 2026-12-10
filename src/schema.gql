@@ -674,6 +674,7 @@ type BookingDto {
   driverEarnings: String
   driverRejectionExplanation: String
   dropoffLabel: String!
+  dropoffMeetingLabel: String
   dropoffLatitude: Float
   dropoffLongitude: Float
   estimatedFareDetails: EstimatedFareDetails
@@ -688,6 +689,7 @@ type BookingDto {
   originalFareAmount: String
   passengerDisplayName: String
   pickupLabel: String!
+  pickupMeetingLabel: String
   pickupLatitude: Float
   pickupLongitude: Float
   plannedDropoffTime: DateTime!
@@ -765,6 +767,7 @@ type BookingPreviewDto {
   availableSeatsOnSegment: Int!
   dropoffFraction: String!
   dropoffLabel: String!
+  dropoffMeetingLabel: String
   dropoffLatitude: Float!
   dropoffLongitude: Float!
   dropoffTripLegId: ID!
@@ -773,6 +776,7 @@ type BookingPreviewDto {
   originalEstimatedTotalAmount: String!
   pickupFraction: String!
   pickupLabel: String!
+  pickupMeetingLabel: String
   pickupLatitude: Float!
   pickupLongitude: Float!
   pickupTripLegId: ID!
@@ -1070,11 +1074,13 @@ input DeductConductInput {
 
 type DriverMapBooking {
   dropoffLabel: String!
+  dropoffMeetingLabel: String
   dropoffLatitude: Float
   dropoffLongitude: Float
   id: ID!
   passengerName: String!
   pickupLabel: String!
+  pickupMeetingLabel: String
   pickupLatitude: Float
   pickupLongitude: Float
   plannedDropoffTime: DateTime!

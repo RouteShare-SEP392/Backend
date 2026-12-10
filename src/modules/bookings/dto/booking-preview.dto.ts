@@ -18,6 +18,8 @@ export class BookingPreviewDto {
   @Field(() => ID) tripId: string;
   @Field(() => String) pickupLabel: string;
   @Field(() => String) dropoffLabel: string;
+  @Field(() => String, { nullable: true }) pickupMeetingLabel?: string | null;
+  @Field(() => String, { nullable: true }) dropoffMeetingLabel?: string | null;
   @Field(() => Float) requestedPickupLatitude: number;
   @Field(() => Float) requestedPickupLongitude: number;
   @Field(() => Float) requestedDropoffLatitude: number;

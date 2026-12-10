@@ -1,3 +1,4 @@
+import { BookingMeetingLabelsService } from './booking-meeting-labels.service';
 import { closeBookingChat } from '../../chat/services/booking-chat-lifecycle';
 import { assertPassengerScheduleAvailable } from "./passenger-schedule";
 import { availableWithPriority } from '../../trips/engines/recurring-priority.engine';
@@ -53,6 +54,7 @@ export class BookingCommandService {
     private readonly positions?: TripPositionService,
     private readonly boardingCodes?: BoardingCodeService,
     private readonly walletHolds?: BookingWalletHoldService,
+    private readonly meetingLabels?: BookingMeetingLabelsService,
   ) {}
 
   fingerprint(input: CreateBookingInput): string { return bookingFingerprint(input); }
@@ -65,7 +67,10 @@ export class BookingCommandService {
     const existing = await this.db.getRepository(Booking).findOne({where:{passengerId,clientRequestId:input.clientRequestId}});
     if (existing) return matchBookingRequest(existing,fingerprint);
     try {
-      const result = await this.db.transaction(manager => this.writer.create(manager,passengerId,input,{kind:'ORDINARY'}));
+      const labels = await this.meetingLabels?.resolve(input.pickup, input.dropoff);
+      const result = await this.db.transaction(manager =>
+        this.writer.create(manager, passengerId, input, { kind: 'ORDINARY' }, labels));
+
       await this.delivery.enqueueCreated(result.notices);
       return result.booking;
     } catch(error) {
