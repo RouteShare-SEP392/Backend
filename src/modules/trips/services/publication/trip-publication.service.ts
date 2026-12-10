@@ -264,6 +264,7 @@ export class TripPublicationService {
             : LuggageCapacity.SMALL
           : (input.luggageAllowed ?? LuggageCapacity.MEDIUM),
       isInstantBooking: input.isInstantBooking ?? false,
+      bookingPointPolicy: input.bookingPointPolicy ?? null,
       driverNotes: input.driverNotes,
       routePolyline: route.polyline,
       routeGeometry: {
@@ -288,6 +289,7 @@ export class TripPublicationService {
       stopName: input.origin.stopName,
       stopAddress: input.origin.stopAddress,
       stopType: StopType.ORIGIN,
+      allowsPickup: true,
       latitude: input.origin.latitude,
       longitude: input.origin.longitude,
       location: {
@@ -317,6 +319,8 @@ export class TripPublicationService {
           stopName: wp.stopName,
           stopAddress: wp.stopAddress,
           stopType: StopType.INTERMEDIATE_STOP,
+          allowsPickup: wp.allowsPickup ?? false,
+          allowsDropoff: wp.allowsDropoff ?? false,
           latitude: wp.latitude,
           longitude: wp.longitude,
           location: {
@@ -337,6 +341,7 @@ export class TripPublicationService {
       stopName: input.destination.stopName,
       stopAddress: input.destination.stopAddress,
       stopType: StopType.DESTINATION,
+      allowsDropoff: true,
       latitude: input.destination.latitude,
       longitude: input.destination.longitude,
       location: {
