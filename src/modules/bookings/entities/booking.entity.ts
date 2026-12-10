@@ -90,10 +90,10 @@ export class Booking {
   dropoffLocation: { type: "Point"; coordinates: number[] };
   @Column({ name: "dropoff_label", type: "text" }) dropoffLabel: string;
 
-  @Column({ name: 'pickup_stop_id', type: 'uuid', nullable: true })
+  @Column({ name: 'published_pickup_stop_id', type: 'uuid', nullable: true })
   pickupStopId?: string | null;
 
-  @Column({ name: 'dropoff_stop_id', type: 'uuid', nullable: true })
+  @Column({ name: 'published_dropoff_stop_id', type: 'uuid', nullable: true })
   dropoffStopId?: string | null;
   @Column({ name: 'pickup_meeting_label', type: 'text', nullable: true })
   pickupMeetingLabel?: string | null;
