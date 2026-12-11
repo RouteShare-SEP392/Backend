@@ -764,6 +764,10 @@ type BookingPage {
 }
 
 type BookingPreviewDto {
+  stopOptions: [BookingStopOptionDto!]
+  pickupStopArrivalTime: DateTime
+  pickupStopId: ID
+  dropoffStopId: ID
   availableSeatsOnSegment: Int!
   dropoffFraction: String!
   dropoffLabel: String!
@@ -811,6 +815,11 @@ type BookingReceiptDocumentView {
   state: String!
 }
 
+enum BookingPointPolicy {
+  ALONG_ROUTE_V1
+  PUBLISHED_STOPS_V1
+}
+
 enum BookingRejectionReason {
   DRIVER_DECLINED
   PICKUP_PASSED
@@ -856,6 +865,20 @@ type BookingTransferDto {
 type BookingTransferStatusDto {
   available: Boolean!
   reference: String
+}
+
+type BookingStopOptionDto {
+  availableSeatsOnSegment: Int!
+  dropoffFraction: String!
+  dropoffMeetingLabel: String!
+  dropoffStopId: ID!
+  dropoffTripLegId: ID!
+  pickupFraction: String!
+  pickupMeetingLabel: String!
+  pickupStopId: ID!
+  pickupTripLegId: ID!
+  plannedDropoffTime: DateTime!
+  plannedPickupTime: DateTime!
 }
 
 type BookingWalletQuoteDto {
@@ -1017,6 +1040,7 @@ input CreateBookingInput {
 }
 
 input CreateTripInput {
+  bookingPointPolicy: BookingPointPolicy
   baselineRouteId: ID
   costPerKm: Float!
   departureTime: DateTime!
@@ -2490,6 +2514,7 @@ type SupportSubjectSummary {
 }
 
 type Trip {
+  bookingPointPolicy: BookingPointPolicy
   actualCompletedAt: DateTime
   actualStartedAt: DateTime
   availableSeats: Int!
@@ -2673,6 +2698,8 @@ enum TripStatus {
 }
 
 type TripStop {
+  allowsDropoff: Boolean!
+  allowsPickup: Boolean!
   id: ID!
   latitude: Float!
   longitude: Float!
@@ -2692,6 +2719,8 @@ input TripStopInput {
 }
 
 input TripWaypointInput {
+  allowsDropoff: Boolean
+  allowsPickup: Boolean
   latitude: Float!
   longitude: Float!
   plannedDepartureTime: DateTime

@@ -1,3 +1,4 @@
+import { BookingPointPolicy } from '../enums/booking-point-policy.enum';
 import {
   Entity,
   PrimaryGeneratedColumn,
@@ -115,6 +116,10 @@ export class Trip {
   @Field(() => Boolean)
   @Column({ name: "is_instant_booking", type: "boolean", default: false })
   isInstantBooking: boolean;
+
+  @Field(() => BookingPointPolicy, { nullable: true })
+  @Column({ name: 'booking_point_policy', type: 'text', nullable: true })
+  bookingPointPolicy?: BookingPointPolicy | null;
 
   @Field(() => String, { nullable: true })
   @Column({ name: "route_polyline", type: "text", nullable: true })

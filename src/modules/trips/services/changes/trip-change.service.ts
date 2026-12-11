@@ -299,6 +299,7 @@ export class TripChangeService {
       input.route && routeChanged
         ? await this.publication.prepare(ownerId, {
             ...input.route,
+            bookingPointPolicy: reference.bookingPointPolicy ?? undefined,
             departureTime: input.departureTime,
           })
         : rebasePreparedTrip(
@@ -377,6 +378,7 @@ export class TripChangeService {
       input.route && routeChanged
         ? await this.publication.prepare(ownerId, {
             ...input.route,
+            bookingPointPolicy: reference.bookingPointPolicy ?? undefined,
             departureTime: input.departureTime,
           })
         : rebasePreparedTrip(

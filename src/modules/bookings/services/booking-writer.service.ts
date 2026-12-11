@@ -74,6 +74,7 @@ export class BookingWriterService {
         const route = await this.routes.resolve(
           { ...input, tripId: trip.id },
           manager,
+          trip.bookingPointPolicy,
         );
         if (authority.kind === 'ORDINARY' && (
           Number(route.pickup.fraction) !== Number(input.pickupFraction) ||
@@ -161,29 +162,31 @@ export class BookingWriterService {
           tripId: trip.id,
           passengerId,
           pickupTripLegId: route.pickup.tripLegId,
+          pickupStopId: route.pickup.stopId ?? null,
           pickupFraction: route.pickup.fraction,
           pickupLocation: {
             type: "Point",
             coordinates: [route.pickup.longitude, route.pickup.latitude],
           },
           pickupLabel: input.pickupLabel.trim(),
-          pickupMeetingLabel: labels &&
+          pickupMeetingLabel: route.pickup.meetingLabel ?? (labels &&
             Math.abs(route.pickup.latitude - input.pickup.latitude) <= 1e-7 &&
             Math.abs(route.pickup.longitude - input.pickup.longitude) <= 1e-7
-            ? labels.pickupMeetingLabel : null,
+            ? labels.pickupMeetingLabel : null),
           plannedPickupTime: input.acceptedPickupTime,
           originalAcceptedPickupTime: input.acceptedPickupTime,
           dropoffTripLegId: route.dropoff.tripLegId,
+          dropoffStopId: route.dropoff.stopId ?? null,
           dropoffFraction: route.dropoff.fraction,
           dropoffLocation: {
             type: "Point",
             coordinates: [route.dropoff.longitude, route.dropoff.latitude],
           },
           dropoffLabel: input.dropoffLabel.trim(),
-          dropoffMeetingLabel: labels &&
+          dropoffMeetingLabel: route.dropoff.meetingLabel ?? (labels &&
             Math.abs(route.dropoff.latitude - input.dropoff.latitude) <= 1e-7 &&
             Math.abs(route.dropoff.longitude - input.dropoff.longitude) <= 1e-7
-            ? labels.dropoffMeetingLabel : null,
+            ? labels.dropoffMeetingLabel : null),
           plannedDropoffTime: route.dropoff.plannedAt,
           seatsBooked: input.seatsBooked,
           status,

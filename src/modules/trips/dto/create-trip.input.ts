@@ -1,3 +1,4 @@
+import { BookingPointPolicy } from '../enums/booking-point-policy.enum';
 import { TripWaypointInput } from './trip-waypoint.input';
 import { InputType, Field, ID, Int, Float } from '@nestjs/graphql';
 import {
@@ -52,6 +53,11 @@ export class CreateTripInput {
   @IsOptional()
   @IsBoolean()
   isInstantBooking?: boolean;
+
+  @Field(() => BookingPointPolicy, { nullable: true })
+  @IsOptional()
+  @IsEnum(BookingPointPolicy, { message: 'Chế độ điểm hẹn không hợp lệ.' })
+  bookingPointPolicy?: BookingPointPolicy;
 
   @Field(() => String, { nullable: true })
   @IsOptional()

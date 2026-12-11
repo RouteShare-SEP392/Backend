@@ -36,3 +36,40 @@ export async function projectSavedPositions(manager:EntityManager,tripId:string,
   return new Map(rows.map(row=>[row.key,{tripLegId:row.id,sequenceOrder:Number(row.sequence_order),fraction:Number(row.fraction).toFixed(9),
     longitude:Number(row.longitude),latitude:Number(row.latitude),distanceMeters:Number(row.distance_meters),plannedAt:new Date(row.planned_at)}]));
 }
+
+/** Resolve a published stop from its canonical leg boundary, scoped to the trip. */
+export async function resolvePublishedStop(
+  manager: EntityManager,
+  tripId: string,
+  request: SavedPositionRequest,
+  kind: 'pickup' | 'dropoff',
+  radius: number,
+): Promise<(RouteCandidatePosition & { stopId: string; meetingLabel: string }) | undefined> {
+  const pickup = kind === 'pickup';
+  const fraction = pickup ? 0 : 1;
+  if (Number(request.hint) !== fraction) return undefined;
+  const [row] = await manager.query(`
+    SELECT s.id AS stop_id, l.id AS leg_id, l.sequence_order, s.latitude, s.longitude, s.planned_arrival_time,
+      COALESCE(NULLIF(BTRIM(s.stop_name), ''), s.stop_address) AS meeting_label,
+      CASE WHEN $3::boolean THEN s.planned_departure_time ELSE s.planned_arrival_time END AS planned_at,
+      ST_Distance(p.saved::geography, p.requested::geography) AS distance
+    FROM trip_legs l
+    JOIN trip_stops s ON s.trip_id=l.trip_id
+      AND s.id=CASE WHEN $3::boolean THEN l.from_stop_id ELSE l.to_stop_id END
+    CROSS JOIN LATERAL (
+      SELECT ST_SetSRID(ST_Point(s.longitude,s.latitude),4326) AS saved,
+        ST_SetSRID(ST_Point($4,$5),4326) AS requested
+    ) p
+    WHERE l.trip_id=$1 AND l.id=$2
+      AND CASE WHEN $3::boolean THEN s.allows_pickup ELSE s.allows_dropoff END
+      AND ST_DWithin(p.saved::geography, p.requested::geography, $6)
+  `, [tripId, request.legId, pickup, request.longitude, request.latitude, radius]);
+  if (!row) return undefined;
+  return {
+    stopId: row.stop_id, meetingLabel: row.meeting_label, tripLegId: row.leg_id,
+    sequenceOrder: Number(row.sequence_order), fraction: fraction.toFixed(9),
+    latitude: Number(row.latitude), longitude: Number(row.longitude),
+    plannedAt: new Date(row.planned_at), arrivalAt: new Date(row.planned_arrival_time),
+    distanceMeters: Number(row.distance),
+  };
+}

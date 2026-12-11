@@ -1,3 +1,4 @@
+import { BookingPointPolicy } from '../../trips/enums/booking-point-policy.enum';
 import { BookingMeetingLabelsService } from './booking-meeting-labels.service';
 import { assertPassengerScheduleAvailable } from "./passenger-schedule";
 import { availableWithPriority } from '../../trips/engines/recurring-priority.engine';
@@ -15,7 +16,7 @@ import { estimateBookingFare } from '../engines/estimated-fare.engine';
 import { encodePolyline } from '../../maps/utils/polyline';
 import { estimateFareDetails } from '../engines/repeat-passenger-discount.engine';
 import { readRepeatPassengerRate } from './repeat-passenger-rate';
-import { projectSavedPositions } from '../../trips/services/search/trip-route-position-query';
+import { projectSavedPositions, resolvePublishedStop } from '../../trips/services/search/trip-route-position-query';
 import { BookingWalletQuoteService } from './booking-wallet-quote.service';
 
 @Injectable()
@@ -37,12 +38,18 @@ export class BookingPreviewService {
     const passage = input.searchPassage;
     let pairs: RouteCandidatePair[];
     if (passage) {
-      const positions = await projectSavedPositions(this.db.manager, trip.id, [
-        { ...input.pickup, key: 'pickup', legId: passage.pickupTripLegId, hint: passage.pickupFraction },
-        { ...input.dropoff, key: 'dropoff', legId: passage.dropoffTripLegId, hint: passage.dropoffFraction },
-      ], radius);
-      const pickup = positions.get('pickup');
-      const dropoff = positions.get('dropoff');
+      const pickupRequest = { ...input.pickup, key: 'pickup', legId: passage.pickupTripLegId, hint: passage.pickupFraction };
+      const dropoffRequest = { ...input.dropoff, key: 'dropoff', legId: passage.dropoffTripLegId, hint: passage.dropoffFraction };
+      const published = trip.bookingPointPolicy === BookingPointPolicy.PUBLISHED_STOPS_V1;
+      const positions = published ? null : await projectSavedPositions(
+        this.db.manager, trip.id, [pickupRequest, dropoffRequest], radius,
+      );
+      const pickup = published
+        ? await resolvePublishedStop(this.db.manager, trip.id, pickupRequest, 'pickup', radius)
+        : positions?.get('pickup');
+      const dropoff = published
+        ? await resolvePublishedStop(this.db.manager, trip.id, dropoffRequest, 'dropoff', radius)
+        : positions?.get('dropoff');
       if (!pickup || !dropoff || Number(pickup.fraction) !== Number(passage.pickupFraction) ||
           Number(dropoff.fraction) !== Number(passage.dropoffFraction) || pickup.plannedAt >= dropoff.plannedAt ||
           pickup.sequenceOrder > dropoff.sequenceOrder ||
@@ -124,8 +131,33 @@ export class BookingPreviewService {
       ? distanceMeters : null;
     const pricingDistance = geometryRows.reduce((sum, row) => sum + Number(row.pricing_distance_meters ?? NaN), 0);
     const rates = new Set(fareSpans.map(span => span.costPerKm));
-    const meetingLabels = await this.meetingLabels?.resolve(pair.pickup, pair.dropoff);
-    return {...meetingLabels, walletQuote, segmentPolyline, segmentDistanceMeters, tripId: trip.id, pickupLabel: input.pickupLabel.trim(), dropoffLabel: input.dropoffLabel.trim(),
+    const published = trip.bookingPointPolicy === BookingPointPolicy.PUBLISHED_STOPS_V1;
+    const meetingLabels = published
+      ? { pickupMeetingLabel: pair.pickup.meetingLabel, dropoffMeetingLabel: pair.dropoff.meetingLabel }
+      : await this.meetingLabels?.resolve(pair.pickup, pair.dropoff);
+    const stopOptions = published
+      ? (await this.candidates.findForTripCandidates(trip.id, input.pickup, input.dropoff, radius))
+        .flatMap(({ pickup, dropoff }) => {
+          if (!pickup.stopId || !dropoff.stopId || pickup.plannedAt <= new Date(now)) return [];
+          const optionSpans = buildLegSpans(pickup, dropoff, legRows.map(
+            row => ({ id: row.id, sequenceOrder: Number(row.sequence_order) }),
+          ));
+          if (!optionSpans.length) return [];
+          const seats = availableWithPriority(trip.totalSeatsOffered, optionSpans, confirmed, rights, passengerId);
+          if (seats < input.seatsBooked) return [];
+          return [{
+            pickupStopId: pickup.stopId, dropoffStopId: dropoff.stopId,
+            pickupTripLegId: pickup.tripLegId, dropoffTripLegId: dropoff.tripLegId,
+            pickupFraction: pickup.fraction, dropoffFraction: dropoff.fraction,
+            pickupMeetingLabel: pickup.meetingLabel || 'Điểm đón',
+            dropoffMeetingLabel: dropoff.meetingLabel || 'Điểm trả',
+            plannedPickupTime: pickup.plannedAt, plannedDropoffTime: dropoff.plannedAt,
+            availableSeatsOnSegment: seats,
+          }];
+        }).slice(0, 10)
+      : undefined;
+    return {...meetingLabels, stopOptions, pickupStopId: pair.pickup.stopId,
+      dropoffStopId: pair.dropoff.stopId, pickupStopArrivalTime: pair.pickup.arrivalAt, walletQuote, segmentPolyline, segmentDistanceMeters, tripId: trip.id, pickupLabel: input.pickupLabel.trim(), dropoffLabel: input.dropoffLabel.trim(),
       requestedPickupLatitude: input.pickup.latitude, requestedPickupLongitude: input.pickup.longitude,
       requestedDropoffLatitude: input.dropoff.latitude, requestedDropoffLongitude: input.dropoff.longitude,
       pickupTripLegId: pair.pickup.tripLegId, pickupFraction: pair.pickup.fraction,
