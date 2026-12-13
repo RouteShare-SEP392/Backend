@@ -108,6 +108,9 @@ export class Booking {
   fareStatus: string;
   @Column({ name: "round_payable_to_hundreds", type: "boolean", default: false })
   roundPayableToHundreds: boolean;
+
+  @Column({ name: "round_payable_to_units", type: "boolean", default: false })
+  roundPayableToUnits: boolean;
   @Column({
     name: "estimated_total_amount",
     type: "decimal",

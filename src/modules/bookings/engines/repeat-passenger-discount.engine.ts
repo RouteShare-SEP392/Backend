@@ -8,12 +8,12 @@ export function effectiveRepeatPassengerRate(saved: number, cap: number, fee: st
 }
 
 export function discountedEstimate(base: string, rate: number, fee: string): string {
-  return applyFarePolicy(base, String(rate), fee, true).totalAmount;
+  return applyFarePolicy(base, String(rate), fee, "UNIT").totalAmount;
 }
 
 export function estimateFareDetails(base: string, rate: number, fee: string) {
   const { baseAmount, platformFee, discountAmount, totalAmount } =
-    applyFarePolicy(base, String(rate), fee, true);
+    applyFarePolicy(base, String(rate), fee, "UNIT");
   const beforeRounding = moneyCents(baseAmount) + moneyCents(platformFee) - moneyCents(discountAmount);
   return {
     originalEstimatedTotalAmount: discountedEstimate(base, 0, fee),

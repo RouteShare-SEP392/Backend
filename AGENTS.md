@@ -135,7 +135,7 @@
 - Direct VietQR is not a payment provider: snapshot the destination on first QR creation, preserve finalized fares, and accept transfer receipts only from the owner driver.
 - Driver fee balances carry forward; target VND 100,000 monthly, debit recorded fees once per confirmed receipt, and apply mode 1 only to new publication when depleted. Do not hold passenger fares.
 - Use the existing Admin platform-fee percentage and report actual receipts and ledger entries in Vietnam-time buckets.
-- Snapshot payable rounding on new bookings. Round to the nearest 100 VND after fees and discounts; keep prior settlement policy and per-kilometer rates. Apply the additive rounding migration before deploying booking writers.
+- Snapshot payable rounding on new bookings. Round the base, fee, and discount for new bookings to whole VND and sum those values for the payable and receipt. Preserve prior booking policies and finalized settlements. Apply the additive rounding migration before deploying booking writers.
 - Apply the additive settlement migration before upgraded writers; retain legacy behavior for existing versionless active trips. Native two-device acceptance remains required; do not imply the application/cloud DB was migrated.
 
 - Rating visibility uses persisted per-role review counts, never ride counts. Batch counts per GraphQL request; keep missing counts distinct from zero and refresh rating data after review submission without polling.
