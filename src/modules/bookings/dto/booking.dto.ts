@@ -69,6 +69,7 @@ export class BookingDto {
   @Field(() => String, { nullable: true }) driverRejectionExplanation:
     string | null;
   @Field(() => String, { nullable: true }) passengerDisplayName: string | null;
+  @Field(() => String, { nullable: true }) vehiclePhotoUrl?: string | null;
   @Field(() => String, { nullable: true }) driverAvatarUrl?: string | null;
   @Field(() => String, { nullable: true }) driverDisplayName: string | null;
   @Field(() => String, { nullable: true }) vehicleLabel: string | null;
