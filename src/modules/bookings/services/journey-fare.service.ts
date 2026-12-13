@@ -124,7 +124,7 @@ export class JourneyFareService {
       events,
       coverage,
       feePercent: String(target.platform_fee_percent_snapshot),
-      roundPayable: target.round_payable_to_hundreds === true,
+      roundPayable: target.round_payable_to_units === true ? "UNIT" : target.round_payable_to_hundreds === true,
       bookings: rows.map((b) => ({
         id: b.id,
         seats: b.seats_booked,

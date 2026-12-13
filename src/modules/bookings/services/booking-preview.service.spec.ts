@@ -54,7 +54,7 @@ describe('BookingPreviewService', () => {
     const settings = { getAppSettings: async () => ({ maxSearchRadiusMeters: 5000 }) };
     const service = new BookingPreviewService(db as never, candidates as never, settings as never);
     await expect(service.preview('passenger', { ...input, seatsBooked: 2, searchPassage })).resolves.toMatchObject({
-      pickupTripLegId: 'ab', dropoffTripLegId: 'bc', seatsBooked: 2, estimatedTotalAmount: '1300.00',
+      pickupTripLegId: 'ab', dropoffTripLegId: 'bc', seatsBooked: 2, estimatedTotalAmount: '1250.00',
     });
     positions[0].fraction = '0.51';
     await expect(service.preview('passenger', { ...input, searchPassage })).rejects.toBeInstanceOf(ConflictException);
@@ -77,7 +77,7 @@ describe('BookingPreviewService', () => {
     expect(preview).toMatchObject({pickupTripLegId: 'ab', pickupFraction: '0.500000000',
       dropoffTripLegId: 'bc', dropoffFraction: '0.500000000',
       availableSeatsOnSegment: 2, segmentDistanceMeters: 1035, originalEstimatedTotalAmount: '1100.00',
-      estimatedTotalAmount: '900.00', repeatPassengerDiscountPercent: 15});
+      estimatedTotalAmount: '935.00', repeatPassengerDiscountPercent: 15});
     expect(candidates.findForTripCandidates).toHaveBeenCalledWith('trip', input.pickup, input.dropoff, 3000);
     expect(db).not.toHaveProperty('transaction');
     expect(decodePolyline(preview.segmentPolyline!)).toEqual([

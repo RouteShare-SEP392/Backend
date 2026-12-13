@@ -63,7 +63,8 @@ it('requires the current discount to be accepted and preserves it on replay', as
   expect(first.booking).toMatchObject({
     discountPercent: '15',
     discountSource: 'WISHLIST',
-    estimatedTotalAmount: '1100.00',
+    estimatedTotalAmount: '1122.00',
+    roundPayableToUnits: true,
     estimatedFareDetails: { baseAmount: '1200.00', platformFee: '120.00', discountAmount: '198.00' },
   });
   const replay = await writer.create(manager as never,'passenger',accepted as never,{kind:'ORDINARY'});

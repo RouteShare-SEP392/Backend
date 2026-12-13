@@ -12,14 +12,14 @@ export const moneyText = (cents: bigint) => {
 export function roundPayableCents(cents: bigint): bigint {
   return ((cents + 5000n) / 10000n) * 10000n;
 }
+export function roundWholeVndCents(cents: bigint): bigint {
+  return ((cents + 50n) / 100n) * 100n;
+}
 export function formatPayableVnd(value: string): string {
-  return `${(roundPayableCents(moneyCents(value)) / 100n).toLocaleString("vi-VN")} đ`;
+  return `${(roundWholeVndCents(moneyCents(value)) / 100n).toLocaleString("vi-VN")} đ`;
 }
 export function formatRecordedVnd(value: string): string {
-  const cents = moneyCents(value);
-  const whole = (cents / 100n).toLocaleString("vi-VN");
-  const fraction = cents % 100n;
-  return `${whole}${fraction ? "," + String(fraction).padStart(2, "0").replace(/0$/, "") : ""} đ`;
+  return formatPayableVnd(value);
 }
 export function allocateIntervalCents(
   amount: string,

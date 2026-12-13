@@ -1,3 +1,5 @@
+import { WalkingService } from '../../maps/services/walking.service';
+import { rankWalkingPairs } from '../../trips/services/search/walking-pairs';
 import { BookingPointPolicy } from '../../trips/enums/booking-point-policy.enum';
 import { BookingMeetingLabelsService } from './booking-meeting-labels.service';
 import { assertPassengerScheduleAvailable } from "./passenger-schedule";
@@ -24,7 +26,7 @@ export class BookingPreviewService {
   constructor(private readonly db: DataSource, private readonly candidates: TripRouteCandidatesService,
     private readonly settings: SettingsService,
     private readonly walletQuotes?: BookingWalletQuoteService,
-    private readonly meetingLabels?: BookingMeetingLabelsService) {}
+    private readonly meetingLabels?: BookingMeetingLabelsService, private readonly walking?:WalkingService) {}
 
   async preview(passengerId: string, input: BookingPreviewInput): Promise<BookingPreviewDto> {
     if (!Number.isInteger(input.seatsBooked) || input.seatsBooked < 1 || input.seatsBooked > 4 ||
@@ -75,6 +77,7 @@ export class BookingPreviewService {
     let spans:ReturnType<typeof buildLegSpans>=[];
     let available=0;
     let future=false;
+    const eligible:Array<{pair:RouteCandidatePair;spans:typeof spans;available:number}>=[];
     for(let offset=0;offset<1000;offset+=100) {
       if(offset) pairs=await this.candidates.findForTripCandidates(trip.id,input.pickup,input.dropoff,radius,offset);
       for(const candidate of pairs) {
@@ -83,10 +86,13 @@ export class BookingPreviewService {
         const selected=buildLegSpans(candidate.pickup,candidate.dropoff,legRows.map(row=>({id:row.id,sequenceOrder:Number(row.sequence_order)})));
         if (!selected.length) continue;
         const seats=availableWithPriority(trip.totalSeatsOffered,selected,confirmed,rights,passengerId);
-        if(seats>=input.seatsBooked) {pair=candidate;spans=selected;available=seats;break;}
+        if(seats>=input.seatsBooked) {eligible.push({pair:candidate,spans:selected,available:seats});if(eligible.length>=21)break;}
       }
-      if(pair || pairs.length<100) break;
+      if(eligible.length || pairs.length<100) break;
     }
+    const ranked=await rankWalkingPairs(eligible,input.pickup,input.dropoff,this.walking?.session());
+    const best=ranked[0];
+    if(best) ({pair,spans,available}=best);
     if(!pair) throw new ConflictException(future?'Không còn đủ ghế trên toàn bộ chặng đã chọn.':'Đã qua thời gian đón dự kiến.');
     await assertPassengerScheduleAvailable(this.db, passengerId, trip.id, pair.pickup.plannedAt, pair.dropoff.plannedAt);
     const fareSpans = spans.map(span => {
@@ -156,7 +162,7 @@ export class BookingPreviewService {
           }];
         }).slice(0, 10)
       : undefined;
-    return {...meetingLabels, stopOptions, pickupStopId: pair.pickup.stopId,
+    return {...meetingLabels, pickupWalk:best?.pickupWalk, dropoffWalk:best?.dropoffWalk, stopOptions, pickupStopId: pair.pickup.stopId,
       dropoffStopId: pair.dropoff.stopId, pickupStopArrivalTime: pair.pickup.arrivalAt, walletQuote, segmentPolyline, segmentDistanceMeters, tripId: trip.id, pickupLabel: input.pickupLabel.trim(), dropoffLabel: input.dropoffLabel.trim(),
       requestedPickupLatitude: input.pickup.latitude, requestedPickupLongitude: input.pickup.longitude,
       requestedDropoffLatitude: input.dropoff.latitude, requestedDropoffLongitude: input.dropoff.longitude,

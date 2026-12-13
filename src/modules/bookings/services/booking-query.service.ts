@@ -44,6 +44,7 @@ const FIELDS = `CASE WHEN b.fare_status<>'FINALIZED' THEN 'UNFINALIZED' WHEN b.n
   d.avatar_url AS "storedDriverAvatar",
   d.full_name AS "driverDisplayName",
   concat_ws(' ',v.make,v.model) AS "vehicleLabel",v.plate_number AS "vehiclePlate",
+  v.photo_url AS "storedVehiclePhoto",
   v.vehicle_type AS "vehicleType",
   ST_Y(b.pickup_location) AS "pickupLatitude",ST_X(b.pickup_location) AS "pickupLongitude",
   ST_Y(b.dropoff_location) AS "dropoffLatitude",ST_X(b.dropoff_location) AS "dropoffLongitude"`;
@@ -111,7 +112,7 @@ export class BookingQueryService {
   ) {}
 
   private async toDto(row: any): Promise<BookingDto> {
-    const { storedDriverAvatar, driverId, ...rest } = row;
+    const { storedDriverAvatar, storedVehiclePhoto, driverId, ...rest } = row;
     const dto = Object.assign(new BookingDto(), rest);
     if (storedDriverAvatar && this.storage) {
       dto.driverAvatarUrl = this.storage.isGoogleAvatar(storedDriverAvatar)
@@ -122,6 +123,9 @@ export class BookingQueryService {
     } else {
       dto.driverAvatarUrl = null;
     }
+    dto.vehiclePhotoUrl = storedVehiclePhoto && this.storage
+      ? await this.storage.getReadSasUrl(storedVehiclePhoto, driverId, "VEHICLE_PHOTO").catch(() => null)
+      : null;
     return dto;
   }
 

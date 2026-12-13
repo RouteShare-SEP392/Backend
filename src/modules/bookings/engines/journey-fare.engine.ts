@@ -4,6 +4,7 @@ import {
   moneyCents,
   moneyText,
   roundPayableCents,
+  roundWholeVndCents,
 } from "./finalized-fare.engine";
 import {
   FareAmounts,
@@ -16,19 +17,25 @@ export function applyFarePolicy(
   baseAmount: string,
   discountPercent: string,
   feePercent: string,
-  roundPayable = false,
+  roundPayable: boolean | "UNIT" = false,
 ): FareAmounts {
   const base = moneyCents(baseAmount),
     discountRate = moneyCents(discountPercent),
     feeRate = moneyCents(feePercent);
   if (discountRate > 10000n || feeRate > 10000n)
     throw new BadRequestException("Tỷ lệ phí không hợp lệ.");
-  const fee = (base * feeRate + 5000n) / 10000n;
-  const gross = base + fee;
-  const discount = (gross * discountRate + 5000n) / 10000n;
-  const payable = roundPayable ? roundPayableCents(gross - discount) : gross - discount;
+  const rawFee = (base * feeRate + 5000n) / 10000n;
+  const gross = base + rawFee;
+  const rawDiscount = (gross * discountRate + 5000n) / 10000n;
+  const wholeUnits = roundPayable === "UNIT";
+  const chargedBase = wholeUnits ? roundWholeVndCents(base) : base;
+  const fee = wholeUnits ? roundWholeVndCents(rawFee) : rawFee;
+  const roundedDiscount = wholeUnits ? roundWholeVndCents(rawDiscount) : rawDiscount;
+  const subtotal = chargedBase + fee;
+  const discount = roundedDiscount > subtotal ? subtotal : roundedDiscount;
+  const payable = roundPayable === true ? roundPayableCents(subtotal - discount) : subtotal - discount;
   return {
-    baseAmount: moneyText(base),
+    baseAmount: moneyText(chargedBase),
     discountAmount: moneyText(discount),
     totalAmount: moneyText(payable),
     platformFee: moneyText(fee),

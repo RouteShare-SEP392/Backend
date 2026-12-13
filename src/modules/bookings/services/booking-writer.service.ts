@@ -192,7 +192,7 @@ export class BookingWriterService {
           status,
           estimatedTotalAmount: estimate,
           estimatedFareDetails,
-          roundPayableToHundreds: true,
+          roundPayableToUnits: true,
           discountPercent: String(discountRate),
           discountSource: discountRate > 0 ? 'WISHLIST' : 'NONE',
           expiresAt:

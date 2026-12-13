@@ -117,11 +117,11 @@ describe("driver receipt acknowledgment", () => {
         messages: [
           expect.objectContaining({
             recipientId: "d",
-            body: expect.stringContaining("15.749,99 đ"),
+            body: expect.stringContaining("15.750 đ"),
           }),
           expect.objectContaining({
             recipientId: "p",
-            body: expect.stringContaining("15.749,99 đ"),
+            body: expect.stringContaining("15.750 đ"),
           }),
         ],
       }),

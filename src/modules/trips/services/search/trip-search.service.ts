@@ -10,13 +10,15 @@ import { TripLeg } from '../../entities/trip-leg.entity';
 import { SettingsService } from '../../../settings/services/settings.service';
 import { assertTripHorizon, tripHorizon } from '../../utils/trip-horizon';
 import { buildLegSpans, minimumAvailableSeats } from '../../../bookings/engines/seat-capacity.engine';
-import { TripRouteCandidatesService } from './trip-route-candidates.service';
+import { WalkingService } from '../../../maps/services/walking.service';
+import { rankWalkingPairs } from './walking-pairs';
+import { RouteCandidatePair, TripRouteCandidatesService } from './trip-route-candidates.service';
 import { TripStatus } from '../../enums/trip-status.enum';
 import { attachSearchFares } from './trip-search-fares';
 
 @Injectable()
 export class TripSearchService {
-  constructor(private readonly dataSource: DataSource, private readonly settingsService: SettingsService, private readonly candidates: TripRouteCandidatesService) {}
+  constructor(private readonly dataSource: DataSource, private readonly settingsService: SettingsService, private readonly candidates: TripRouteCandidatesService, private readonly walking?: WalkingService) {}
 
   async search(input: SearchTripsInput, passengerId?: string): Promise<TripSearchMatch[]> {
     const now = Date.now();
@@ -30,11 +32,11 @@ export class TripSearchService {
     const windowEnd = new Date(Math.min(tripHorizon(now).end - 1, requestedAt.getTime() + windowMs));
     if (windowStart > windowEnd) return [];
     const result: TripSearchMatch[] = [];
-    const selectedTripIds = new Set<string>();
+    const groups = new Map<string, Array<{pair:RouteCandidatePair; trip:Trip; spans:ReturnType<typeof buildLegSpans>; available:number; protectedSeats:number}>>();
     const intervals = new Map<string, ReturnType<typeof buildLegSpans>>();
     let offset = 0;
     // Bound work for a public search while allowing full first pages to be skipped.
-    while (result.length < 100 && offset < 1000) {
+    while (groups.size < 100 && offset < 1000) {
       const pairs = await this.candidates.findCandidates(input, pickupRadius, dropoffRadius, windowStart, windowEnd, offset, undefined, passengerId);
       if (!pairs.length) break;
       offset += pairs.length;
@@ -49,7 +51,8 @@ export class TripSearchService {
       ]);
       const byTrip = new Map(trips.map(trip => [trip.id, trip]));
       for (const pair of pairs) {
-      if (selectedTripIds.has(pair.tripId)) continue;
+      const group=groups.get(pair.tripId)??[];
+      if (group.length>=21 || (!group.length && groups.size>=100)) continue;
       const trip = byTrip.get(pair.tripId);
       if (!trip) continue;
       const tripLegs = legs.filter(leg => leg.tripId === pair.tripId);
@@ -59,11 +62,19 @@ export class TripSearchService {
       }));
        const available = availableWithPriority(trip.totalSeatsOffered,spans,confirmed,priority.get(trip.id)?.rights??[],passengerId);
       if (available < (input.seatsNeeded ?? 1)) continue;
-      // Candidates are ranked by distance, then pickup time. Keep the first
-      // seat-qualified pair, allowing later pairs when an earlier interval is full.
-      selectedTripIds.add(pair.tripId);
+      group.push({pair,trip,spans,available,protectedSeats:minimumAvailableSeats(trip.totalSeatsOffered,spans,confirmed)-available});
+      groups.set(pair.tripId,group);
+      }
+      if (pairs.length < 100) break;
+    }
+    const route=this.walking?.session();
+    const ranked=await Promise.all([...groups.values()].map(group=>rankWalkingPairs(group,input.origin,input.destination,route)));
+    for (const choices of ranked) {
+      const best=choices[0];
+      if(!best) continue;
+      const {pair,trip,spans,available,protectedSeats,pickupWalk,dropoffWalk}=best;
       intervals.set(pair.tripId, spans);
-      result.push({ trip, nearestPickupDistanceKm: pair.pickup.distanceMeters / 1000,
+      result.push({ pickupWalk,dropoffWalk, trip, nearestPickupDistanceKm: pair.pickup.distanceMeters / 1000,
         nearestDropoffDistanceKm: pair.dropoff.distanceMeters / 1000,
         nearestPickupLabel: 'Điểm đón trên tuyến',
         isBestMatch: pair.pickup.distanceMeters <= settings.bestMatchRadiusMeters && pair.dropoff.distanceMeters <= settings.bestMatchRadiusMeters,
@@ -72,10 +83,7 @@ export class TripSearchService {
         plannedPickupTime: pair.pickup.plannedAt,
         dropoffTripLegId: pair.dropoff.tripLegId, dropoffFraction: pair.dropoff.fraction,
         dropoffLatitude: pair.dropoff.latitude, dropoffLongitude: pair.dropoff.longitude,
-        plannedDropoffTime: pair.dropoff.plannedAt, availableSeatsOnSegment: available, protectedSeatsOnSegment:minimumAvailableSeats(trip.totalSeatsOffered,spans,confirmed)-available });
-      if (result.length === 100) break;
-      }
-      if (pairs.length < 100) break;
+        plannedDropoffTime: pair.dropoff.plannedAt, availableSeatsOnSegment: available, protectedSeatsOnSegment:protectedSeats });
     }
     await attachRecurringTripTags(this.dataSource,result.map(row=>row.trip));
     if (passengerId) {

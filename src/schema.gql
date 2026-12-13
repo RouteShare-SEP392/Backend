@@ -69,6 +69,18 @@ type ActiveUncollectedBooking {
   totalAmount: String!
 }
 
+type AdminBookingRevenue {
+  bookingCode: String!
+  bookingId: ID!
+  collectionStatus: String!
+  driverShare: String
+  fare: String
+  passengerName: String
+  passengerPaid: String
+  paymentMethod: String
+  platformCollected: String
+}
+
 type AdminConductPage {
   items: [AdminConductRecord!]!
   total: Int!
@@ -98,8 +110,8 @@ type AdminDashboardStats {
   approvedDrivers: Int!
   newUsersLast7Days: Int!
   openViolations: Int!
-  pendingDrivers: Int!
   pendingDriverVerifications: Int!
+  pendingDrivers: Int!
   pendingVehicleVerifications: Int!
   signupsByDay: [AdminDailyCount!]!
   totalUsers: Int!
@@ -125,6 +137,18 @@ type AdminDriverVerificationSummary {
   id: ID!
   ownerName: String!
   type: DriverVerificationType!
+}
+
+type AdminIncidentReport {
+  assignedAdminId: ID
+  bookingId: ID
+  claimedAt: DateTime
+  createdAt: DateTime!
+  description: String!
+  enrollmentId: ID
+  id: ID!
+  reporterId: ID!
+  resolvedAt: DateTime
 }
 
 type AdminJourneyBooking {
@@ -290,6 +314,18 @@ type AdminTripPage {
   total: Int!
 }
 
+type AdminTripRevenue {
+  bookingCount: Int!
+  departureTime: DateTime!
+  destination: String
+  driverName: String
+  origin: String
+  passengerPaid: String
+  platformCollected: String!
+  tripId: ID!
+  unpaidCount: Int!
+}
+
 type AdminTripStatusCount {
   count: Int!
   status: TripStatus!
@@ -301,6 +337,21 @@ input AdminTripsInput {
   search: String
   status: TripStatus
   vehicleId: ID
+}
+
+type AdminUserPage {
+  items: [User!]!
+  page: Int!
+  pageSize: Int!
+  total: Int!
+}
+
+input AdminUsersInput {
+  page: Int! = 1
+  pageSize: Int! = 10
+  role: UserRole
+  search: String
+  status: UserStatus
 }
 
 type AdminVehiclePage {
@@ -325,21 +376,6 @@ type AdminVehicleReviewRecord {
   reviewedAt: DateTime
   reviewerName: String
   status: VerificationStatus!
-}
-
-type AdminUserPage {
-  items: [User!]!
-  page: Int!
-  pageSize: Int!
-  total: Int!
-}
-
-input AdminUsersInput {
-  page: Int! = 1
-  pageSize: Int! = 10
-  role: UserRole
-  search: String
-  status: UserStatus
 }
 
 type AdminVehicleVerificationPage {
@@ -368,30 +404,6 @@ input AdminVehiclesInput {
 type AdminVerificationCounts {
   drivers: Int!
   vehicles: Int!
-}
-
-type AdminBookingRevenue {
-  bookingCode: String!
-  bookingId: ID!
-  collectionStatus: String!
-  driverShare: String
-  fare: String
-  passengerName: String
-  passengerPaid: String
-  paymentMethod: String
-  platformCollected: String
-}
-
-type AdminTripRevenue {
-  bookingCount: Int!
-  departureTime: DateTime!
-  destination: String
-  driverName: String
-  origin: String
-  passengerPaid: String
-  platformCollected: String!
-  tripId: ID!
-  unpaidCount: Int!
 }
 
 type AdminWalletFinanceEntry {
@@ -674,9 +686,9 @@ type BookingDto {
   driverEarnings: String
   driverRejectionExplanation: String
   dropoffLabel: String!
-  dropoffMeetingLabel: String
   dropoffLatitude: Float
   dropoffLongitude: Float
+  dropoffMeetingLabel: String
   estimatedFareDetails: EstimatedFareDetails
   estimatedTotalAmount: String
   exemptionReason: String
@@ -689,9 +701,9 @@ type BookingDto {
   originalFareAmount: String
   passengerDisplayName: String
   pickupLabel: String!
-  pickupMeetingLabel: String
   pickupLatitude: Float
   pickupLongitude: Float
+  pickupMeetingLabel: String
   plannedDropoffTime: DateTime!
   plannedPickupTime: DateTime!
   platformFee: String
@@ -707,6 +719,7 @@ type BookingDto {
   totalAmount: String
   tripId: ID!
   vehicleLabel: String
+  vehiclePhotoUrl: String
   vehiclePlate: String
   vehicleType: VehicleType
   walletDriverCreditVnd: String
@@ -724,31 +737,19 @@ type BookingIncidentReport {
   reporterId: ID!
 }
 
-type AdminIncidentReport {
-  bookingId: ID
-  createdAt: DateTime!
-  description: String!
-  enrollmentId: ID
-  id: ID!
-  reporterId: ID!
-  assignedAdminId: ID
-  claimedAt: DateTime
-  resolvedAt: DateTime
-}
-
 type BookingIncidentReportDetail {
   assignedAdminId: ID
-  claimedAt: DateTime
-  resolvedAt: DateTime
-  response: String
-  internalNote: String
   bookingId: ID
+  claimedAt: DateTime
   createdAt: DateTime!
   description: String!
   enrollmentId: ID
   id: ID!
+  internalNote: String
   messages: [BookingChatMessage!]!
   reporterId: ID!
+  resolvedAt: DateTime
+  response: String
   savedEvidence: [BookingChatMessage!]!
 }
 
@@ -763,27 +764,33 @@ type BookingPage {
   items: [BookingDto!]!
 }
 
+enum BookingPointPolicy {
+  ALONG_ROUTE_V1
+  PUBLISHED_STOPS_V1
+}
+
 type BookingPreviewDto {
-  stopOptions: [BookingStopOptionDto!]
-  pickupStopArrivalTime: DateTime
-  pickupStopId: ID
-  dropoffStopId: ID
   availableSeatsOnSegment: Int!
   dropoffFraction: String!
   dropoffLabel: String!
-  dropoffMeetingLabel: String
   dropoffLatitude: Float!
   dropoffLongitude: Float!
+  dropoffMeetingLabel: String
+  dropoffStopId: ID
   dropoffTripLegId: ID!
+  dropoffWalk: WalkingRoute
   estimatedFareDetails: EstimatedFareDetails
   estimatedTotalAmount: String!
   originalEstimatedTotalAmount: String!
   pickupFraction: String!
   pickupLabel: String!
-  pickupMeetingLabel: String
   pickupLatitude: Float!
   pickupLongitude: Float!
+  pickupMeetingLabel: String
+  pickupStopArrivalTime: DateTime
+  pickupStopId: ID
   pickupTripLegId: ID!
+  pickupWalk: WalkingRoute
   plannedDropoffTime: DateTime!
   plannedPickupTime: DateTime!
   protectedSeatsOnSegment: Int!
@@ -795,6 +802,7 @@ type BookingPreviewDto {
   seatsBooked: Int!
   segmentDistanceMeters: Float
   segmentPolyline: String
+  stopOptions: [BookingStopOptionDto!]
   tripId: ID!
   walletQuote: BookingWalletQuoteDto
 }
@@ -813,11 +821,6 @@ type BookingReceiptDocumentView {
   downloadUrl: String
   id: ID!
   state: String!
-}
-
-enum BookingPointPolicy {
-  ALONG_ROUTE_V1
-  PUBLISHED_STOPS_V1
 }
 
 enum BookingRejectionReason {
@@ -852,6 +855,20 @@ enum BookingStatus {
   REJECTED
 }
 
+type BookingStopOptionDto {
+  availableSeatsOnSegment: Int!
+  dropoffFraction: String!
+  dropoffMeetingLabel: String!
+  dropoffStopId: ID!
+  dropoffTripLegId: ID!
+  pickupFraction: String!
+  pickupMeetingLabel: String!
+  pickupStopId: ID!
+  pickupTripLegId: ID!
+  plannedDropoffTime: DateTime!
+  plannedPickupTime: DateTime!
+}
+
 type BookingTransferDto {
   accountHolder: String!
   accountNumber: String!
@@ -865,20 +882,6 @@ type BookingTransferDto {
 type BookingTransferStatusDto {
   available: Boolean!
   reference: String
-}
-
-type BookingStopOptionDto {
-  availableSeatsOnSegment: Int!
-  dropoffFraction: String!
-  dropoffMeetingLabel: String!
-  dropoffStopId: ID!
-  dropoffTripLegId: ID!
-  pickupFraction: String!
-  pickupMeetingLabel: String!
-  pickupStopId: ID!
-  pickupTripLegId: ID!
-  plannedDropoffTime: DateTime!
-  plannedPickupTime: DateTime!
 }
 
 type BookingWalletQuoteDto {
@@ -1007,13 +1010,13 @@ type ConductHistory {
 
 type ConductRule {
   active: Boolean!
-  version: Int!
   code: String!
   guidance: String!
   points: Int!
   role: String!
   title: String!
   topicLabel: String!
+  version: Int!
 }
 
 type ConductTopic {
@@ -1040,8 +1043,8 @@ input CreateBookingInput {
 }
 
 input CreateTripInput {
-  bookingPointPolicy: BookingPointPolicy
   baselineRouteId: ID
+  bookingPointPolicy: BookingPointPolicy
   costPerKm: Float!
   departureTime: DateTime!
   destination: TripStopInput!
@@ -1073,22 +1076,10 @@ A date-time string at UTC, such as 2019-12-03T09:54:33Z, compliant with the date
 """
 scalar DateTime
 
-input SaveConductRuleInput {
-  code: String!
-  role: String!
-  topicId: String!
-  title: String!
-  guidance: String!
-  points: Int!
-  active: Boolean!
-  reason: String!
-  expectedVersion: Int!
-}
-
 input DeductConductInput {
-  expectedVersion: Int
   bookingId: ID
   code: String!
+  expectedVersion: Int
   occurredAt: DateTime
   reason: String!
   role: ConductAccountRole!
@@ -1098,15 +1089,15 @@ input DeductConductInput {
 
 type DriverMapBooking {
   dropoffLabel: String!
-  dropoffMeetingLabel: String
   dropoffLatitude: Float
   dropoffLongitude: Float
+  dropoffMeetingLabel: String
   id: ID!
   passengerName: String!
   pickupLabel: String!
-  pickupMeetingLabel: String
   pickupLatitude: Float
   pickupLongitude: Float
+  pickupMeetingLabel: String
   plannedDropoffTime: DateTime!
   plannedPickupTime: DateTime!
   seatsBooked: Int!
@@ -1161,12 +1152,11 @@ type DriverSeatInterval {
 type DriverTripSummary {
   cashCollectedAmount: String
   cashPlatformFee: String
-  driverWalletCredit: String
-  walletPlatformCredit: String
   collectedAmount: String
   collectedPlatformFee: String
   confirmedCount: Int!
   driverEarnings: String
+  driverWalletCredit: String
   finalizedTotalAmount: String
   intervals: [DriverSeatInterval!]!
   mapBookings: [DriverMapBooking!]!
@@ -1179,6 +1169,7 @@ type DriverTripSummary {
   uncollectedAmount: String
   walletFeeDebited: String
   walletFeeOutstanding: String
+  walletPlatformCredit: String
 }
 
 type DriverVerification {
@@ -1368,7 +1359,6 @@ type Mutation {
   acknowledgeReviewInvitation(invitationId: ID!): Boolean!
   adminAdjustDriverFeeWallet(amount: String!, driverId: ID!, reason: String!, requestId: ID!): ID!
   adminConfirmDriverFeeTopup(bankReference: String!, id: ID!, receivedAmount: String!): ID!
-  saveConductRule(input: SaveConductRuleInput!): ConductRule!
   adminDeductConduct(input: DeductConductInput!): ID!
   adminDeductSupportCaseConduct(caseId: ID!, code: String!, expectedVersion: Int, reason: String!): ID!
   adminReverseConduct(decisionId: ID!, reason: String!): ID!
@@ -1393,7 +1383,6 @@ type Mutation {
   cancelRecurringBookings(input: CancelRecurringBookingsInput!): RecurringCancellationResultView!
   changeDriverTrip(input: ChangeTripInput!): TripChangeResult!
   claimConversationReport(id: ID!): Boolean!
-  publishConversationResult(id: ID!, response: String!, internalNote: String): Boolean!
   claimSupportCase(id: ID!): AdminSupportCase!
   completeEarlyDropoff(quoteId: ID!, revision: String!): BookingSettlementDto!
 
@@ -1431,6 +1420,7 @@ type Mutation {
   prepareRecurringCancellation(enrollmentId: ID!): RecurringCancellationPreviewView!
   previewAssistantPublication(input: CreateTripInput!): AssistantPublicationPreview!
   proposeEarlyDropoff(bookingId: ID!, latitude: Float!, longitude: Float!, reason: String): EarlyDropoffQuoteDto!
+  publishConversationResult(id: ID!, internalNote: String, response: String!): Boolean!
   publishRecurringBatch(input: PublishRecurringBatchInput!): RecurringBatchResult!
   publishSupportCaseResult(id: ID!, internalNote: String, response: String!): AdminSupportCase!
   reassignSupportCase(adminId: ID!, id: ID!): AdminSupportCase!
@@ -1472,6 +1462,7 @@ type Mutation {
   """Xác thực và đặt lại mật khẩu mới"""
   resetPassword(input: ResetPasswordInput!): GenericResponse!
   saveBookingIncidentEvidence(messageIds: [ID!]!, reportId: ID!): Int!
+  saveConductRule(input: SaveConductRuleInput!): ConductRule!
   saveReceivingAccount(input: ReceivingAccountInput!): ReceivingAccountDto!
   saveRecurringTripTemplate(expectedVersion: Int, id: ID, input: SaveRecurringTemplateInput!): RecurringTemplateView!
   saveRepeatPassengerPreference(bookingId: ID!, discountPercent: Int!): SaveRepeatPassengerPreferenceResult!
@@ -1601,12 +1592,11 @@ input PublishRecurringBatchInput {
 }
 
 type Query {
-  adminBookingRevenue(page: Int!, tripId: ID!): [AdminBookingRevenue!]!
-  adminTripRevenue(days: Int!, page: Int!): [AdminTripRevenue!]!
   activeTrip(bookingId: ID, tripId: ID!): ActiveTripView!
   adminAccountConduct(page: Int! = 1, role: ConductAccountRole!, userId: ID!): ConductHistory!
   adminBookingIncidentReport(messageBefore: ID, reportId: ID!): BookingIncidentReportDetail!
   adminBookingIncidentReports(before: ID, first: Int! = 20): [AdminIncidentReport!]!
+  adminBookingRevenue(page: Int!, tripId: ID!): [AdminBookingRevenue!]!
   adminConductCatalog(includeInactive: Boolean! = false): [ConductTopic!]!
   adminConductHistory(page: Int! = 1): AdminConductPage!
   adminDashboardStats: AdminDashboardStats!
@@ -1633,9 +1623,10 @@ type Query {
   adminSupportCatalog: AdminSupportCatalog!
   adminSystemSettings: AppSettings!
   adminTrip(id: ID!): Trip!
-  adminTripExpiryReason(id: ID!): String
   adminTripChangePolicy: TripChangePolicy!
   adminTripChanges(filter: TripAuditFilter): TripChangeAuditPage!
+  adminTripExpiryReason(id: ID!): String
+  adminTripRevenue(days: Int!, page: Int!): [AdminTripRevenue!]!
   adminTrips(input: AdminTripsInput): AdminTripPage!
   adminUser(id: ID!): User!
   adminUsers(input: AdminUsersInput): AdminUserPage!
@@ -2042,6 +2033,8 @@ type RecurringScopeView {
 }
 
 type RecurringStopDraftView {
+  allowsDropoff: Boolean
+  allowsPickup: Boolean
   latitude: Float!
   longitude: Float!
   plannedDepartureTime: DateTime
@@ -2131,6 +2124,7 @@ type RecurringTemplateView {
 }
 
 type RecurringTripDraftView {
+  bookingPointPolicy: BookingPointPolicy
   costPerKm: Float!
   departureTime: DateTime!
   destination: RecurringStopDraftView!
@@ -2277,6 +2271,18 @@ type RouteLegData {
 type RoutePoint {
   latitude: Float!
   longitude: Float!
+}
+
+input SaveConductRuleInput {
+  active: Boolean!
+  code: String!
+  expectedVersion: Int!
+  guidance: String!
+  points: Int!
+  reason: String!
+  role: String!
+  title: String!
+  topicId: String!
 }
 
 input SaveRecurringTemplateInput {
@@ -2514,10 +2520,10 @@ type SupportSubjectSummary {
 }
 
 type Trip {
-  bookingPointPolicy: BookingPointPolicy
   actualCompletedAt: DateTime
   actualStartedAt: DateTime
   availableSeats: Int!
+  bookingPointPolicy: BookingPointPolicy
   cancellationReason: String
   cancelledBy: ID
   createdAt: DateTime!
@@ -2659,6 +2665,7 @@ type TripSearchMatch {
   dropoffLatitude: Float!
   dropoffLongitude: Float!
   dropoffTripLegId: ID!
+  dropoffWalk: WalkingRoute
   estimatedFareDetails: EstimatedFareDetails
   estimatedTotalAmount: String
 
@@ -2678,6 +2685,7 @@ type TripSearchMatch {
   pickupLatitude: Float!
   pickupLongitude: Float!
   pickupTripLegId: ID!
+  pickupWalk: WalkingRoute
   plannedDropoffTime: DateTime!
   plannedPickupTime: DateTime!
   protectedSeatsOnSegment: Int!
@@ -2893,6 +2901,12 @@ type VerifyOtpResponse {
   message: String
   resetToken: String
   success: Boolean!
+}
+
+type WalkingRoute {
+  meters: Int!
+  polyline: String!
+  seconds: Int!
 }
 
 type WalletAuditEntry {

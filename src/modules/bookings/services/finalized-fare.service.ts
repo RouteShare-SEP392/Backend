@@ -6,6 +6,8 @@ import {
   moneyText,
   roundPayableCents,
 } from "../engines/finalized-fare.engine";
+import { applyFarePolicy } from "../engines/journey-fare.engine";
+
 interface Span {
   id: string;
   booking_id: string;
@@ -84,9 +86,9 @@ export class FinalizedFareService {
         "UPDATE booking_segments SET segment_amount=$2,finalized_at=$3 WHERE id=$1",
         [span.id, moneyText(totals.get(span.id)!), now],
       );
-    const bookings: Array<{ id: string; discount_percent: string; round_payable_to_hundreds: boolean }> =
+    const bookings: Array<{ id: string; discount_percent: string; round_payable_to_hundreds: boolean; round_payable_to_units: boolean }> =
       await m.query(
-        `SELECT id,discount_percent,round_payable_to_hundreds FROM bookings WHERE trip_id=$1 AND status='CONFIRMED' ORDER BY id FOR UPDATE`,
+        `SELECT id,discount_percent,round_payable_to_hundreds,round_payable_to_units FROM bookings WHERE trip_id=$1 AND status='CONFIRMED' ORDER BY id FOR UPDATE`,
         [tripId],
       );
     for (const b of bookings) {
@@ -102,15 +104,18 @@ export class FinalizedFareService {
       const unroundedTotal = base - discount;
       const total = b.round_payable_to_hundreds ? roundPayableCents(unroundedTotal) : unroundedTotal;
       const fee = (base * feeBasis + 5000n) / 10000n;
+      const fare = b.round_payable_to_units
+        ? applyFarePolicy(moneyText(base), String(b.discount_percent), moneyText(feeBasis), "UNIT")
+        : { baseAmount: moneyText(base), discountAmount: moneyText(discount), totalAmount: moneyText(total), platformFee: moneyText(fee), driverEarnings: moneyText(total - fee) };
       await m.query(
         `UPDATE bookings SET fare_status='FINALIZED',base_amount=$2,discount_amount=$3,total_amount=$4,platform_fee=$5,driver_earnings=$6,status='COMPLETED' WHERE id=$1`,
         [
           b.id,
-          moneyText(base),
-          moneyText(discount),
-          moneyText(total),
-          moneyText(fee),
-          moneyText(total - fee),
+          fare.baseAmount,
+          fare.discountAmount,
+          fare.totalAmount,
+          fare.platformFee,
+          fare.driverEarnings,
         ],
       );
     }

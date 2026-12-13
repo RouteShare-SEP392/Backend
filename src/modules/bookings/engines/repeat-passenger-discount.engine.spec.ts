@@ -11,15 +11,15 @@ it.each([
 });
 
 it("rounds the discount on the full booking share to cents", () => {
-  expect(discountedEstimate("100.10", 15, "0")).toBe("100.00");
-  expect(discountedEstimate("17400.00", 10, "10")).toBe("17200.00");
+  expect(discountedEstimate("100.10", 15, "0")).toBe("85.00");
+  expect(discountedEstimate("17400.00", 10, "10")).toBe("17226.00");
   expect(discountedEstimate("120000.00", 15, "10")).toBe("112200.00");
 });
 
 it.each([
-  ["17400.00", 10, "17200.00", "1740.00", "1914.00", "-26.00"],
+  ["17400.00", 10, "17226.00", "1740.00", "1914.00", "0.00"],
   ["1000.00", 0, "1100.00", "100.00", "0.00", "0.00"],
-  ["1050.00", 0, "1200.00", "105.00", "0.00", "45.00"],
+  ["1050.00", 0, "1155.00", "105.00", "0.00", "0.00"],
   ["0.00", 0, "0.00", "0.00", "0.00", "0.00"],
 ])("explains the existing estimate for %s with discount %s", (base, rate, total, fee, discount, adjustment) => {
   expect(estimateFareDetails(base, rate, "10")).toEqual({
@@ -30,4 +30,14 @@ it.each([
       baseAmount: base, platformFee: fee, platformFeePercent: "10", discountAmount: discount, roundingAdjustment: adjustment,
     },
   });
+});
+
+it("adds the whole-VND line items to agree with the payable", () => {
+  const result = estimateFareDetails("100.49", 0, "0.49");
+  expect(result.estimatedFareDetails).toMatchObject({
+    baseAmount: "100.00",
+    platformFee: "0.00",
+    roundingAdjustment: "0.00",
+  });
+  expect(result.estimatedTotalAmount).toBe("100.00");
 });

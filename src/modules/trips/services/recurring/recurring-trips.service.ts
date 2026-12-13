@@ -171,8 +171,6 @@ export class RecurringTripsService {
     const existing = id
       ? await this.owned(this.db.manager, ownerId, id)
       : undefined;
-    if (input.trip.bookingPointPolicy != null)
-      throw new BadRequestException('Chế độ điểm hẹn hiện chỉ áp dụng cho chuyến đơn.');
     const prepared = await this.publication.prepare(
       ownerId,
       input.trip,
