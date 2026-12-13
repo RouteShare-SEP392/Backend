@@ -146,7 +146,7 @@ export class RecurringBookingService {
     const selected={tripId:trip.id,pickup:scope.pickup,dropoff:scope.dropoff,pickupTripLegId:first.tripLegId,dropoffTripLegId:last.tripLegId,
       pickupFraction:first.startFraction,dropoffFraction:last.endFraction};
     let route:Awaited<ReturnType<BookingRouteService['resolve']>>;
-    try {route=await this.routes.resolve(selected,manager);} catch(error) {if(error instanceof HttpException) return this.block(manager,c,'CONSENT_REQUIRED');throw error;}
+    try {route=await this.routes.resolve(selected,manager,trip.bookingPointPolicy);} catch(error) {if(error instanceof HttpException) return this.block(manager,c,'CONSENT_REQUIRED');throw error;}
     const fare=await fareSpans(manager,route.spans),costPerKm=String(Math.max(...fare.map(row=>Number(row.costPerKm))));
     const dated={departureWeekday:new Date(`${c.occurrence.localDate}T12:00:00+07:00`).getUTCDay(),plannedPickupTime:route.pickup.plannedAt,
       costPerKm,seatsOffered:trip.totalSeatsOffered,materialScopeChanged:false};

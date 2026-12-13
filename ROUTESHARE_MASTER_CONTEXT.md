@@ -722,3 +722,5 @@ For active reminder-only templates, retain the driver reminder at 18:00 Friday V
 - Admin Finance shows a posting-date overview in Vietnam time and a departure-date trip report with expandable, paginated booking details. Omit overview periods with no receipts or collected fees while retaining the end-of-period outstanding amount. Keep missing values distinct from known zero values. Show wallet cash movements and payout reconciliation separately.
 
 - Admins manage conduct rules by creating, editing, deactivating and reactivating codes. Preserve historical decisions and correct points only by a reasoned reversal. Conversation reports use a single admin claim, private handling notes and a published result in the reporter's inbox. Keep enforcement separate.
+
+- New trips default to along-route meeting points without intermediate stops and published stops only with intermediate stops. Drivers may override either default. Search uses the saved policy, with unchanged interval cost sharing.

@@ -37,6 +37,26 @@ export async function projectSavedPositions(manager:EntityManager,tripId:string,
     longitude:Number(row.longitude),latitude:Number(row.latitude),distanceMeters:Number(row.distance_meters),plannedAt:new Date(row.planned_at)}]));
 }
 
+export async function projectPublishedBoundaries(manager:EntityManager,tripId:string,requests:SavedPositionRequest[]):Promise<Map<string,RouteCandidatePosition>> {
+  if (!requests.length) return new Map();
+  const rows=await manager.query(`
+    SELECT q.key,l.id,l.sequence_order,s.longitude,s.latitude,q.pickup,
+      CASE WHEN q.pickup THEN s.planned_departure_time ELSE s.planned_arrival_time END AS planned_at
+    FROM jsonb_to_recordset($2::jsonb) AS q(key text,leg_id uuid,pickup boolean,longitude double precision,latitude double precision)
+    JOIN trip_legs l ON l.trip_id=$1 AND l.id=q.leg_id
+    JOIN trip_stops s ON s.trip_id=l.trip_id AND s.id=CASE WHEN q.pickup THEN l.from_stop_id ELSE l.to_stop_id END
+    WHERE (CASE WHEN q.pickup THEN s.allows_pickup ELSE s.allows_dropoff END)
+      AND ST_DWithin(ST_SetSRID(ST_Point(s.longitude,s.latitude),4326)::geography,
+                     ST_SetSRID(ST_Point(q.longitude,q.latitude),4326)::geography,1)
+  `,[tripId,JSON.stringify(requests.flatMap(r=>{
+    const pickup=r.key.endsWith(':pickup');
+    return Number(r.hint)===(pickup?0:1)?[{key:r.key,leg_id:r.legId,pickup,latitude:r.latitude,longitude:r.longitude}]:[];
+  }))]);
+  return new Map(rows.map(row=>[row.key,{tripLegId:row.id,sequenceOrder:Number(row.sequence_order),
+    fraction:(row.pickup?0:1).toFixed(9),latitude:Number(row.latitude),longitude:Number(row.longitude),
+    distanceMeters:0,plannedAt:new Date(row.planned_at)}]));
+}
+
 /** Resolve a published stop from its canonical leg boundary, scoped to the trip. */
 export async function resolvePublishedStop(
   manager: EntityManager,

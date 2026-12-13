@@ -1,9 +1,12 @@
+import { BookingPointPolicy } from "../enums/booking-point-policy.enum";
 import { Field, Float, ID, Int, ObjectType } from "@nestjs/graphql";
 import { LuggageCapacity } from "../enums/luggage-capacity.enum";
 import { RecurringTemplateView } from "./recurring-trips.dto";
 
 @ObjectType()
 export class RecurringStopDraftView {
+  @Field(() => Boolean, { nullable: true }) allowsPickup?: boolean;
+  @Field(() => Boolean, { nullable: true }) allowsDropoff?: boolean;
   @Field() stopName: string;
   @Field() stopAddress: string;
   @Field(() => Float) latitude: number;
@@ -19,6 +22,7 @@ export class RecurringTripDraftView {
   @Field(() => Float) costPerKm: number;
   @Field(() => LuggageCapacity, { nullable: true })
   luggageAllowed?: LuggageCapacity;
+  @Field(() => BookingPointPolicy, { nullable: true }) bookingPointPolicy?: BookingPointPolicy;
   @Field() isInstantBooking: boolean;
   @Field({ nullable: true }) driverNotes?: string;
   @Field(() => RecurringStopDraftView) origin: RecurringStopDraftView;

@@ -2042,6 +2042,8 @@ type RecurringScopeView {
 }
 
 type RecurringStopDraftView {
+  allowsDropoff: Boolean
+  allowsPickup: Boolean
   latitude: Float!
   longitude: Float!
   plannedDepartureTime: DateTime
@@ -2131,6 +2133,7 @@ type RecurringTemplateView {
 }
 
 type RecurringTripDraftView {
+  bookingPointPolicy: BookingPointPolicy
   costPerKm: Float!
   departureTime: DateTime!
   destination: RecurringStopDraftView!

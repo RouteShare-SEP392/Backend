@@ -1,9 +1,26 @@
+import { BookingPointPolicy } from '../../enums/booking-point-policy.enum';
 import { BadRequestException } from '@nestjs/common';
 import { EntityManager } from 'typeorm';
 import type { RecurringScope, TemplatePositions } from '../../../bookings/recurring/recurring-enrollment.types';
 import type { RecurringTripTemplate } from '../../entities/recurring-trip-template.entity';
 
 export async function projectTemplateScope(manager: EntityManager, template: RecurringTripTemplate, scope: RecurringScope, radius: number): Promise<TemplatePositions> {
+  const input = template.prepared.input;
+  if (input?.bookingPointPolicy === BookingPointPolicy.PUBLISHED_STOPS_V1) {
+    const stops = [input.origin, ...(input.waypoints ?? []), input.destination];
+    // Match the confirmed stop, even when the routing provider snapped the road away from its pin.
+    const matches = (stop: typeof input.origin, point: RecurringScope['pickup']) =>
+      Math.abs(stop.latitude-point.latitude) <= 0.000001 &&
+      Math.abs(stop.longitude-point.longitude) <= 0.000001;
+    for (let i=0; i<stops.length-1; i++) {
+      if (!matches(stops[i],scope.pickup) || (i>0 && !input.waypoints?.[i-1].allowsPickup)) continue;
+      for (let j=i+1; j<stops.length; j++) {
+        if (!matches(stops[j],scope.dropoff) || (j<stops.length-1 && !input.waypoints?.[j-1].allowsDropoff)) continue;
+        return {pickup:{legIndex:i,fraction:'0.000000000'},dropoff:{legIndex:j-1,fraction:'1.000000000'}};
+      }
+    }
+    throw new BadRequestException('Vui lòng chọn đúng điểm đón và trả đã công bố trên tuyến định kỳ.');
+  }
   const geometry = template.prepared.route.legs.map(leg => ({type:'LineString',coordinates:leg.points.map(p => [p.longitude,p.latitude])}));
   const [row] = await manager.query(`WITH routes AS (
     SELECT ordinality-1 AS idx,ST_SetSRID(ST_GeomFromGeoJSON(value::text),4326) AS geom

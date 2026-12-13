@@ -18,7 +18,8 @@ import { AppSettings } from '../../../settings/dto/app-settings.dto';
 import { PriorityAdmission, PriorityReleaseReason, PriorityRight } from '../../recurring-priority.types';
 import { templateRouteFingerprint } from '../../engines/recurring-template-scope.engine';
 import { availableWithPriority } from '../../engines/recurring-priority.engine';
-import { projectSavedPositions, SavedPositionRequest } from '../search/trip-route-position-query';
+import { BookingPointPolicy } from '../../enums/booking-point-policy.enum';
+import { projectPublishedBoundaries, projectSavedPositions, SavedPositionRequest } from '../search/trip-route-position-query';
 import { readRecurringPriority } from './recurring-priority-data';
 
 @Injectable()
@@ -49,7 +50,9 @@ export class RecurringPriorityService {
         {key:`${row.id}:pickup`,legId:a.id,hint:row.routePositions.pickup.fraction,...row.approvedScope.pickup},
         {key:`${row.id}:dropoff`,legId:b.id,hint:row.routePositions.dropoff.fraction,...row.approvedScope.dropoff});
     }
-    const positions=await projectSavedPositions(manager,current.id,requests,policy.maxSearchRadiusMeters);
+    const positions=current.bookingPointPolicy===BookingPointPolicy.PUBLISHED_STOPS_V1
+      ? await projectPublishedBoundaries(manager,current.id,requests)
+      : await projectSavedPositions(manager,current.id,requests,policy.maxSearchRadiusMeters);
     const active:PriorityRight[]=[...(priorities.get(current.id)?.rights??[])];
     const [{now}]=await manager.query('SELECT clock_timestamp() AS now');
     const until=new Date(Math.min((approvedEnrollmentId ? new Date(now).getTime() : publication.getTime())+policy.recurringPassengerPriorityMinutes*60000,current.departureTime.getTime()));
