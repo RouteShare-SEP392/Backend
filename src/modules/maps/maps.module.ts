@@ -1,3 +1,4 @@
+import { WalkingService } from './services/walking.service';
 import { TripBaselineService } from './services/trip-baseline.service';
 import { TripBaselineResolver } from './trip-baseline.resolver';
 import { RouteProximityService } from './services/route-proximity.service';
@@ -12,6 +13,7 @@ import { RoutingResolver } from './routing.resolver';
 @Module({
   imports: [SettingsModule],
   providers: [
+    WalkingService,
     GeocodingService,
     RoutingService,
     TripBaselineService,
@@ -22,6 +24,7 @@ import { RoutingResolver } from './routing.resolver';
     RoutingResolver,
   ],
   exports: [
+    WalkingService,
     GeocodingService,
     RoutingService,
     TripRoutingService,

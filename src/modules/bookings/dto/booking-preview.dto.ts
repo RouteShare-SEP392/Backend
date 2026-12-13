@@ -1,3 +1,4 @@
+import { WalkingRoute } from '../../maps/services/walking.service';
 import { Field, Float, ID, Int, ObjectType } from '@nestjs/graphql';
 import { EstimatedFareDetails } from './estimated-fare-details.dto';
 
@@ -25,6 +26,8 @@ export class BookingStopOptionDto {
 
 @ObjectType()
 export class BookingPreviewDto {
+  @Field(() => WalkingRoute, { nullable: true }) pickupWalk?: WalkingRoute;
+  @Field(() => WalkingRoute, { nullable: true }) dropoffWalk?: WalkingRoute;
   @Field(() => [BookingStopOptionDto], { nullable: true })
   stopOptions?: BookingStopOptionDto[];
   @Field(() => Date, { nullable: true })

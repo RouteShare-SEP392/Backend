@@ -1,9 +1,12 @@
+import { WalkingRoute } from '../../maps/services/walking.service';
 import { Field, Float, ID, Int, ObjectType } from '@nestjs/graphql';
 import { Trip } from '../entities/trip.entity';
 import { EstimatedFareDetails } from '../../bookings/dto/estimated-fare-details.dto';
 
 @ObjectType()
 export class TripSearchMatch {
+  @Field(() => WalkingRoute, { nullable: true }) pickupWalk?: WalkingRoute;
+  @Field(() => WalkingRoute, { nullable: true }) dropoffWalk?: WalkingRoute;
   @Field(() => EstimatedFareDetails, { nullable: true }) estimatedFareDetails?: EstimatedFareDetails;
   @Field(() => String, { nullable: true }) originalEstimatedTotalAmount?: string;
   @Field(() => String, { nullable: true }) estimatedTotalAmount?: string;

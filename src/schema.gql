@@ -764,6 +764,8 @@ type BookingPage {
 }
 
 type BookingPreviewDto {
+  dropoffWalk: WalkingRoute
+  pickupWalk: WalkingRoute
   stopOptions: [BookingStopOptionDto!]
   pickupStopArrivalTime: DateTime
   pickupStopId: ID
@@ -2656,6 +2658,8 @@ type TripRoutePreview {
 }
 
 type TripSearchMatch {
+  dropoffWalk: WalkingRoute
+  pickupWalk: WalkingRoute
   """Số ghế còn trống nhỏ nhất trên toàn quãng đón–trả này"""
   availableSeatsOnSegment: Int!
   dropoffFraction: String!
@@ -2947,4 +2951,10 @@ type WalletWithdrawal {
   amountVnd: String!
   id: ID!
   status: String!
+}
+
+type WalkingRoute {
+  meters: Int!
+  polyline: String!
+  seconds: Int!
 }
