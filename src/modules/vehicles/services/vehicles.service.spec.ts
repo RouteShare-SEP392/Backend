@@ -291,5 +291,22 @@ describe('VehiclesService', () => {
       expect(driversService.checkLicenseCompatibility).toHaveBeenCalledWith('uuid-driver-1', VehicleType.CAR_4_SEATS);
       expect(result.id).toBe('uuid-vehicle-1');
     });
+
+    it('rejects missing/unowned vehicle and incompatible driver license during trip validation', async () => {
+      vehicleRepo.findOne.mockResolvedValueOnce(null);
+      await expect(
+        service.validateVehicleDriverCompatibility('uuid-driver-1', 'missing-vehicle'),
+      ).rejects.toThrow(NotFoundException);
+
+      vehicleRepo.findOne.mockResolvedValueOnce({
+        ...mockVehicle,
+        verificationStatus: VerificationStatus.APPROVED,
+        isActive: true,
+      });
+      driversService.checkLicenseCompatibility.mockResolvedValueOnce(false);
+      await expect(
+        service.validateVehicleDriverCompatibility('uuid-driver-1', 'uuid-vehicle-1'),
+      ).rejects.toThrow(ForbiddenException);
+    });
   });
 });

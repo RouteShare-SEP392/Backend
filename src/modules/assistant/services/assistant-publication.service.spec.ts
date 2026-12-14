@@ -87,3 +87,16 @@ it('collects a single-trip draft in one message and requires selection of both r
   }));
   expect(updated.preview.waypoints).toEqual([{ label: 'Điểm nghỉ', latitude: 10.9, longitude: 106.8 }]);
 });
+
+it('rejects draft collection without active approved vehicles and guards disabled assistant config', async () => {
+  const inactiveService = new AssistantPublicationService(
+    new ConfigService({ ASSISTANT_CHAT_ENABLED: false }),
+    {} as never, {} as never,
+    { getProfileByUserId: async () => ({ vehicles: [] }) } as never,
+    {} as never,
+  );
+  await expect(inactiveService.collect('owner', { values: {} }, {})).resolves.toEqual({
+    reply: 'Bạn cần phương tiện đang hoạt động và đã được duyệt.',
+  });
+  await expect(inactiveService.confirm('owner', 'preview-id')).rejects.toThrow('chưa khả dụng');
+});
