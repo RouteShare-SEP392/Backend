@@ -69,6 +69,9 @@ it.each([NaN, 0, -1, Infinity])(
 it.each([0, 1441, 1.5])("rejects invalid configured limit %s", (limit) => {
   expect(() => buildTripSchedule(start, [60], [], limit)).toThrow();
 });
+it.each([1, 1440])("accepts boundary configured limit %s", (limit) => {
+  expect(buildTripSchedule(start, [60], [], limit).totalDurationMinutes).toBe(1);
+});
 it("rejects invalid dates, null departures and inconsistent leg counts", () => {
   expect(() => buildTripSchedule(new Date("bad"), [60], [], 30)).toThrow();
   expect(() =>

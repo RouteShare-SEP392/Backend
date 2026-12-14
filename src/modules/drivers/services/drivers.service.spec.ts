@@ -115,6 +115,32 @@ describe('DriversService', () => {
       ).rejects.toThrow(BadRequestException);
     });
 
+    it('rejects invalid IDENTITY_CARD length and accepts boundary 12-digit CCCD and 9-digit GPLX', async () => {
+      driverProfileRepo.findOne.mockResolvedValue({ ...mockProfile });
+      await expect(
+        service.submitVerification('uuid-user-1', {
+          type: DriverVerificationType.IDENTITY_CARD,
+          documentNumber: '0792000123',
+          frontPhotoUrl: 'uploads/uuid-user-1/identity_card/front.jpg',
+        }),
+      ).rejects.toThrow(BadRequestException);
+      await expect(
+        service.submitVerification('uuid-user-1', {
+          type: DriverVerificationType.IDENTITY_CARD,
+          documentNumber: '000000000001',
+          frontPhotoUrl: 'uploads/uuid-user-1/identity_card/front.jpg',
+        }),
+      ).resolves.toMatchObject({ status: VerificationStatus.PENDING });
+      await expect(
+        service.submitVerification('uuid-user-1', {
+          type: DriverVerificationType.DRIVER_LICENSE,
+          licenseClass: LicenseClass.A1,
+          documentNumber: '123456789',
+          frontPhotoUrl: 'uploads/uuid-user-1/driver_license/front.jpg',
+        }),
+      ).resolves.toMatchObject({ status: VerificationStatus.PENDING });
+    });
+
     it('should successfully submit verification in PENDING status', async () => {
       driverProfileRepo.findOne.mockResolvedValue({ ...mockProfile });
 

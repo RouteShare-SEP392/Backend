@@ -151,4 +151,10 @@ describe("driver receipt acknowledgment", () => {
       await expect(fixture(patch).service.confirm("d", "b")).rejects.toThrow();
     },
   );
+  it("confirms receipt for minimum non-zero 100 VND payable fare", async () => {
+    const f = fixture({ total_amount: "100.00" });
+    const receipt = await f.service.confirm("d", "b");
+    expect(receipt.collectionState).toBe("RECEIVED");
+    expect(receipt.totalAmount).toBe("100.00");
+  });
 });

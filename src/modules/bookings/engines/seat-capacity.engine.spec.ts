@@ -13,4 +13,11 @@ describe('partial route seat capacity', () => {
   it('rejects a positive interval rounded into one route position', () => {
     expect(() => buildLegSpans({ tripLegId: 'bc', sequenceOrder: 1, fraction: '0.500000000' }, { tripLegId: 'bc', sequenceOrder: 1, fraction: '0.500000000' }, legs)).toThrow();
   });
+
+  it('handles single-seat motorbike capacity and rejects reversed or malformed fractions', () => {
+    const span = buildLegSpans({ tripLegId: 'ab', sequenceOrder: 0, fraction: '0.000000000' }, { tripLegId: 'ab', sequenceOrder: 0, fraction: '1.000000000' }, legs);
+    expect(minimumAvailableSeats(1, span, span.map(s => ({ ...s, seatsBooked: 1 })))).toBe(0);
+    expect(() => buildLegSpans({ tripLegId: 'cd', sequenceOrder: 2, fraction: '0.500000000' }, { tripLegId: 'ab', sequenceOrder: 0, fraction: '0.500000000' }, legs)).toThrow();
+    expect(() => buildLegSpans({ tripLegId: 'ab', sequenceOrder: 0, fraction: 'bad' }, { tripLegId: 'ab', sequenceOrder: 0, fraction: '1.000000000' }, legs)).toThrow();
+  });
 });

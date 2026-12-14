@@ -27,6 +27,15 @@ it('recognizes a completed, matching bank transfer', () => {
   });
 });
 
+it('recognizes exact minimum 10000 VND withdrawal boundary', () => {
+  expect(
+    confirmedPayoutTransfer(
+      { ...expected, amountVnd: 10000n },
+      { ...response, transactions: [{ ...transfer, amount: 10000 }] },
+    ),
+  ).toEqual({ payoutId: 'payout-1', bankReference: 'BANK-123' });
+});
+
 it.each([
   { ...response, referenceId: 'different' },
   { ...response, approvalState: 'PROCESSING' },

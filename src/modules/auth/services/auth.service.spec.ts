@@ -1,7 +1,7 @@
 import { Test, TestingModule } from '@nestjs/testing';
 import { JwtService } from '@nestjs/jwt';
 import { ConfigService } from '@nestjs/config';
-import { UnauthorizedException, BadRequestException } from '@nestjs/common';
+import { UnauthorizedException, BadRequestException, ConflictException } from '@nestjs/common';
 import * as bcrypt from 'bcrypt';
 import { AuthService } from './auth.service';
 import { UsersService } from '../../users/services/users.service';
@@ -171,6 +171,30 @@ describe('AuthService', () => {
           otp: '123456',
         }),
       ).rejects.toThrow(BadRequestException);
+    });
+
+    it('should accept exact 8-char password boundary and reject empty password, duplicate email/phone, or empty OTP', async () => {
+      const base = {
+        fullName: 'Nguyễn Văn A',
+        email: 'test@routeshare.vn',
+        password: 'Pass1234',
+        otp: '123456',
+      };
+      await expect(service.signUp(base)).resolves.toMatchObject({ accessToken: 'mock.jwt.token' });
+      await expect(service.signUp({ ...base, password: '' })).rejects.toThrow(
+        new BadRequestException('Mật khẩu phải có ít nhất 8 ký tự.'),
+      );
+      (usersService.findByEmail as jest.Mock).mockResolvedValueOnce(mockUser);
+      await expect(service.signUp(base)).rejects.toThrow(
+        new ConflictException('Email này đã được sử dụng.'),
+      );
+      (usersService.findByPhone as jest.Mock).mockResolvedValueOnce(mockUser);
+      await expect(service.signUp({ ...base, phone: '0909999999' })).rejects.toThrow(
+        new ConflictException('Số điện thoại này đã được đăng ký.'),
+      );
+      await expect(service.signUp({ ...base, otp: '' })).rejects.toThrow(
+        new BadRequestException('Vui lòng nhập mã xác thực OTP.'),
+      );
     });
   });
 
