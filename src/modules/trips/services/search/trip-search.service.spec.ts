@@ -121,4 +121,22 @@ describe('TripSearchService interval availability', () => {
     settings.bestMatchRadiusMeters = 1200;
     expect((await service.search(input, 'passenger'))[0].isBestMatch).toBe(true);
   });
+
+  it('rejects out-of-horizon departureTime and returns empty when search window is inverted', async () => {
+    const findCandidates = jest.fn(async () => []);
+    const service = new TripSearchService(
+      { getRepository: () => ({ find: async () => [] }), query: async () => [] } as never,
+      { getAppSettings: async () => ({ ...defaultSettings(), defaultSearchTimeWindowMinutes: -1 }) } as never,
+      { findCandidates } as never,
+    );
+    const past = new Date(Date.now() - 2 * 86400_000);
+    await expect(
+      service.search({ departureTime: past, origin: { latitude: 10, longitude: 106 }, destination: { latitude: 10, longitude: 106.1 }, seatsNeeded: 1 }),
+    ).rejects.toThrow('Chỉ được đăng hoặc tìm chuyến từ hôm nay đến hết 7 ngày tiếp theo.');
+    const tomorrow = new Date(Date.now() + 86400_000);
+    await expect(
+      service.search({ departureTime: tomorrow, origin: { latitude: 10, longitude: 106 }, destination: { latitude: 10, longitude: 106.1 }, seatsNeeded: 1 }),
+    ).resolves.toEqual([]);
+    expect(findCandidates).not.toHaveBeenCalled();
+  });
 });

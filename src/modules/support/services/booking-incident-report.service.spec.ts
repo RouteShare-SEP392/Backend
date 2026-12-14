@@ -84,3 +84,19 @@ it("copies only selected eligible messages and keeps existing expiry on retries"
   expect(sql).toContain("msg.expires_at > statement_timestamp()");
   expect(sql).toContain("ON CONFLICT (report_id, message_id) DO NOTHING");
 });
+
+it("enforces description 2000-char, list pagination 1..50, and evidence 1..50 boundaries", async () => {
+  const report = { bookingId, description: "a".repeat(2000) };
+  const query = jest.fn().mockResolvedValue([report]);
+  const service = new BookingIncidentReportService(
+    { query } as never,
+    new ChatReportEvidenceReader({ query } as never),
+  );
+  await expect(service.submit("actor", bookingId, requestId, "a".repeat(2000))).resolves.toEqual(report);
+  await expect(service.submit("actor", bookingId, requestId, "a".repeat(2001))).rejects.toThrow("Nội dung báo cáo không hợp lệ.");
+  await expect(service.submit("actor", bookingId, requestId, "   ")).rejects.toThrow("Nội dung báo cáo không hợp lệ.");
+  await expect(service.list(0)).rejects.toThrow("Tham số tải báo cáo không hợp lệ.");
+  await expect(service.list(51)).rejects.toThrow("Tham số tải báo cáo không hợp lệ.");
+  await expect(service.saveEvidence(requestId, [], requestId)).rejects.toThrow("Danh sách tin nhắn không hợp lệ.");
+  await expect(service.saveEvidence(requestId, Array.from({ length: 51 }, () => bookingId), requestId)).rejects.toThrow("Danh sách tin nhắn không hợp lệ.");
+});

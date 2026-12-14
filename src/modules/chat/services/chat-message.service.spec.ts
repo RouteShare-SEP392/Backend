@@ -74,3 +74,11 @@ it('never mutates the read marker after participant access expires', async () =>
   await expect(service.markRead('passenger', conversationId, requestId)).rejects.toThrow('Không tìm thấy cuộc trò chuyện.');
   expect(query.mock.calls.some(([sql]) => sql.includes('INSERT INTO booking_chat_read_positions'))).toBe(false);
 });
+
+it('enforces 2000-char message boundary, rejects blank text, and blocks conflicting requestId reuse', async () => {
+  await expect(setup().service.send('driver', conversationId, requestId, ' '.repeat(2) + 'a'.repeat(2000))).resolves.toMatchObject({ id: 'saved' });
+  await expect(setup().service.send('driver', conversationId, requestId, 'a'.repeat(2001))).rejects.toThrow('Tin nhắn không hợp lệ.');
+  await expect(setup().service.send('driver', conversationId, requestId, '   ')).rejects.toThrow('Tin nhắn không hợp lệ.');
+  const conflict = setup(null, { id: 'saved', body: 'different', expiresAt: new Date(now.getTime() + 1000) });
+  await expect(conflict.service.send('driver', conversationId, requestId, 'hello')).rejects.toThrow('Mã gửi đã được sử dụng.');
+});

@@ -53,3 +53,18 @@ it('rejects a beneficiary name that differs from the verified provider response'
   ).rejects.toThrow('Tên người thụ hưởng đã thay đổi');
   expect(query).toHaveBeenCalledTimes(1);
 });
+
+it('enforces 5-digit account number minimum boundary on preview', async () => {
+  const query = jest.fn().mockResolvedValue([{ driver_id: 'driver' }]);
+  const lookup = { name: jest.fn().mockResolvedValue(row.accountHolder) };
+  const service = new WalletBankAccountService(
+    { query } as unknown as DataSource,
+    lookup as never,
+  );
+  await expect(service.preview('driver', '970422', '12345')).resolves.toBe(
+    row.accountHolder,
+  );
+  await expect(service.preview('driver', '970422', '1234')).rejects.toThrow(
+    'Thông tin tài khoản ngân hàng không hợp lệ.',
+  );
+});

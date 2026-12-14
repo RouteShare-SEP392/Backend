@@ -67,3 +67,14 @@ it("denies another driver before modifying trip or bookings", async () => {
   await expect(f.service.breakdown("other", "t")).rejects.toThrow();
   expect(f.trip.status).toBe("IN_PROGRESS");
 });
+it("enforces 200-char explanation boundary and rejects non-IN_PROGRESS trips", async () => {
+  const ok = fixture();
+  await expect(ok.service.breakdown("d", "t", " ".repeat(2) + "a".repeat(200))).resolves.toBe(true);
+
+  const long = fixture();
+  await expect(long.service.breakdown("d", "t", "a".repeat(201))).rejects.toThrow("Ghi chú tối đa 200 ký tự.");
+
+  const closed = fixture();
+  closed.trip.status = "PUBLISHED";
+  await expect(closed.service.breakdown("d", "t")).rejects.toThrow("Chuyến không nhận thao tác này.");
+});

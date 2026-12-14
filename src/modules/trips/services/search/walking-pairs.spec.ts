@@ -86,3 +86,13 @@ it('deduplicates Goong bike requests and handles provider failures', async () =>
     destination: '11,106',
   });
 });
+
+it('treats distances under 5m as zero-walk boundary without calling route provider', async () => {
+  const route = jest.fn(async () => ({ meters: 50, seconds: 60, polyline: 'x' }));
+  const under5 = { pair: { tripId: 't1', pickup: { ...origin, distanceMeters: 4.9 }, dropoff: { ...destination, distanceMeters: 4.9 } } as never };
+  const exact5 = { pair: { tripId: 't2', pickup: { ...origin, distanceMeters: 5 }, dropoff: { ...destination, distanceMeters: 5 } } as never };
+  const ranked = await rankWalkingPairs([exact5, under5], origin, destination, route);
+  expect(ranked[0].pair.tripId).toBe('t1');
+  expect(ranked[0].score).toBe(0);
+  expect(route).toHaveBeenCalledTimes(2);
+});

@@ -104,4 +104,14 @@ describe('BookingWalletSettlementService', () => {
     expect(apply).not.toHaveBeenCalled();
     expect(persist).not.toHaveBeenCalled();
   });
+
+  it('releases hold and returns unpaid without notices on 0.00 VND boundary', async () => {
+    const { apply, release, persist, manager, service } = setup('0.00');
+    await expect(
+      service.settle(manager, 'booking', new Date()),
+    ).resolves.toEqual({ paid: false, notices: [] });
+    expect(release).toHaveBeenCalledWith(manager, 'booking');
+    expect(apply).not.toHaveBeenCalled();
+    expect(persist).not.toHaveBeenCalled();
+  });
 });

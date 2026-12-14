@@ -52,6 +52,7 @@ function completionFixture(walletSettlement?: unknown) {
     {
       locked: async () => context,
       assertActive: jest.fn(),
+      assertForwardPosition: jest.fn(),
       proximity,
     } as never,
     {
@@ -215,5 +216,21 @@ describe("early dropoff consent", () => {
       "EARLY",
     );
     expect(persist).toHaveBeenCalledTimes(1);
+  });
+
+  it("rejects reason over 200 chars and dropoff point outside booked segment", async () => {
+    const f = completionFixture();
+    await expect(
+      f.service.propose("d", "b", { latitude: 10, longitude: 106 }, "x".repeat(201)),
+    ).rejects.toThrow("Điểm xuống hoặc ghi chú không hợp lệ.");
+    f.proximity.mockResolvedValueOnce({ latitude: 10, longitude: 106, routeMeters: 50, routeLegId: "leg", fraction: 0.5 } as never);
+    Object.assign(f.calculation.input, {
+      targetBookingId: "b",
+      legs: [{ id: "leg", sequenceOrder: 0 }],
+      bookings: [{ id: "b", pickup: { tripLegId: "leg", fraction: "0.1" }, dropoff: { tripLegId: "leg", fraction: "0.5" } }],
+    });
+    await expect(
+      f.service.propose("d", "b", { latitude: 10, longitude: 106 }, "x".repeat(200)),
+    ).rejects.toThrow("Điểm xuống phải nằm trong chặng đã đặt.");
   });
 });

@@ -1,3 +1,4 @@
+import { applyFarePolicy } from "./journey-fare.engine";
 import { discountedEstimate, effectiveRepeatPassengerRate, estimateFareDetails } from "./repeat-passenger-discount.engine";
 
 it.each([
@@ -40,4 +41,9 @@ it("adds the whole-VND line items to agree with the payable", () => {
     roundingAdjustment: "0.00",
   });
   expect(result.estimatedTotalAmount).toBe("100.00");
+});
+
+it("clamps discount rate at 100% platform fee boundary and rejects fee rates above 100%", () => {
+  expect(effectiveRepeatPassengerRate(30, 30, "100.00")).toBe(0);
+  expect(() => applyFarePolicy("1000.00", "0", "100.01")).toThrow("Tỷ lệ phí không hợp lệ.");
 });

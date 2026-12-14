@@ -92,3 +92,18 @@ it('rejects a 70,000 VND request against a 40,000 VND available balance before i
   expect(query).toHaveBeenCalledTimes(2);
   expect(apply).not.toHaveBeenCalled();
 });
+
+it('rejects non-positive amount, closed withdrawal window, and unverified bank destination', async () => {
+  const f = fixture([]);
+  await expect(f.service.reserve('driver', 'request', 'bank', '0')).rejects.toThrow(
+    'Số tiền rút phải là số nguyên dương.',
+  );
+  const closed = fixture([{ available_vnd: '100000' }], []);
+  await expect(
+    closed.service.reserve('driver', 'request', 'bank', '50000', false),
+  ).rejects.toThrow('Tính năng rút tiền chưa mở.');
+  const noBank = fixture([{ available_vnd: '100000' }], [], []);
+  await expect(
+    noBank.service.reserve('driver', 'request', 'bank', '50000'),
+  ).rejects.toThrow('Không tìm thấy tài khoản nhận đã xác minh.');
+});

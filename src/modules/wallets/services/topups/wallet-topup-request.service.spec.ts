@@ -89,3 +89,25 @@ it('does not submit another create request after an ambiguous response', async (
   );
   expect(f.create).not.toHaveBeenCalled();
 });
+
+it('rejects non-positive amount, disabled topup flag, and missing wallet', async () => {
+  const f = fixture([]);
+  await expect(f.service.request('driver', id, '0')).rejects.toThrow(
+    'Số tiền nạp phải là số nguyên dương.',
+  );
+  await expect(f.service.request('driver', id, '-10')).rejects.toThrow(
+    'Số tiền nạp phải là số nguyên dương.',
+  );
+  const disabled = new WalletTopupRequestService(
+    { query: jest.fn().mockResolvedValueOnce([]) } as unknown as DataSource,
+    {} as PayosCollectionClient,
+    new ConfigService({ WALLET_TOPUP_ENABLED: 'false' }),
+  );
+  await expect(disabled.request('driver', id, '50000')).rejects.toThrow(
+    'Chưa mở nạp tiền vào ví.',
+  );
+  const noWallet = fixture([], [], []);
+  await expect(noWallet.service.request('driver', id, '50000')).rejects.toThrow(
+    'Không tìm thấy ví.',
+  );
+});

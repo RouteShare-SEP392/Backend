@@ -78,4 +78,14 @@ describe('BookingWalletHoldService', () => {
     await expect(service.release(manager, booking)).rejects.toThrow();
     expect(query).not.toHaveBeenCalled();
   });
+
+  it('skips ledger write on zero hold boundary and rejects negative hold amount', async () => {
+    const { query, apply, manager, service } = setup();
+    query.mockResolvedValueOnce([{ booking_id: booking }]);
+    await service.reserve(manager, booking, owner, 0n);
+    expect(apply).not.toHaveBeenCalled();
+    await expect(service.reserve(manager, booking, owner, -1n)).rejects.toThrow(
+      'Số xu tạm giữ không hợp lệ.',
+    );
+  });
 });

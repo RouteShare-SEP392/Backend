@@ -90,3 +90,8 @@ it("does not start for another user or a closed trip", async () => {
   c.trip.status = TripStatus.CANCELLED;
   await expect(c.service.start("driver", "trip")).rejects.toThrow();
 });
+it("starts successfully at upper inclusive boundary 15m - 1s after departure", async () => {
+  const c = setup("2026-10-23T03:14:59Z");
+  await c.service.start("driver", "trip");
+  expect(c.trip.status).toBe("IN_PROGRESS");
+});
