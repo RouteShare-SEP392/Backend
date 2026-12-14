@@ -29,9 +29,10 @@ it.each([1, 3])(
       seats,
       5,
       '10',
+      2000,
     );
     // 35,000 + 10% platform fee, then 5% discount and rounding.
-    expect(amount.toString()).toBe("36575");
+    expect(amount.toString()).toBe("38575");
     expect(query.mock.calls.map(([, parameters]) => parameters)).toEqual([
       ['leg-a', 0.5, 1],
       ['leg-b', 0, 0.5],

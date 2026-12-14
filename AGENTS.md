@@ -228,3 +228,5 @@
 
 - Rank eligible meeting pairs within a trip by combined Goong bike access distance. Show both paths as references, with walking time estimated at 75 m/min. Never use vehicle duration or estimated walking time to deny booking. Label straight-line fallback explicitly and preserve confirmed endpoints.
 - New trips default to along-route meeting points without intermediate stops and published stops only with intermediate stops. Drivers may override either default. Search uses the saved policy, with unchanged interval cost sharing.
+
+- Pickup surcharge is a server-configured whole-VND amount per booking with verified boarding. Show and snapshot it at booking; credit it in full to the driver after fees and discounts.

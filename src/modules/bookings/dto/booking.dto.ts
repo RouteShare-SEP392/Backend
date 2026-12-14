@@ -36,7 +36,10 @@ export class BookingDto {
   @Field(() => String, { nullable: true }) originalFareAmount?: string | null;
   @Field(() => String, { nullable: true }) discountPercent?: string;
   @Field(() => String, { nullable: true }) discountAmount?: string;
+  @Field(() => Int, { nullable: true }) pickupSurchargeVnd?: number;
   @Field(() => String, { nullable: true }) platformFee?: string | null;
+  @Field(() => String, { nullable: true }) estimatedDriverNetVnd?: string | null;
+  @Field(() => String, { nullable: true }) driverNetAfterFeesVnd?: string | null;
   @Field(() => String, { nullable: true }) driverEarnings?: string | null;
   @Field(() => Date, { nullable: true }) boardedAt?: Date;
   @Field(() => Date, { nullable: true }) alightedAt?: Date;

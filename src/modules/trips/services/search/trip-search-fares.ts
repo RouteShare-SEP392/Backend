@@ -10,6 +10,7 @@ export async function attachSearchFares(
   seats: number,
   cap: number,
   passengerId: string,
+  pickupSurchargeVnd = 0,
 ) {
   if (!matches.length) return;
   const rows: Array<{ trip_id: string; base: string; saved: number; distance_meters?: number; cost_per_km?: string }> = await database.query(
@@ -66,7 +67,9 @@ export async function attachSearchFares(
     if (!row || row.base == null) continue;
     const fee = match.trip.platformFeePercentSnapshot ?? "10";
     const rate = effectiveRepeatPassengerRate(row.saved, cap, fee);
-    const fare = estimateFareDetails(row.base, rate, fee);
+    const fare = estimateFareDetails(
+      row.base, rate, fee, match.trip.journeyFarePolicyVersion === 2 ? pickupSurchargeVnd : 0,
+    );
     Object.assign(match, fare, {
       estimatedFareDetails: {
         ...fare.estimatedFareDetails,

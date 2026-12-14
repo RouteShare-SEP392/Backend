@@ -60,6 +60,8 @@ export class ActiveUncollectedBooking {
   @Field(() => String, { nullable: true }) discountPercent?: string;
   @Field(() => String, { nullable: true }) discountAmount?: string;
   @Field(() => String, { nullable: true }) platformFee?: string;
+  @Field(() => Int, { nullable: true }) pickupSurchargeVnd?: number;
+  @Field(() => String, { nullable: true }) driverNetAfterFeesVnd?: string;
   @Field(() => String, { nullable: true }) driverEarnings?: string;
   @Field(() => ID) bookingId: string;
   @Field() passengerName: string;

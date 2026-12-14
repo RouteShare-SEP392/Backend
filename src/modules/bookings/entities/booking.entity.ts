@@ -111,6 +111,9 @@ export class Booking {
 
   @Column({ name: "round_payable_to_units", type: "boolean", default: false })
   roundPayableToUnits: boolean;
+
+  @Column({ name: "pickup_surcharge_vnd", type: "integer", default: 0 })
+  pickupSurchargeVnd: number;
   @Column({
     name: "estimated_total_amount",
     type: "decimal",

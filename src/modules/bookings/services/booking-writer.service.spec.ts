@@ -9,9 +9,9 @@ const input = {
   pickupLabel:'A',dropoffLabel:'B',pickupTripLegId:'leg',dropoffTripLegId:'leg',pickupFraction:'0',dropoffFraction:'1',
   seatsBooked:2,acceptedPickupTime:at,
 };
-function fixture(instant = false, rate = 0, availableVnd = '90000', resolvedDropoffFraction = '1') {
+function fixture(instant = false, rate = 0, availableVnd = '90000', resolvedDropoffFraction = '1', pickupSurcharge = 0) {
   let saved: Record<string,unknown> | null = null;
-  const trip = {id:'trip',driverId:'driver',status:'PUBLISHED',totalSeatsOffered:3,isInstantBooking:instant};
+  const trip = {id:'trip',driverId:'driver',status:'PUBLISHED',totalSeatsOffered:3,isInstantBooking:instant,journeyFarePolicyVersion:pickupSurcharge ? 2 : undefined};
   const manager = {
     getRepository: (type: unknown) => ({
       findOne: async () => type === Trip ? trip : saved,
@@ -33,7 +33,7 @@ function fixture(instant = false, rate = 0, availableVnd = '90000', resolvedDrop
   const notices = {persistForBoth: async (_m,work) => [{id:'notice',recipientId:'passenger',bookingId:work.bookingId,title:'Đặt chỗ',body:'Chặng A → B'}]};
   const reserve = jest.fn();
   const quote = jest.fn().mockResolvedValue({ reference: 'quote', maximumVnd: '90000' });
-  return {manager,notices,reserve,quote,writer:new BookingWriterService(routes as never,notices as never,{rejectUnfillable:async()=>[]} as never,{getAppSettings:async()=>({repeatPassengerDiscountMaxPercent:30})} as never,{quote} as never,{reserve} as never)};
+  return {manager,notices,reserve,quote,writer:new BookingWriterService(routes as never,notices as never,{rejectUnfillable:async()=>[]} as never,{getAppSettings:async()=>({repeatPassengerDiscountMaxPercent:30,bookingPickupSurchargeVnd:pickupSurcharge})} as never,{quote} as never,{reserve} as never)};
 }
 it('reserves the consented wallet maximum when creating a manual request and replays once', async () => {
   const { writer, manager, reserve } = fixture();
@@ -112,4 +112,18 @@ it('records meeting labels separately from the requested address labels', async 
     pickupLabel: 'A', dropoffLabel: 'B',
     pickupMeetingLabel: 'Điểm hẹn A', dropoffMeetingLabel: 'Điểm hẹn B',
   });
+});
+
+it('requires an accepted pickup surcharge and snapshots it once for a multi-seat booking', async () => {
+  const { writer, manager, quote } = fixture(false, 0, '90000', '1', 2000);
+  await expect(writer.create(manager as never, 'passenger', input, { kind: 'ORDINARY' }))
+    .rejects.toThrow('Phụ phí đón khách đã thay đổi');
+  const accepted = {...input, acceptedPickupSurchargeVnd: 2000, walletQuoteReference: 'quote'};
+  const { booking } = await writer.create(manager as never, 'passenger', accepted, { kind: 'ORDINARY' });
+  expect(booking).toMatchObject({
+    pickupSurchargeVnd: 2000,
+    estimatedTotalAmount: '3320.00',
+    estimatedFareDetails: { pickupSurchargeVnd: 2000, platformFee: '120.00' },
+  });
+  expect(quote).toHaveBeenCalledWith(manager, expect.objectContaining({ pickupSurchargeVnd: 2000 }));
 });

@@ -1,4 +1,4 @@
-import { Field, Float, ObjectType } from '@nestjs/graphql';
+import { Int, Field, Float, ObjectType } from '@nestjs/graphql';
 
 @ObjectType()
 export class EstimatedFareDetails {
@@ -7,6 +7,7 @@ export class EstimatedFareDetails {
   @Field(() => String, { nullable: true }) platformFeePercent?: string;
   @Field() baseAmount: string;
   @Field() platformFee: string;
+  @Field(() => Int, { nullable: true }) pickupSurchargeVnd?: number;
   @Field() discountAmount: string;
   @Field() roundingAdjustment: string;
 }

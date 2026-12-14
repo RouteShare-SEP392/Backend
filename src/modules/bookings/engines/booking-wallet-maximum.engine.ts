@@ -9,12 +9,14 @@ export async function bookingWalletMaximum(
   seatsBooked: number,
   discountPercent: number,
   platformFeePercent: string,
+  pickupSurchargeVnd = 0,
 ): Promise<bigint> {
   const fullShare = await estimateBookingFare(manager, spans, [], seatsBooked);
   const payable = discountedEstimate(
     fullShare,
     discountPercent,
     platformFeePercent,
+    pickupSurchargeVnd,
   );
   return moneyCents(payable) / 100n;
 }
