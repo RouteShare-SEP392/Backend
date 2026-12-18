@@ -14,6 +14,7 @@ interface BookingWalletQuoteScope {
   seats: number;
   discountPercent: number;
   feePercent: string;
+  pickupSurchargeVnd?: number;
 }
 
 const vietnamDay = new Intl.DateTimeFormat('en-CA', {
@@ -56,6 +57,7 @@ export class BookingWalletQuoteService {
         scope.seats,
         scope.discountPercent,
         scope.feePercent,
+        scope.pickupSurchargeVnd,
       )
     ).toString();
     const reference = createHash('sha256')

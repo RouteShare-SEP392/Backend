@@ -88,7 +88,7 @@ export class TripSearchService {
     await attachRecurringTripTags(this.dataSource,result.map(row=>row.trip));
     if (passengerId) {
       await attachSearchFares(this.dataSource, result, intervals, input.seatsNeeded ?? 1,
-        settings.repeatPassengerDiscountMaxPercent, passengerId);
+        settings.repeatPassengerDiscountMaxPercent, passengerId, settings.bookingPickupSurchargeVnd);
     }
     return result;
   }

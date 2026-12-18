@@ -18,6 +18,7 @@ export function applyFarePolicy(
   discountPercent: string,
   feePercent: string,
   roundPayable: boolean | "UNIT" = false,
+  pickupSurchargeVnd = 0,
 ): FareAmounts {
   const base = moneyCents(baseAmount),
     discountRate = moneyCents(discountPercent),
@@ -33,7 +34,8 @@ export function applyFarePolicy(
   const roundedDiscount = wholeUnits ? roundWholeVndCents(rawDiscount) : rawDiscount;
   const subtotal = chargedBase + fee;
   const discount = roundedDiscount > subtotal ? subtotal : roundedDiscount;
-  const payable = roundPayable === true ? roundPayableCents(subtotal - discount) : subtotal - discount;
+  const tripPayable = roundPayable === true ? roundPayableCents(subtotal - discount) : subtotal - discount;
+  const payable = tripPayable + BigInt(pickupSurchargeVnd) * 100n;
   return {
     baseAmount: moneyText(chargedBase),
     discountAmount: moneyText(discount),
@@ -128,6 +130,7 @@ export function allocateJourneyFare(
       target.discountPercent,
       input.feePercent,
       input.roundPayable,
+      input.pickupSurchargeVnd,
     ),
     assignments,
   };

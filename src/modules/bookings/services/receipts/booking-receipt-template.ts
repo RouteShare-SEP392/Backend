@@ -217,7 +217,8 @@ export async function renderBookingReceipt(
     snapshot.fee_in_payable && snapshot.platform_fee
       ? moneyCents(snapshot.platform_fee)
       : 0n;
-  const adjustment = base === null ? 0n : paid - (base + fee - discount);
+  const surcharge = BigInt(snapshot.pickup_surcharge_vnd ?? 0) * 100n;
+  const adjustment = base === null ? 0n : paid - (base + fee - discount + surcharge);
   if (
     base !== null &&
     (adjustment === 0n ||
@@ -227,6 +228,7 @@ export async function renderBookingReceipt(
     if (fee > 0n) line("Phí nền tảng", money(moneyText(fee)));
     if (discount > 0n)
       line("Ưu đãi", `−${money(snapshot.discount_amount!)}`, true);
+    if (surcharge > 0n) line("Phụ phí đón khách", money(moneyText(surcharge)));
     if (adjustment !== 0n)
       line(
         "Làm tròn",

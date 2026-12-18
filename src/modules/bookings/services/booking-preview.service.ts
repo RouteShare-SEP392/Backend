@@ -105,7 +105,8 @@ export class BookingPreviewService {
       this.db.manager, trip, passengerId, settings.repeatPassengerDiscountMaxPercent,
     );
     const fee = trip.platformFeePercentSnapshot ?? "10";
-    const fare = estimateFareDetails(baseEstimate, repeatPassengerDiscountPercent, fee);
+    const pickupSurchargeVnd = trip.journeyFarePolicyVersion === 2 ? settings.bookingPickupSurchargeVnd : 0;
+    const fare = estimateFareDetails(baseEstimate, repeatPassengerDiscountPercent, fee, pickupSurchargeVnd);
     const walletQuote = await this.walletQuotes?.quote(this.db.manager, {
       passengerId,
       tripId: trip.id,
@@ -116,6 +117,7 @@ export class BookingPreviewService {
       seats: input.seatsBooked,
       discountPercent: repeatPassengerDiscountPercent,
       feePercent: fee,
+      pickupSurchargeVnd,
     });
     const geometryRows: Array<{geometry: {coordinates: number[][]}; distance_meters: number; pricing_distance_meters?: number}> = await this.db.query(`
       SELECT ST_AsGeoJSON(segment.line)::json AS geometry,

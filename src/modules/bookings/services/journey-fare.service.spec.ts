@@ -181,3 +181,14 @@ describe("journey fare allocation", () => {
     );
   });
 });
+
+it("adds one surcharge after verified boarding, outside the platform fee", () => {
+  expect(allocateJourneyFare(input({ pickupSurchargeVnd: 2000 }))).toMatchObject({
+    baseAmount: "50000.00",
+    platformFee: "5000.00",
+    totalAmount: "57000.00",
+    driverEarnings: "52000.00",
+  });
+  expect(() => allocateJourneyFare(input({ pickupSurchargeVnd: 2000, events: [] })))
+    .toThrow("Chưa thể chốt chi phí");
+});

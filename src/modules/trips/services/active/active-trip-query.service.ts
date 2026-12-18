@@ -171,7 +171,12 @@ export class ActiveTripQueryService {
       uncollectedBookings:
         driver && trip.journey_fare_policy_version === 2
           ? await this.db.query(
-              `SELECT b.id AS "bookingId",coalesce(nullif(u.full_name,''),'Hành khách') AS "passengerName",b.total_amount::text AS "totalAmount", b.base_amount::text AS "baseAmount", b.discount_percent::text AS "discountPercent", b.discount_amount::text AS "discountAmount", b.platform_fee::text AS "platformFee", b.driver_earnings::text AS "driverEarnings" FROM bookings b JOIN users u ON u.id=b.passenger_id WHERE b.trip_id=$1 AND ${UNCOLLECTED_FARE_PREDICATE} ORDER BY b.completed_at,b.id`,
+              `SELECT b.id AS "bookingId",coalesce(nullif(u.full_name,''),'Hành khách') AS "passengerName",b.total_amount::text AS "totalAmount", b.base_amount::text AS "baseAmount", b.discount_percent::text AS "discountPercent", b.discount_amount::text AS "discountAmount", b.platform_fee::text AS "platformFee", b.driver_earnings::text AS "driverEarnings",
+                b.pickup_surcharge_vnd AS "pickupSurchargeVnd",
+                CASE WHEN t.wallet_fee_collection_enabled AND b.platform_fee IS NOT NULL
+                  THEN (b.total_amount - round(b.platform_fee,-2))::text
+                  ELSE b.driver_earnings::text END AS "driverNetAfterFeesVnd"
+               FROM bookings b JOIN trips t ON t.id=b.trip_id JOIN users u ON u.id=b.passenger_id WHERE b.trip_id=$1 AND ${UNCOLLECTED_FARE_PREDICATE} ORDER BY b.completed_at,b.id`,
               [tripId],
             )
           : [],

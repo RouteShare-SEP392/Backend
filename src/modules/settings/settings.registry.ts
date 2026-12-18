@@ -39,6 +39,13 @@ export const SETTINGS_REGISTRY = {
     max: 100,
     integer: true,
   },
+  bookingPickupSurchargeVnd: {
+    key: "booking_pickup_surcharge_vnd",
+    defaultValue: 2000,
+    min: 0,
+    max: 2147483647,
+    integer: true,
+  },
   platformFeePercent: {
     key: "platform_fee_percent",
     defaultValue: 10,

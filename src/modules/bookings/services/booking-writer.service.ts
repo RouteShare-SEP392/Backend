@@ -112,13 +112,19 @@ export class BookingWriterService {
           confirmed,
           input.seatsBooked,
         );
-        const { repeatPassengerDiscountMaxPercent, chatMessageRetentionDays } = await this.settings.getAppSettings(manager);
+        const { repeatPassengerDiscountMaxPercent, chatMessageRetentionDays, bookingPickupSurchargeVnd } = await this.settings.getAppSettings(manager);
         const discountRate = await readRepeatPassengerRate(manager, trip, passengerId, repeatPassengerDiscountMaxPercent);
         if (authority.kind !== 'RECURRING' && discountRate !== (input.acceptedRepeatPassengerDiscountPercent ?? 0)) {
           throw new ConflictException('Ưu đãi đã thay đổi. Vui lòng kiểm tra giá và xác nhận lại.');
         }
+        const pickupSurchargeVnd = authority.kind === 'ORDINARY' && trip.journeyFarePolicyVersion === 2
+          ? bookingPickupSurchargeVnd ?? 0
+          : 0;
+        if (pickupSurchargeVnd !== (input.acceptedPickupSurchargeVnd ?? 0)) {
+          throw new ConflictException('Phụ phí đón khách đã thay đổi. Vui lòng xem lại báo giá.');
+        }
         const { estimatedTotalAmount: estimate, estimatedFareDetails } = estimateFareDetails(
-          originalEstimate, discountRate, trip.platformFeePercentSnapshot ?? '10',
+          originalEstimate, discountRate, trip.platformFeePercentSnapshot ?? '10', pickupSurchargeVnd,
         );
         let walletMaximum: bigint | undefined;
         if (input.walletQuoteReference) {
@@ -132,6 +138,7 @@ export class BookingWriterService {
             seats: input.seatsBooked,
             discountPercent: discountRate,
             feePercent: trip.platformFeePercentSnapshot ?? '10',
+            pickupSurchargeVnd,
           });
           if (!quote || quote.reference !== input.walletQuoteReference || !this.walletHolds) {
             throw new ConflictException('Báo giá ví đã thay đổi. Vui lòng xem lại trước khi đặt chỗ.');
@@ -193,6 +200,7 @@ export class BookingWriterService {
           estimatedTotalAmount: estimate,
           estimatedFareDetails,
           roundPayableToUnits: true,
+          pickupSurchargeVnd,
           discountPercent: String(discountRate),
           discountSource: discountRate > 0 ? 'WISHLIST' : 'NONE',
           expiresAt:

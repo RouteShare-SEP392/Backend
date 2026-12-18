@@ -10,6 +10,7 @@ export class AppSettings {
   @Field(() => Int) walletMinWithdrawalVnd: number;
   @Field(() => Int) tripScheduleChangeToleranceMinutes: number;
   @Field(() => Int) repeatPassengerDiscountMaxPercent: number;
+  @Field(() => Int) bookingPickupSurchargeVnd: number;
   @Field(() => Float) platformFeePercent: number;
   @Field(() => Float) minCostPerKm: number;
   @Field(() => Float) maxCostPerKm: number;

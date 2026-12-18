@@ -7,16 +7,16 @@ export function effectiveRepeatPassengerRate(saved: number, cap: number, fee: st
   return Math.min(saved, cap, tripCap);
 }
 
-export function discountedEstimate(base: string, rate: number, fee: string): string {
-  return applyFarePolicy(base, String(rate), fee, "UNIT").totalAmount;
+export function discountedEstimate(base: string, rate: number, fee: string, pickupSurchargeVnd = 0): string {
+  return applyFarePolicy(base, String(rate), fee, "UNIT", pickupSurchargeVnd).totalAmount;
 }
 
-export function estimateFareDetails(base: string, rate: number, fee: string) {
+export function estimateFareDetails(base: string, rate: number, fee: string, pickupSurchargeVnd = 0) {
   const { baseAmount, platformFee, discountAmount, totalAmount } =
-    applyFarePolicy(base, String(rate), fee, "UNIT");
+    applyFarePolicy(base, String(rate), fee, "UNIT", pickupSurchargeVnd);
   const beforeRounding = moneyCents(baseAmount) + moneyCents(platformFee) - moneyCents(discountAmount);
   return {
-    originalEstimatedTotalAmount: discountedEstimate(base, 0, fee),
+    originalEstimatedTotalAmount: discountedEstimate(base, 0, fee, pickupSurchargeVnd),
     estimatedTotalAmount: totalAmount,
     repeatPassengerDiscountPercent: rate,
     estimatedFareDetails: {
@@ -24,7 +24,8 @@ export function estimateFareDetails(base: string, rate: number, fee: string) {
       baseAmount,
       platformFee,
       discountAmount,
-      roundingAdjustment: moneyText(moneyCents(totalAmount) - beforeRounding),
+      ...(pickupSurchargeVnd > 0 ? { pickupSurchargeVnd } : {}),
+      roundingAdjustment: moneyText(moneyCents(totalAmount) - beforeRounding - BigInt(pickupSurchargeVnd) * 100n),
     },
   };
 }

@@ -32,6 +32,7 @@ export interface JourneyFareInput {
   mode: "NORMAL" | "EARLY";
   exitPosition: RoutePosition;
   feePercent: string;
+  pickupSurchargeVnd?: number;
   roundPayable?: boolean | "UNIT";
   legs: Array<{ id: string; sequenceOrder: number }>;
   intervals: FareInterval[];

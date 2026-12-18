@@ -303,6 +303,7 @@ export class BookingCommandService {
           trip.status === TripStatus.IN_PROGRESS && trip.journeyFarePolicyVersion !== 2
             ? "0"
             : trip.platformFeePercentSnapshot ?? "10",
+          booking.pickupSurchargeVnd ?? 0,
         );
         booking.estimatedTotalAmount = estimate.estimatedTotalAmount;
         booking.estimatedFareDetails = estimate.estimatedFareDetails;

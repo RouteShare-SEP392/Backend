@@ -125,3 +125,7 @@ The typed GraphQL field `repeatPassengerDiscountMaxPercent` uses the internal ke
 ### Booking wallet payment rollout
 
 - Booking wallet eligibility is derived from verified wallet records and the booking scope. Apply the wallet migrations before deploying the feature, then release the compatible mobile and Admin clients.
+
+### Booking pickup surcharge
+
+`booking_pickup_surcharge_vnd` stores a whole-VND amount, seeded at 2,000 without overwriting existing values. The typed setting is `bookingPickupSurchargeVnd` and accepts integers from 0 through 2147483647. New passenger-confirmed bookings on verified-boarding trips snapshot the accepted amount. Include it in wallet quotes and the payable after verified boarding. Credit the full surcharge to the driver outside the platform fee and trip discount. Existing bookings and automatic recurring enrollments without surcharge consent retain zero.

@@ -35,6 +35,10 @@ export class UpdateSystemSettingsInput {
   @Field(() => Int, { nullable: true })
   @ValidateIf((_, v) => v !== undefined)
   @IsInt(numeric)
+  bookingPickupSurchargeVnd?: number;
+  @Field(() => Int, { nullable: true })
+  @ValidateIf((_, v) => v !== undefined)
+  @IsInt(numeric)
   repeatPassengerDiscountMaxPercent?: number;
   @Field(() => Float, { nullable: true })
   @ValidateIf((_, v) => v !== undefined)

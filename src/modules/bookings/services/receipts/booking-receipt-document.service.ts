@@ -21,6 +21,7 @@ export interface ReceiptSnapshot {
   discount_amount: string | null;
   platform_fee: string | null;
   fee_in_payable: boolean;
+  pickup_surcharge_vnd?: number;
   method: "CASH" | "BANK_TRANSFER" | "WALLET" | null;
   paid_at: string;
   pickup: string;
@@ -57,7 +58,7 @@ export class BookingReceiptDocumentService {
       const [source]: ReceiptSnapshot[] = await manager.query(
         `SELECT b.id AS booking_id, u.full_name AS passenger_name,
                 b.receipt_confirmed_amount::text AS amount, b.base_amount::text,
-                b.discount_amount::text, b.platform_fee::text,
+                b.discount_amount::text, b.platform_fee::text, b.pickup_surcharge_vnd,
                 COALESCE(t.journey_fare_policy_version=2,false) AS fee_in_payable,
                 b.receipt_method AS method,
                 b.receipt_confirmed_at AS paid_at, b.pickup_label AS pickup,

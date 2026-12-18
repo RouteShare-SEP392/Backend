@@ -30,6 +30,7 @@ export function bookingFingerprint(input: CreateBookingInput): string {
       dropoffFraction: Number(input.dropoffFraction).toFixed(9),
       seatsBooked: input.seatsBooked,
       acceptedRepeatPassengerDiscountPercent: input.acceptedRepeatPassengerDiscountPercent,
+      acceptedPickupSurchargeVnd: input.acceptedPickupSurchargeVnd,
       walletQuoteReference: input.walletQuoteReference ?? undefined,
     };
     return createHash("sha256").update(JSON.stringify(canonical)).digest("hex");

@@ -64,7 +64,9 @@ type ActiveUncollectedBooking {
   discountAmount: String
   discountPercent: String
   driverEarnings: String
+  driverNetAfterFeesVnd: String
   passengerName: String!
+  pickupSurchargeVnd: Int
   platformFee: String
   totalAmount: String!
 }
@@ -444,6 +446,7 @@ type AppSettings {
   activeViewerPollSeconds: Int!
   bestMatchRadiusMeters: Int!
   bookingChatSendGraceMinutes: Int!
+  bookingPickupSurchargeVnd: Int!
   chatMessageRetentionDays: Int!
   defaultSearchRadiusMeters: Int!
   defaultSearchTimeWindowMinutes: Int!
@@ -684,11 +687,13 @@ type BookingDto {
   driverAvatarUrl: String
   driverDisplayName: String
   driverEarnings: String
+  driverNetAfterFeesVnd: String
   driverRejectionExplanation: String
   dropoffLabel: String!
   dropoffLatitude: Float
   dropoffLongitude: Float
   dropoffMeetingLabel: String
+  estimatedDriverNetVnd: String
   estimatedFareDetails: EstimatedFareDetails
   estimatedTotalAmount: String
   exemptionReason: String
@@ -704,6 +709,7 @@ type BookingDto {
   pickupLatitude: Float
   pickupLongitude: Float
   pickupMeetingLabel: String
+  pickupSurchargeVnd: Int
   plannedDropoffTime: DateTime!
   plannedPickupTime: DateTime!
   platformFee: String
@@ -1026,6 +1032,7 @@ type ConductTopic {
 }
 
 input CreateBookingInput {
+  acceptedPickupSurchargeVnd: Int
   acceptedPickupTime: DateTime!
   acceptedRepeatPassengerDiscountPercent: Int
   clientRequestId: ID!
@@ -1226,6 +1233,7 @@ type EstimatedFareDetails {
   costPerKm: String
   discountAmount: String!
   distanceMeters: Float
+  pickupSurchargeVnd: Int
   platformFee: String!
   platformFeePercent: String
   roundingAdjustment: String!
@@ -2781,6 +2789,7 @@ input UpdateSystemSettingsInput {
   activeViewerPollSeconds: Int
   bestMatchRadiusMeters: Int
   bookingChatSendGraceMinutes: Int
+  bookingPickupSurchargeVnd: Int
   chatMessageRetentionDays: Int
   defaultSearchRadiusMeters: Int
   defaultSearchTimeWindowMinutes: Int

@@ -27,4 +27,10 @@ export class CreateBookingInput {
   @Min(0)
   @Max(100)
   acceptedRepeatPassengerDiscountPercent?: number;
+  @Field(() => Int, { nullable: true })
+  @ValidateIf((_, value) => value !== undefined)
+  @IsInt()
+  @Min(0)
+  @Max(2147483647)
+  acceptedPickupSurchargeVnd?: number;
 }
