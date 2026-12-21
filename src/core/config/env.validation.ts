@@ -29,6 +29,8 @@ export const environmentValidationSchema = Joi.object({
     is: true, then: Joi.string().min(32).required(),
     otherwise: Joi.string().min(32).optional(),
   }),
+  ASSISTANT_PRICING_USD_PER_MILLION: Joi.string().max(10000).default('{}'),
+  VILAO_API_KEY: Joi.string().trim().pattern(/^sk-\S+$/).allow('').optional(),
   ASSISTANT_PRIVATE_KEY: Joi.when('ASSISTANT_ENABLED', {
     is: true,
     then: Joi.string().trim().required(),

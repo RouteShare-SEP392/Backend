@@ -15,6 +15,8 @@ Use Singapore (ap-southeast-1) for EC2, SSM and Parameter Store. Replace all pla
 | `/routeshare/production/firebase` | Firebase service account JSON object. |
 | `/routeshare/production/ghcr-pull` | [GHCR JSON](ghcr-secret.example.json) with username and classic PAT with read:packages. |
 
+Set `VILAO_API_KEY` in Backend runtime to the exact ViLao consumer key whose history Admin should display. The usage endpoints are scoped to that key, including any other clients using the same key. Keep the value server-side.
+
 ## EC2
 
 1. Verify Docker Compose, AWS CLI, jq, flock, curl and SSM Agent are installed. Use an agent version that supports SSM ENV_VAR parameter interpolation. Check the instance shows Online.
