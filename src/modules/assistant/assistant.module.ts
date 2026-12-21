@@ -19,6 +19,7 @@ import { AssistantDriverReadService } from './services/assistant-driver-read.ser
 import { AssistantPublicationService } from './services/assistant-publication.service';
 import { AssistantUsageService } from './services/assistant-usage.service';
 import { AssistantUsageResolver } from './assistant-usage.resolver';
+import { VilaoUsageService } from './services/vilao-usage.service';
 
 @Module({
   imports: [AuthModule, MapsModule, TripsModule, BookingsModule, UsersModule, SettingsModule, DriversModule],
@@ -26,7 +27,7 @@ import { AssistantUsageResolver } from './assistant-usage.resolver';
     AssistantAuthResolver, AssistantTokenService, AssistantConversationResolver,
     AssistantConversationService, AssistantSessionService, AssistantInterpretationClient, AssistantSearchService,
     AssistantBookingReadService, AssistantPolicyService, AssistantDriverReadService, AssistantPublicationService,
-    AssistantUsageService, AssistantUsageResolver,
+    AssistantUsageService, AssistantUsageResolver, VilaoUsageService,
   ],
 })
 export class AssistantModule {}
