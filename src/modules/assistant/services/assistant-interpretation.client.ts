@@ -1,5 +1,6 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
+import { AssistantUsageService } from './assistant-usage.service';
 
 const intents = ['SEARCH_TRIPS', 'VIEW_UPCOMING', 'VIEW_HISTORY', 'VIEW_RECURRING', 'APP_HELP', 'RESULT_DETAILS', 'PUBLISH_TRIP', 'DRIVER_SUMMARY'] as const;
 const resultFields = ['PICKUP', 'TIME', 'DIFFERENCE'] as const;
@@ -133,15 +134,19 @@ function readResult(value: unknown): InterpretationResult {
 export class AssistantInterpretationClient {
   private readonly logger = new Logger(AssistantInterpretationClient.name);
 
-  constructor(private readonly config: ConfigService) {}
+  constructor(private readonly config: ConfigService, private readonly usage: AssistantUsageService) {}
 
   async interpret(input: InterpretationInput): Promise<InterpretationResult> {
+    const startedAt = Date.now();
     const base = this.config.get<string>('ASSISTANT_INTERPRETER_URL');
     const secret = this.config.get<string>('ASSISTANT_INTERNAL_SECRET');
     if (!base || !secret || secret.length < 32) {
       this.logger.warn('Assistant interpreter configuration is missing or invalid');
+      await this.usage.record(null, false, Date.now() - startedAt);
       return unavailable;
     }
+    let usageHeader: string | null = null;
+    let success = false;
     try {
       const endpoint = new URL('/internal/v1/interpret', base);
       if (!['http:', 'https:'].includes(endpoint.protocol)) return unavailable;
@@ -152,17 +157,21 @@ export class AssistantInterpretationClient {
         headers: { 'content-type': 'application/json', 'x-assistant-service-key': secret },
         body: JSON.stringify(input),
       });
+      usageHeader = response.headers.get('x-assistant-usage');
       if (!response.ok) {
         this.logger.warn(`Assistant interpreter returned HTTP ${response.status}`);
         return unavailable;
       }
       const result = readResult(await response.json());
+      success = result.status !== 'UNAVAILABLE';
       if (result.status === 'UNAVAILABLE') this.logger.warn('Assistant interpreter returned an unavailable or invalid result');
       return result;
     } catch (error) {
       const cause = error instanceof Error ? (error as Error & { cause?: NodeJS.ErrnoException }).cause : undefined;
       this.logger.warn(`Assistant interpreter request failed (${cause?.code ?? (error instanceof Error ? error.name : 'unknown')})`);
       return unavailable;
+    } finally {
+      await this.usage.record(usageHeader, success, Date.now() - startedAt);
     }
   }
 }
