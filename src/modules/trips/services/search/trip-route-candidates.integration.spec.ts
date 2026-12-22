@@ -1,4 +1,6 @@
 import { AddBookingPointModes1795161639000 } from '../../../../core/database/migrations/1795161639000-AddBookingPointModes';
+import { SeedRouteMatching1795161643000 } from '../../../../core/database/migrations/1795161643000-SeedRouteMatching';
+import { resolveSettings } from '../../../settings/settings.registry';
 import { DataSource } from 'typeorm';
 import { CreateBookingFoundation1792454400000 } from '../../../../core/database/migrations/1792454400000-CreateBookingFoundation';
 import { TripRouteCandidatesService } from './trip-route-candidates.service';
@@ -44,6 +46,43 @@ describeLocal('booking foundation on disposable local PostGIS', () => {
       await new AddBookingPointModes1795161639000().up(runner);
     }
     finally { await runner.release(); }
+  });
+
+  it('seeds only four search settings and preserves admin edits on retry', async () => {
+      const runner = db.createQueryRunner();
+      let policy;
+      try {
+        await runner.query('CREATE TABLE system_settings(setting_key text PRIMARY KEY, setting_value text NOT NULL)');
+        const seed = new SeedRouteMatching1795161643000();
+        await seed.up(runner);
+        await runner.query("UPDATE system_settings SET setting_value='7' WHERE setting_key='trip.search_trip_limit'");
+        await seed.up(runner);
+        const rows = await runner.query('SELECT setting_key AS "settingKey", setting_value AS "settingValue" FROM system_settings');
+        expect(rows).toHaveLength(4);
+        policy = resolveSettings(rows);
+      } finally {
+        await runner.release();
+      }
+      expect(policy.searchTripLimit).toBe(7);
+  });
+
+  it('keeps nearby projections on both sides that preview can resolve again', async () => {
+    const [original] = await db.query('SELECT ST_AsText(geometry) AS line FROM trip_route_legs WHERE id=$1',[routeId]);
+    try {
+      await db.query("UPDATE trip_route_legs SET geometry=ST_GeomFromText('LINESTRING(0 0,0.002 0,0.005 0,0.008 0,0.012 0)',4326) WHERE id=$1",[routeId]);
+      const origin={longitude:0.0035,latitude:0.001};
+      const destination={longitude:0.011,latitude:0};
+      const service=new TripRouteCandidatesService(db);
+      const pairs=await service.findForTripCandidates(tripId,origin,destination,250);
+      expect(pairs.map(p=>p.pickup.longitude).sort()).toEqual([0.002,0.0035,0.005]);
+      for(const {pickup} of pairs){
+        const saved=await projectSavedPositions(db.manager,tripId,[{...origin,key:'pickup',legId:pickup.tripLegId,hint:pickup.fraction}],250);
+        expect(saved.get('pickup')).toMatchObject({fraction:pickup.fraction,plannedAt:pickup.plannedAt,longitude:pickup.longitude});
+      }
+      expect(await service.findForTripCandidates(tripId,origin,destination,130)).toHaveLength(1);
+    } finally {
+      await db.query('UPDATE trip_route_legs SET geometry=ST_GeomFromText($1,4326) WHERE id=$2',[original.line,routeId]);
+    }
   });
 
   it('matches only eligible ordered stops and uses pickup departure and dropoff arrival', async () => {

@@ -39,17 +39,12 @@ it('uses both directed paths without blocking on estimated walking time', async 
   ).toHaveLength(1);
 });
 it('prefers complete data and preserves stable fallback when routing is unavailable', async () => {
-  const rows = await rankWalkingPairs(
-    [a, b],
-    origin,
-    destination,
-    async (from) => (from === a.pair.dropoff ? undefined : path(250)),
+  const rows = await rankWalkingPairs([a, b], origin, destination, async (from) =>
+    from === a.pair.dropoff ? undefined : path(250),
   );
   expect(rows[0].pair).toBe(b.pair);
   expect(rows[1].dropoffWalk).toBeUndefined();
-  expect((await rankWalkingPairs([a, b], origin, destination))[0].pair).toBe(
-    a.pair,
-  );
+  expect((await rankWalkingPairs([a, b], origin, destination))[0].pair).toBe(a.pair);
 });
 it('deduplicates Goong bike requests and handles provider failures', async () => {
   const fetchMock = jest
@@ -85,4 +80,57 @@ it('deduplicates Goong bike requests and handles provider failures', async () =>
     origin: '10,106',
     destination: '11,106',
   });
+});
+
+it('shares both directed legs across concurrent searches and preview, then refreshes after expiry', async () => {
+  const fetchMock = jest
+    .spyOn(global, 'fetch')
+    .mockImplementation(
+      async () =>
+        new Response(
+          JSON.stringify({
+            routes: [
+              {
+                legs: [{ distance: { value: 350 } }],
+                overview_polyline: { points: 'abcd' },
+              },
+            ],
+          }),
+        ),
+    );
+  const service = new WalkingService({ get: () => 'test-key' } as never);
+  const clock = jest.spyOn(Date, 'now').mockReturnValue(1000);
+  const search = () => rankWalkingPairs([a], origin, destination, service.session());
+  await Promise.all([search(), search()]);
+  expect(fetchMock).toHaveBeenCalledTimes(2);
+  const preview = await search();
+  expect(preview[0].score).toBe(700);
+  expect(fetchMock).toHaveBeenCalledTimes(2);
+  await service.session()(a.pair.pickup, origin);
+  expect(fetchMock).toHaveBeenCalledTimes(3);
+  clock.mockReturnValue(301000);
+  await search();
+  expect(fetchMock).toHaveBeenCalledTimes(5);
+});
+
+it('retries unavailable directions in a new session', async () => {
+  const fetchMock = jest
+    .spyOn(global, 'fetch')
+    .mockRejectedValueOnce(new Error('offline'))
+    .mockResolvedValueOnce(
+      new Response(
+        JSON.stringify({
+          routes: [
+            {
+              legs: [{ distance: { value: 125 } }],
+              overview_polyline: { points: 'abcd' },
+            },
+          ],
+        }),
+      ),
+    );
+  const service = new WalkingService({ get: () => 'test-key' } as never);
+  expect(await service.session()(origin, destination)).toBeUndefined();
+  expect((await service.session()(origin, destination))?.meters).toBe(125);
+  expect(fetchMock).toHaveBeenCalledTimes(2);
 });

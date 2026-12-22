@@ -1,3 +1,4 @@
+import { MATCHING } from '../../../../core/route-matching.config';
 import { Injectable } from '@nestjs/common';
 import { DataSource } from 'typeorm';
 import { SearchTripsInput } from '../../dto/search-trips.input';
@@ -66,10 +67,13 @@ export class TripRouteCandidatesService {
       ), measures AS (
         SELECT e.*, ST_Length(e.edge) AS edge_length,
                COALESCE(SUM(ST_Length(e.edge)) OVER (PARTITION BY e.trip_leg_id ORDER BY e.edge_index ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING),0) AS prefix_length,
-               ST_Length(e.geometry) AS total_length
+               ST_Length(e.geometry) AS total_length,
+               SUM(ST_Length(e.edge::geography)) OVER (PARTITION BY e.trip_leg_id ORDER BY e.edge_index)
+                 AS edge_end_meters
         FROM edges e
       ), projected AS (
         SELECT m.trip_id,m.trip_leg_id,m.sequence_order,m.edge_index,q.kind,
+               m.edge_end_meters - ST_Distance(ST_EndPoint(m.edge)::geography,ST_ClosestPoint(m.edge,q.point)::geography) AS along_meters,
                ST_ClosestPoint(m.edge,q.point) AS snapped,
                round(((m.prefix_length+ST_LineLocatePoint(m.edge,q.point)*m.edge_length)/NULLIF(m.total_length,0))::numeric,9) AS fraction,
                ST_Distance(q.point::geography,ST_ClosestPoint(m.edge,q.point)::geography) AS distance_meters,
@@ -84,15 +88,31 @@ export class TripRouteCandidatesService {
           lag(distance_meters) OVER (PARTITION BY trip_id,trip_leg_id,kind ORDER BY edge_index) AS previous_distance,
           lead(distance_meters) OVER (PARTITION BY trip_id,trip_leg_id,kind ORDER BY edge_index) AS next_distance
         FROM projected x
+      ), nearby AS (
+        -- Keep the original local minima. Also try one reproducible edge projection
+        -- on each side of the closest point, never adding arbitrary off-route pins.
+        SELECT x.*, along_meters - first_value(along_meters) OVER closest AS delta_meters,
+               first_value(distance_meters) OVER closest AS closest_meters
+        FROM ranked x WHERE fraction IS NOT NULL AND distance_meters <= radius
+        WINDOW closest AS (PARTITION BY trip_leg_id,kind ORDER BY distance_meters,edge_index)
+      ), alternatives AS (
+        SELECT x.*, row_number() OVER (
+          PARTITION BY trip_leg_id,kind,sign(delta_meters)
+          ORDER BY CASE WHEN abs(delta_meters) BETWEEN $17::float8 AND $18::float8 THEN abs(abs(delta_meters)-$19::float8) END,
+                   distance_meters,edge_index
+        ) AS neighbor_rank
+        FROM nearby x
       ), projected_positions AS (
         SELECT DISTINCT ON (trip_id,kind,trip_leg_id,fraction)
                trip_id,trip_leg_id,sequence_order,kind,snapped,
                 fraction,distance_meters,edge_heading,
                NULL::uuid AS stop_id,NULL::text AS meeting_label,NULL::timestamptz AS arrival_at,
                planned_departure_time + duration_seconds * fraction * interval '1 second' AS planned_at
-        FROM ranked x WHERE x.fraction IS NOT NULL AND x.distance_meters<=x.radius
-          AND (x.previous_distance IS NULL OR x.distance_meters<=x.previous_distance+0.001)
-          AND (x.next_distance IS NULL OR x.distance_meters<=x.next_distance+0.001)
+        FROM alternatives x WHERE (
+            ((x.previous_distance IS NULL OR x.distance_meters<=x.previous_distance+0.001)
+             AND (x.next_distance IS NULL OR x.distance_meters<=x.next_distance+0.001))
+            OR (x.closest_meters>=$20::float8 AND abs(x.delta_meters) BETWEEN $17::float8 AND $18::float8 AND x.neighbor_rank=1)
+          )
           AND NOT (x.kind='pickup' AND x.fraction=1 AND EXISTS (
             SELECT 1 FROM trip_legs next_leg WHERE next_leg.trip_id=x.trip_id AND next_leg.sequence_order=x.sequence_order+1))
           AND NOT (x.kind='dropoff' AND x.fraction=0 AND EXISTS (
@@ -134,12 +154,14 @@ export class TripRouteCandidatesService {
         AND ($13::uuid IS NOT NULL OR EXISTS (SELECT 1 FROM eligible_legs eligible
           WHERE eligible.trip_id=p.trip_id AND eligible.booking_point_policy='PUBLISHED_STOPS_V1') OR (
           cos(ST_Azimuth(p.snapped::geography,d.snapped::geography) - heading.azimuth) > 1e-9
-          AND (cos(p.edge_heading - heading.azimuth) >= -0.5
-            OR cos(d.edge_heading - heading.azimuth) >= -0.5)
+          AND (cos(p.edge_heading - heading.azimuth) >= cos(radians($21::float8)) - 1e-12
+            OR cos(d.edge_heading - heading.azimuth) >= cos(radians($21::float8)) - 1e-12)
         ))
       ORDER BY p.distance_meters+d.distance_meters,p.planned_at,p.trip_id,p.sequence_order,p.fraction,d.sequence_order,d.fraction
-      LIMIT 100 OFFSET $12::int
-    `, [input.origin.longitude,input.origin.latitude,input.destination.longitude,input.destination.latitude,pickupRadiusMeters,dropoffRadiusMeters,windowStart,windowEnd,input.vehicleType ?? null,new Date(horizon.start),new Date(horizon.end),offset,tripId ?? null,passengerId ?? null,BookingStatus.CONFIRMED,BookingStatus.PENDING]);
+      LIMIT LEAST($23::int, GREATEST(0,$22::int-$12::int)) OFFSET $12::int
+    `, [input.origin.longitude,input.origin.latitude,input.destination.longitude,input.destination.latitude,pickupRadiusMeters,dropoffRadiusMeters,windowStart,windowEnd,input.vehicleType ?? null,new Date(horizon.start),new Date(horizon.end),offset,tripId ?? null,passengerId ?? null,BookingStatus.CONFIRMED,BookingStatus.PENDING,
+      MATCHING.searchNeighborMinMeters, MATCHING.searchNeighborMaxMeters, MATCHING.searchNeighborTargetMeters,
+      MATCHING.searchAccessThresholdMeters, MATCHING.searchHeadingToleranceDegrees, MATCHING.searchScanLimit, MATCHING.pageSize]);
     return rows.map((row: any) => ({
       tripId: row.trip_id,
       pickup: { tripLegId: row.pickup_leg_id, sequenceOrder: Number(row.pickup_seq), fraction: Number(row.pickup_fraction).toFixed(9), longitude: Number(row.pickup_lng), latitude: Number(row.pickup_lat), distanceMeters: Number(row.pickup_distance), plannedAt: new Date(row.pickup_at), stopId: row.pickup_stop_id ?? undefined, meetingLabel: row.pickup_meeting_label ?? undefined, arrivalAt: row.pickup_arrival_at ? new Date(row.pickup_arrival_at) : undefined },

@@ -1,3 +1,4 @@
+import { MATCHING } from '../../../../core/route-matching.config';
 import { availableWithPriority } from '../../engines/recurring-priority.engine';
 import { attachRecurringTripTags } from '../recurring/recurring-trip-tags';
 import { readRecurringPriority } from '../recurring/recurring-priority-data';
@@ -25,9 +26,9 @@ export class TripSearchService {
     const requestedAt = new Date(input.departureTime);
     assertTripHorizon(requestedAt, now);
     const settings = await this.settingsService.getAppSettings();
-    const pickupRadius = Math.min((input.maxPickupRadiusKm ?? settings.defaultSearchRadiusMeters / 1000) * 1000, 5000);
-    const dropoffRadius = Math.min((input.maxDropoffRadiusKm ?? settings.defaultSearchRadiusMeters / 1000) * 1000, 5000);
-    const windowMs = (input.timeWindowMinutes ?? settings.defaultSearchTimeWindowMinutes) * 60000;
+    const pickupRadius = Math.min((input.maxPickupRadiusKm ?? settings.defaultSearchRadiusMeters / 1000) * 1000, settings.maxSearchRadiusMeters);
+    const dropoffRadius = Math.min((input.maxDropoffRadiusKm ?? settings.defaultSearchRadiusMeters / 1000) * 1000, settings.maxSearchRadiusMeters);
+    const windowMs = Math.min(input.timeWindowMinutes ?? settings.defaultSearchTimeWindowMinutes, MATCHING.maxSearchTimeWindowMinutes) * 60000;
     const windowStart = new Date(Math.max(now, requestedAt.getTime() - windowMs));
     const windowEnd = new Date(Math.min(tripHorizon(now).end - 1, requestedAt.getTime() + windowMs));
     if (windowStart > windowEnd) return [];
@@ -36,7 +37,7 @@ export class TripSearchService {
     const intervals = new Map<string, ReturnType<typeof buildLegSpans>>();
     let offset = 0;
     // Bound work for a public search while allowing full first pages to be skipped.
-    while (groups.size < 100 && offset < 1000) {
+    while (groups.size < settings.searchTripLimit && offset < MATCHING.searchScanLimit) {
       const pairs = await this.candidates.findCandidates(input, pickupRadius, dropoffRadius, windowStart, windowEnd, offset, undefined, passengerId);
       if (!pairs.length) break;
       offset += pairs.length;
@@ -52,7 +53,7 @@ export class TripSearchService {
       const byTrip = new Map(trips.map(trip => [trip.id, trip]));
       for (const pair of pairs) {
       const group=groups.get(pair.tripId)??[];
-      if (group.length>=21 || (!group.length && groups.size>=100)) continue;
+      if (group.length>=MATCHING.searchPairLimit || (!group.length && groups.size>=settings.searchTripLimit)) continue;
       const trip = byTrip.get(pair.tripId);
       if (!trip) continue;
       const tripLegs = legs.filter(leg => leg.tripId === pair.tripId);
@@ -65,7 +66,7 @@ export class TripSearchService {
       group.push({pair,trip,spans,available,protectedSeats:minimumAvailableSeats(trip.totalSeatsOffered,spans,confirmed)-available});
       groups.set(pair.tripId,group);
       }
-      if (pairs.length < 100) break;
+      if (pairs.length < MATCHING.pageSize) break;
     }
     const route=this.walking?.session();
     const ranked=await Promise.all([...groups.values()].map(group=>rankWalkingPairs(group,input.origin,input.destination,route)));
