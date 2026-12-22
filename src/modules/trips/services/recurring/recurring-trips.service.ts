@@ -1,3 +1,4 @@
+import { withMeetingPolicy } from '../publication/meeting-policy';
 import { IsNull } from "typeorm";
 import { assertConductAllowed, CONDUCT_POINTS_EXHAUSTED } from '../../../conduct/conduct-gate';
 import { resolvePublicationFeePolicy, DRIVER_FEE_BALANCE_EXHAUSTED } from '../../../driver-fees/driver-fee-ledger';
@@ -173,7 +174,7 @@ export class RecurringTripsService {
       : undefined;
     const prepared = await this.publication.prepare(
       ownerId,
-      input.trip,
+      withMeetingPolicy(input.trip),
       existing?.prepared,
     );
     // No driver profile/KYC/media projection is stored in the reusable template.
