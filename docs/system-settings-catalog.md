@@ -31,7 +31,7 @@ The passenger assistant reads the effective platform fee, default and maximum se
 
 Recurring template previews/publication revalidate the saved price, actual rest waits and original A-B corridor against current settings. Different policy snapshots alone do not invalidate a template. New templates retain server-owned baseline geometry; tightening a legacy template's corridor without baseline evidence requires route reconfirmation. Existing published trips retain their saved prices, schedules and snapshots. Metadata-only edits reuse saved route geometry.
 
-`maxSearchRadiusMeters = 5000` is a fixed response field and safety ceiling. It is not stored and cannot be updated by an administrator.
+`maxSearchRadiusMeters` is a read-only safety ceiling of 5 km.
 
 ## Active-trip settings implemented in slice 1 (development acceptance)
 
@@ -129,3 +129,11 @@ The typed GraphQL field `repeatPassengerDiscountMaxPercent` uses the internal ke
 ### Booking pickup surcharge
 
 `booking_pickup_surcharge_vnd` stores a whole-VND amount, seeded at 2,000 without overwriting existing values. The typed setting is `bookingPickupSurchargeVnd` and accepts integers from 0 through 2147483647. New passenger-confirmed bookings on verified-boarding trips snapshot the accepted amount. Include it in wallet quotes and the payable after verified boarding. Credit the full surcharge to the driver outside the platform fee and trip discount. Existing bookings and automatic recurring enrollments without surcharge consent retain zero.
+
+## Route matching
+
+Admin Web exposes the three search controls above (default radius, pickup window and best-match radius) and the result cap below. All four live in system_settings. Sampling, heading tolerance, scanning, provider budgets and cache policy are maintained in [Backend configuration](../src/core/route-matching.config.ts).
+
+| GraphQL | DB key | Default | Range |
+|---|---|---:|---|
+| `searchTripLimit` | `trip.search_trip_limit` | 100 | 1–100 |
