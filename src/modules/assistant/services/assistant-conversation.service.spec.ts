@@ -134,9 +134,9 @@ describe('AssistantConversationService', () => {
     const publicationDraft = { values: { 'diem di': 'Công viên Gia Định' } };
     Object.assign(session, { publicationDraft });
     const restStop = await service.send('user', {
-      conversationId: session.id, messageId: 'rest-stop', text: 'Tôi muốn thêm điểm nghỉ',
+      conversationId: session.id, messageId: 'rest-stop', text: 'Tôi muốn thêm điểm dừng',
     });
-    expect(restStop.reply).toContain('bản xem trước để chọn điểm nghỉ');
+    expect(restStop.reply).toContain('bản xem trước để chọn điểm dừng');
     expect(session).toMatchObject({ publicationDraft });
     const ambiguousProfile = await service.send('user', {
       conversationId: session.id, messageId: 'profile', text: 'Cho tôi xem hồ sơ của tôi',

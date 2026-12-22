@@ -18,7 +18,7 @@ export class TripRoutingService {
   ): Promise<ComputedTripRoute> {
     if (!Array.isArray(waypoints) || waypoints.length > MAX_TRIP_WAYPOINTS)
       throw new BadRequestException(
-        "Mỗi chuyến chỉ được thêm tối đa 5 điểm dừng nghỉ.",
+        "Mỗi chuyến chỉ được thêm tối đa 5 điểm dừng.",
       );
     const stops = [origin, ...waypoints, destination];
     for (let i = 0; i < stops.length; i++) {
@@ -40,49 +40,39 @@ export class TripRoutingService {
           "Hai điểm liên tiếp không được trùng nhau.",
         );
     }
-    const legs: RouteLegData[] = new Array(stops.length - 1);
-    let next = 0;
-    const worker = async () => {
-      while (next < legs.length) {
-        const sequenceOrder = next++;
-        const route = await this.routing.computeRoute(
-          stops[sequenceOrder],
-          stops[sequenceOrder + 1],
-          true,
-        );
-        if (
-          !route.points ||
-          route.points.length < 2 ||
-          !Number.isFinite(route.distanceMeters) ||
-          route.distanceMeters <= 0 ||
-          !Number.isFinite(route.durationSeconds) ||
-          route.durationSeconds <= 0 ||
-          route.points.some(
-            (p) =>
-              !Number.isFinite(p.latitude) ||
-              !Number.isFinite(p.longitude) ||
-              Math.abs(p.latitude) > 90 ||
-              Math.abs(p.longitude) > 180,
-          )
+    let legs: RouteLegData[];
+    if (waypoints.length) {
+      legs = await this.routing.computeOrderedLegs(stops);
+    } else {
+      const {
+        distanceMeters,
+        durationSeconds,
+        polyline,
+        points = [],
+      } = await this.routing.computeRoute(origin, destination, true);
+      legs = [
+        { sequenceOrder: 0, distanceMeters, durationSeconds, polyline, points },
+      ];
+    }
+    for (const route of legs) {
+      if (
+        !route.points ||
+        route.points.length < 2 ||
+        !Number.isFinite(route.distanceMeters) ||
+        route.distanceMeters <= 0 ||
+        !Number.isFinite(route.durationSeconds) ||
+        route.durationSeconds <= 0 ||
+        route.points.some(
+          (p) =>
+            !Number.isFinite(p.latitude) ||
+            !Number.isFinite(p.longitude) ||
+            Math.abs(p.latitude) > 90 ||
+            Math.abs(p.longitude) > 180,
         )
-          throw new ServiceUnavailableException(
-            "Không thể tính lộ trình qua điểm dừng. Vui lòng thử lại.",
-          );
-        legs[sequenceOrder] = {
-          sequenceOrder,
-          distanceMeters: route.distanceMeters,
-          durationSeconds: route.durationSeconds,
-          polyline: route.polyline,
-          points: route.points,
-        };
-      }
-    };
-    try {
-      await Promise.all([worker(), worker()]);
-    } catch {
-      throw new ServiceUnavailableException(
-        "Không thể tính lộ trình qua điểm dừng. Vui lòng thử lại.",
-      );
+      )
+        throw new ServiceUnavailableException(
+          "Không thể tính lộ trình qua điểm dừng. Vui lòng thử lại.",
+        );
     }
     const points: LatLngInput[] = [];
     for (const leg of legs) {

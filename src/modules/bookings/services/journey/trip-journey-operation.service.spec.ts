@@ -24,12 +24,12 @@ it("keeps the rest pending until arrival and the full rest interval are confirme
     {} as never,
   );
 
-  await expect(service.complete("driver", "trip")).rejects.toThrow("Cần hoàn tất các điểm đón/trả/nghỉ trước.");
-  await expect(service.rest("driver", "trip", "rest", true)).rejects.toThrow("Chưa hết thời gian nghỉ");
+  await expect(service.complete("driver", "trip")).rejects.toThrow("Cần hoàn tất các điểm đón/trả/dừng trước.");
+  await expect(service.rest("driver", "trip", "rest", true)).rejects.toThrow("Chưa hết thời gian dừng");
   expect(writes).toEqual([]);
   await service.rest("driver", "trip", "rest", false);
   now = new Date(arrival.getTime() + 59000);
-  await expect(service.rest("driver", "trip", "rest", true)).rejects.toThrow("Chưa hết thời gian nghỉ");
+  await expect(service.rest("driver", "trip", "rest", true)).rejects.toThrow("Chưa hết thời gian dừng");
   now = new Date(arrival.getTime() + 60000);
   await service.rest("driver", "trip", "rest", true);
   expect(writes).toEqual(["REST_ARRIVE", "REST_DEPART"]);

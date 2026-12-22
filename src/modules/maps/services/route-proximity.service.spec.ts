@@ -9,6 +9,13 @@ const line = {
 const query = jest.fn();
 const service = new RouteProximityService({ query } as any);
 beforeEach(() => query.mockReset());
+it('skips corridor checks at zero while still rejecting invalid coordinates', async () => {
+  expect(await service.buildAllowedArea(line, 0)).toBe('');
+  await service.validateWaypoints(line, [{ latitude: 40, longitude: 106 }], 0);
+  await expect(service.validateWaypoints(line, [{ latitude: 91, longitude: 106 }], 0))
+    .rejects.toThrow('Vị trí điểm dừng không hợp lệ');
+  expect(query).not.toHaveBeenCalled();
+});
 it('validates five points in one parameterized query against the original line', async () => {
   query.mockResolvedValue(
     Array.from({ length: 5 }, (_, index) => ({ index, distance: 1000, valid: true })),

@@ -22,7 +22,7 @@ const questions: Record<AssistantField, string> = {
 const assistantHelp = [
   'Mình là trợ lý RouteShare. Bạn có thể nhắn bằng tiếng Việt như đang trò chuyện bình thường.',
   '• Nếu bạn là hành khách, mình có thể tìm chuyến theo điểm đón, điểm đến, ngày giờ và số ghế, rồi hướng dẫn bạn xem lại và đặt chỗ.',
-  '• Nếu bạn là tài xế, mình có thể kiểm tra hồ sơ và xe đã duyệt, giúp bạn soạn chuyến lẻ, thêm điểm nghỉ và xem lộ trình trước khi bạn xác nhận đăng.',
+  '• Nếu bạn là tài xế, mình có thể kiểm tra hồ sơ và xe đã duyệt, giúp bạn soạn chuyến lẻ, thêm điểm dừng và xem lộ trình trước khi bạn xác nhận đăng.',
   '• Mình cũng có thể giải thích cách tính phí, hướng dẫn dùng app, hoặc tra cứu chuyến sắp tới và lịch sử sau khi bạn đồng ý.',
   'Bạn có thể bắt đầu bằng “Tìm hai ghế đi Biên Hòa sáng mai” hoặc “Tôi muốn đăng một chuyến đi Đà Lạt”.',
 ].join('\n\n');
@@ -206,12 +206,12 @@ export class AssistantConversationService {
         : appHelp(text) ?? (text ? await this.policy.answer(text) : undefined);
       const reopenDraft = /\b(?:xem|mo|hien thi)\b.*\b(?:nhap|xem truoc)\b/.test(normalized);
       if (addsStop) {
-        userText = `Thêm điểm nghỉ: ${input.publicationStop.stopName}`;
+        userText = `Thêm điểm dừng: ${input.publicationStop.stopName}`;
         const draft = session.publicationDraft;
         if (!draft || session.publicationPreview?.id !== input.publicationPreviewId) {
-          reply = 'Bản xem trước đã thay đổi. Bạn mở lại bản nháp trước khi thêm điểm nghỉ nhé.';
+          reply = 'Bản xem trước đã thay đổi. Bạn mở lại bản nháp trước khi thêm điểm dừng nhé.';
         } else if ((draft.waypoints?.length ?? 0) >= 5) {
-          reply = 'Mỗi chuyến có tối đa 5 điểm nghỉ.';
+          reply = 'Mỗi chuyến có tối đa 5 điểm dừng.';
         } else {
           const updated = { ...draft, waypoints: [...(draft.waypoints ?? []), input.publicationStop] };
           const result = await this.publication.collect(owner, updated, {});
@@ -226,7 +226,7 @@ export class AssistantConversationService {
       } else if (session.publicationDraft && /\b(?:them|chen|doi|tao|co) (?:mot )?(?:diem|tram|cho) (?:dung(?: nghi)?|nghi)\b/.test(normalized) &&
           !/\bkhong (?:muon |can |co |du dinh )?(?:them|chen|doi|tao|(?:diem|tram|cho) (?:dung|nghi))\b/.test(normalized)) {
         if (this.publication) reply = await this.collectPublication(owner, session, '', {});
-        else reply = 'Bạn có thể mở lại bản xem trước để chọn điểm nghỉ.';
+        else reply = 'Bạn có thể mở lại bản xem trước để chọn điểm dừng.';
       } else if (vehicleRead) {
         this.clearSearch(session);
         reply = (await this.driverRead.answer(owner, 'VEHICLES')).reply;

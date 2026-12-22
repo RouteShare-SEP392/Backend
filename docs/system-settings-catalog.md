@@ -27,7 +27,7 @@ The passenger assistant reads the effective platform fee, default and maximum se
 | `tripScheduleChangeToleranceMinutes` | `trip.schedule_change_tolerance_minutes` | 30 min | nonnegative integer within GraphQL Int range | published-trip cumulative schedule edits and impact previews; admin policy panel |
 | `minDepartureLeadMinutes` | `min_departure_lead_minutes` | 15 min | integer from 1 to 1,440 | trip creation minimum lead time; recurring today/next-week selection uses this same threshold |
 | `maxStopWaitMinutes` | `trip.max_stop_wait_minutes` | 30 min | integer from 1 to 1,440 | trip preview/creation and persisted stop-wait snapshot |
-| `maxWaypointDistanceMeters` | `trip.max_waypoint_distance_meters` | 1,000 m | integer from 100 to 5,000 | baseline waypoint/rest-stop validation and previews |
+| `maxWaypointDistanceMeters` | `trip.max_waypoint_distance_meters` | 1,000 m | 0 or integer from 100 to 5,000 | 0 disables the baseline distance limit; positive values constrain rest stops in previews and publication |
 
 Recurring template previews/publication revalidate the saved price, actual rest waits and original A-B corridor against current settings. Different policy snapshots alone do not invalidate a template. New templates retain server-owned baseline geometry; tightening a legacy template's corridor without baseline evidence requires route reconfirmation. Existing published trips retain their saved prices, schedules and snapshots. Metadata-only edits reuse saved route geometry.
 

@@ -9,7 +9,7 @@ import { TripBaselineView } from './dto/trip-baseline.dto';
 @UseGuards(GqlJwtGuard)
 export class TripBaselineResolver {
   constructor(private readonly baseline: TripBaselineService) {}
-  @Query(() => TripBaselineView, { description: 'Chuẩn bị tuyến gốc để chọn điểm nghỉ' })
+  @Query(() => TripBaselineView, { description: 'Chuẩn bị tuyến gốc để chọn điểm dừng' })
   prepareTripBaseline(
     @CurrentUser('id') userId: string,
     @Args('input') input: PrepareTripBaselineInput,
@@ -17,7 +17,7 @@ export class TripBaselineResolver {
     return this.baseline.prepare(userId, input);
   }
   @Query(() => TripBaselineView, {
-    description: 'Lấy tuyến đã xác nhận và giới hạn điểm nghỉ hiện tại',
+    description: 'Lấy tuyến đã xác nhận và giới hạn điểm dừng hiện tại',
   })
   tripBaseline(
     @CurrentUser('id') userId: string,

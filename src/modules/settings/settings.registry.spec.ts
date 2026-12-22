@@ -83,7 +83,7 @@ it.each(["99", "5001", "1.5", "", "NaN"])(
     ).toThrow();
   },
 );
-it.each(["100", "1000", "5000"])("accepts waypoint distance %s", (value) => {
+it.each(["0", "100", "1000", "5000"])("accepts waypoint distance %s", (value) => {
   expect(
     resolveSettings([
       { settingKey: "trip.max_waypoint_distance_meters", settingValue: value },

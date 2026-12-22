@@ -1,4 +1,4 @@
-import { decodePolyline } from "../utils/polyline";
+import { decodePolyline, encodePolyline } from "../utils/polyline";
 import {
   Injectable,
   Logger,
@@ -7,7 +7,7 @@ import {
 import { ConfigService } from "@nestjs/config";
 import { RedisService } from "../../../core/redis/redis.service";
 import { LatLngInput } from "../dto/lat-lng.input";
-import { ComputedRoute } from "../dto/route-result.dto";
+import { ComputedRoute, RouteLegData } from "../dto/route-result.dto";
 
 interface GoongDirectionStep {
   polyline?: { points: string };
@@ -82,6 +82,63 @@ export class RoutingService {
     return result;
   }
 
+  async computeOrderedLegs(
+    stops: readonly LatLngInput[],
+  ): Promise<RouteLegData[]> {
+    const coordinates = stops.map((p) => p.latitude + "," + p.longitude);
+    const key = "route:goong:ordered:v1:car:" + coordinates.join(";");
+    const cached = await this.redisService.getJson<RouteLegData[]>(key);
+    if (cached?.length === stops.length - 1) return cached;
+    if (!this.goongApiKey)
+      throw new ServiceUnavailableException("Chưa cấu hình dịch vụ lộ trình.");
+    const query = new URLSearchParams({
+      origin: coordinates[0],
+      destination: coordinates.slice(1).join(";"),
+      vehicle: "car",
+      api_key: this.goongApiKey,
+    });
+    let result: RouteLegData[];
+    try {
+      const response = await fetch(
+        "https://rsapi.goong.io/Direction?" + query,
+        { signal: AbortSignal.timeout(15000) },
+      );
+      if (!response.ok) throw new Error();
+      const data: GoongDirectionResponse = await response.json();
+      const legs = data.routes?.[0]?.legs;
+      if (!Array.isArray(legs) || legs.length !== stops.length - 1)
+        throw new Error();
+      result = legs.map((leg, sequenceOrder) => {
+        const distanceMeters = leg.distance.value;
+        const durationSeconds = leg.duration.value;
+        if (
+          !Number.isFinite(distanceMeters) ||
+          distanceMeters <= 0 ||
+          !Number.isFinite(durationSeconds) ||
+          durationSeconds <= 0 ||
+          !leg.steps?.length ||
+          leg.steps.some((step) => !step.polyline?.points)
+        )
+          throw new Error();
+        const points = this.mergeStepPolylines(leg);
+        if (points.length < 2) throw new Error();
+        return {
+          sequenceOrder,
+          distanceMeters,
+          durationSeconds,
+          points,
+          polyline: encodePolyline(points),
+        };
+      });
+    } catch {
+      throw new ServiceUnavailableException(
+        "Không thể tính lộ trình qua điểm dừng. Vui lòng thử lại.",
+      );
+    }
+    await this.redisService.setJson(key, result, ROUTE_CACHE_TTL);
+    return result;
+  }
+
   private async tryGoongRoute(
     origin: LatLngInput,
     destination: LatLngInput,
@@ -90,16 +147,20 @@ export class RoutingService {
     const destinationParam = `${destination.latitude},${destination.longitude}`;
     const query = `origin=${originParam}&destination=${destinationParam}&vehicle=car&api_key=${this.goongApiKey}`;
     // Log only the endpoint path: the full URL carries the Goong api_key.
-    const endpoints = ['/v2/direction', '/Direction'];
+    const endpoints = ["/v2/direction", "/Direction"];
 
     try {
       let data: GoongDirectionResponse | null = null;
       for (const endpoint of endpoints) {
         const url = `https://rsapi.goong.io${endpoint}?${query}`;
         try {
-          const response = await fetch(url, { signal: AbortSignal.timeout(15000) });
+          const response = await fetch(url, {
+            signal: AbortSignal.timeout(15000),
+          });
           if (!response.ok) {
-            this.logger.warn(`Goong Direction HTTP ${response.status} (${endpoint})`);
+            this.logger.warn(
+              `Goong Direction HTTP ${response.status} (${endpoint})`,
+            );
             continue;
           }
           const parsed = (await response.json()) as GoongDirectionResponse;
@@ -108,7 +169,9 @@ export class RoutingService {
             break;
           }
         } catch (err: any) {
-          this.logger.warn(`Goong Direction request failed (${endpoint}): ${err?.message ?? err}`);
+          this.logger.warn(
+            `Goong Direction request failed (${endpoint}): ${err?.message ?? err}`,
+          );
         }
       }
       if (!data) return null;
