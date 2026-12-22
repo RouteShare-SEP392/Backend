@@ -53,7 +53,7 @@ it("blocks stale, inaccurate or wrong-occurrence GPS", () => {
 
 it.each([
   ["PICKUP", "điểm đón", "ARRIVE_PICKUP"],
-  ["REST", "điểm nghỉ", "ARRIVE_REST"],
+  ["REST", "điểm dừng", "ARRIVE_REST"],
 ])(
   "requires a nearby confirmation at %s and warns if the driver passes it",
   (type, label, action) => {

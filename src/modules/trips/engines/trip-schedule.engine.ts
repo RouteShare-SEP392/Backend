@@ -10,9 +10,9 @@ export interface TripScheduleResult {
   totalDurationMinutes: number;
 }
 /**
- * Lịch của các mốc tài xế đăng: xuất phát -> điểm nghỉ -> đích.
- * Mỗi chặng bắt đầu từ giờ RỜI mốc trước, nên thời gian nghỉ tự truyền
- * vào ETA của mọi mốc phía sau. Không cộng thời gian nghỉ lần thứ hai.
+ * Lịch của các mốc tài xế đăng: xuất phát -> điểm dừng -> đích.
+ * Mỗi chặng bắt đầu từ giờ RỜI mốc trước, nên thời gian dừng tự truyền
+ * vào ETA của mọi mốc phía sau. Không cộng thời gian dừng lần thứ hai.
  * Giờ rời do tài xế chọn được giữ nguyên; sai giới hạn thì từ chối,
  * không âm thầm sửa giờ hẹn. Bỏ qua giờ rời nghĩa là đi tiếp ngay lúc đến.
  * Đây là lịch dự kiến, không phải cam kết ETA giao thông thời gian thực.

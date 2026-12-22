@@ -116,7 +116,7 @@ export class TripBaselineService {
       };
     } catch (error) {
       if (error instanceof HttpException) throw error;
-      throw new ServiceUnavailableException('Không thể tải vùng chọn điểm nghỉ. Vui lòng thử lại.');
+      throw new ServiceUnavailableException('Không thể tải vùng chọn điểm dừng. Vui lòng thử lại.');
     }
   }
   async prepare(userId: string, input: PrepareTripBaselineInput): Promise<TripBaselineView> {

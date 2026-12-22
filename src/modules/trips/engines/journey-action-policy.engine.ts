@@ -42,7 +42,7 @@ export function journeyActionPolicy(
   if (passedPendingStop(next, position, policy.activeProximityMeters)) {
     const stop =
       next.type === "REST"
-        ? "điểm nghỉ"
+        ? "điểm dừng"
         : next.type === "PICKUP"
           ? "điểm đón"
           : "điểm trả";
@@ -74,7 +74,7 @@ export function journeyActionPolicy(
     if (!next.restArrivedAt) result.allowedActions = ["ARRIVE_REST"];
     else if (next.restDepartureAt && now >= new Date(next.restDepartureAt))
       result.allowedActions = ["DEPART_REST"];
-    else result.actionBlockedReason = "Đang nghỉ theo thời gian đã đăng.";
+    else result.actionBlockedReason = "Đang dừng theo thời gian đã đăng.";
   }
   if (next.type === "DESTINATION") result.allowedActions = ["COMPLETE"];
   return result;

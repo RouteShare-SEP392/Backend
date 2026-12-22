@@ -79,13 +79,13 @@ it('collects a single-trip draft in one message and requires selection of both r
     origin: expect.objectContaining({ stopName: 'FPT' }),
     destination: expect.objectContaining({ stopName: 'Biên Hòa' }),
   }));
-  draft.waypoints = [{ stopName: 'Điểm nghỉ', stopAddress: 'Điểm nghỉ', latitude: 10.9, longitude: 106.8 }];
+  draft.waypoints = [{ stopName: 'Điểm dừng', stopAddress: 'Điểm dừng', latitude: 10.9, longitude: 106.8 }];
   const updated = await service.collect('owner', draft, {});
   expect(prepare).toHaveBeenCalledWith('owner', expect.objectContaining({ origin: { latitude: 10.8, longitude: 106.7 } }));
   expect(prepareTripForConfirmation).toHaveBeenLastCalledWith('owner', expect.objectContaining({
     baselineRouteId: 'owner-baseline', waypoints: draft.waypoints,
   }));
-  expect(updated.preview.waypoints).toEqual([{ label: 'Điểm nghỉ', latitude: 10.9, longitude: 106.8 }]);
+  expect(updated.preview.waypoints).toEqual([{ label: 'Điểm dừng', latitude: 10.9, longitude: 106.8 }]);
 });
 
 it('rejects draft collection without active approved vehicles and guards disabled assistant config', async () => {

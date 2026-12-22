@@ -103,7 +103,7 @@ export class TripPublicationService {
       );
     }
 
-    // Một snapshot chính sách cho toàn request: kiểm tra giá/giờ và lịch nghỉ
+    // Một snapshot chính sách cho toàn request: kiểm tra giá/giờ và lịch dừng
     // dùng cùng giá trị, kể cả khi admin cập nhật lúc đang gọi Directions.
     // Giới hạn được lưu trên chuyến; thay đổi admin không sửa lịch đã đăng.
     const settings = await this.settingsService.getAppSettings();
@@ -143,7 +143,7 @@ export class TripPublicationService {
       !savedBaseline
     )
       throw new BadRequestException(
-        "Vui lòng xác nhận tuyến trước khi thêm điểm nghỉ.",
+        "Vui lòng xác nhận tuyến trước khi thêm điểm dừng.",
       );
     const reference =
       input.baselineRouteId && !savedBaseline
@@ -462,11 +462,12 @@ export class TripPublicationService {
           settings.maxWaypointDistanceMeters,
         );
       else if (
-        settings.maxWaypointDistanceMeters <
-        prepared.settings.maxWaypointDistanceMeters
+        settings.maxWaypointDistanceMeters > 0 &&
+        (prepared.settings.maxWaypointDistanceMeters === 0 ||
+          settings.maxWaypointDistanceMeters < prepared.settings.maxWaypointDistanceMeters)
       )
         throw new BadRequestException(
-          "Giới hạn điểm nghỉ đã thay đổi. Vui lòng chỉnh mẫu và xác nhận lại tuyến gốc.",
+          "Giới hạn điểm dừng đã thay đổi. Vui lòng chỉnh mẫu và xác nhận lại tuyến gốc.",
         );
     }
     await this.scheduleService.lockResources(manager, driverId, [

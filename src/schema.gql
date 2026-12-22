@@ -1714,12 +1714,12 @@ type Query {
   placeDetail(placeId: String!): PlaceResult
   postTripSupportCatalog(bookingId: ID, tripId: ID): SupportCatalog!
 
-  """Chuẩn bị tuyến gốc để chọn điểm nghỉ"""
+  """Chuẩn bị tuyến gốc để chọn điểm dừng"""
   prepareTripBaseline(input: PrepareTripBaselineInput!): TripBaselineView!
   previewRecurringBatch(templateId: ID!): RecurringBatchPreview!
   previewTripChange(input: PreviewTripChangeInput!): TripChangePreview!
 
-  """Xem tuyến và lịch dự kiến qua các điểm dừng nghỉ"""
+  """Xem tuyến và lịch dự kiến qua các điểm dừng"""
   previewTripRoute(input: PreviewTripRouteInput!): TripRoutePreview!
   receivingBanks: [ReceivingBankDto!]!
   recurringEnrollment(enrollmentId: ID!): RecurringEnrollmentView!
@@ -1741,7 +1741,7 @@ type Query {
   searchTripsForPassenger(input: SearchTripsInput!): [TripSearchMatch!]!
   supportAssignableAdmins: [SupportAdmin!]!
 
-  """Lấy tuyến đã xác nhận và giới hạn điểm nghỉ hiện tại"""
+  """Lấy tuyến đã xác nhận và giới hạn điểm dừng hiện tại"""
   tripBaseline(baselineRouteId: ID!): TripBaselineView!
 
   """Chi tiết chuyến đi"""

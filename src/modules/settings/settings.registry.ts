@@ -218,7 +218,7 @@ export function resolveSettings(
           : NaN;
     if (
       !Number.isFinite(value) ||
-      value < rule.min ||
+      (value < rule.min && !(field === "maxWaypointDistanceMeters" && value === 0)) ||
       value > rule.max ||
       (rule.integer && !Number.isInteger(value)) ||
       (field === "repeatPassengerDiscountMaxPercent" && value % 5 !== 0) ||

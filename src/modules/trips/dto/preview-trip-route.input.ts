@@ -47,7 +47,7 @@ export class PreviewTripRouteInput {
   @Field(() => [LatLngInput], { nullable: true })
   @ValidateIf((_, v) => v !== undefined)
   @IsArray({ message: 'Danh sách điểm dừng không hợp lệ.' })
-  @ArrayMaxSize(5, { message: 'Tối đa 5 điểm dừng nghỉ.' })
+  @ArrayMaxSize(5, { message: 'Tối đa 5 điểm dừng.' })
   @ValidateNested({ each: true })
   @Type(() => LatLngInput)
   waypoints?: LatLngInput[];
