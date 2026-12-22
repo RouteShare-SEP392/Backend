@@ -1,3 +1,5 @@
+import { RoutingService } from "./routing.service";
+import { encodePolyline } from "../utils/polyline";
 import { TripRoutingService } from "./trip-routing.service";
 const a = { latitude: 10, longitude: 106 },
   b = { latitude: 11, longitude: 107 },
@@ -11,13 +13,17 @@ const leg = (from: typeof a, to: typeof a) => ({
   points: [from, to],
 });
 it("computes every ordered leg and aggregates without rounding per leg", async () => {
-  const computeRoute = jest.fn(async (from, to) => leg(from, to));
-  const service = new TripRoutingService({ computeRoute } as never);
+  const computeOrderedLegs = jest
+    .fn()
+    .mockResolvedValue(
+      [a, b].map((from, sequenceOrder) => ({
+        ...leg(from, [b, c][sequenceOrder]),
+        sequenceOrder,
+      })),
+    );
+  const service = new TripRoutingService({ computeOrderedLegs } as never);
   const result = await service.computeTripRoute(a, c, [b]);
-  expect(computeRoute.mock.calls).toEqual([
-    [a, b, true],
-    [b, c, true],
-  ]);
+  expect(computeOrderedLegs).toHaveBeenCalledWith([a, b, c]);
   expect(result.legs.map((l) => l.sequenceOrder)).toEqual([0, 1]);
   expect(result.distanceMeters).toBe(2002);
   expect(result.durationSeconds).toBe(250);
@@ -32,16 +38,13 @@ it("rejects missing geometry instead of joining endpoints with a straight line",
 });
 it("fails the whole route when any leg fails", async () => {
   const service = new TripRoutingService({
-    computeRoute: jest
-      .fn()
-      .mockResolvedValueOnce(leg(a, b))
-      .mockRejectedValueOnce(new Error("provider")),
+    computeOrderedLegs: jest.fn().mockRejectedValueOnce(new Error("provider")),
   } as never);
   await expect(service.computeTripRoute(a, c, [b])).rejects.toThrow();
 });
 it("preserves return visits rather than deleting repeated nonadjacent points", async () => {
   const service = new TripRoutingService({
-    computeRoute: jest.fn(async (from, to) => leg(from, to)),
+    computeOrderedLegs: jest.fn(async () => [leg(a, b), leg(b, a), leg(a, c)]),
   } as never);
   expect((await service.computeTripRoute(a, c, [b, a])).points).toEqual([
     a,
@@ -59,18 +62,79 @@ it("rejects adjacent equal points and more than five rest stops", async () => {
   ).rejects.toThrow();
   expect(computeRoute).not.toHaveBeenCalled();
 });
-it("uses at most two concurrent calls and preserves order on late responses", async () => {
-  let active = 0,
-    max = 0;
-  const computeRoute = jest.fn(async (from, to) => {
-    active++;
-    max = Math.max(max, active);
-    await new Promise((r) => setTimeout(r, from === a ? 15 : 1));
-    active--;
-    return leg(from, to);
+
+describe("Goong ordered directions", () => {
+  afterEach(() => {
+    jest.restoreAllMocks();
   });
-  const service = new TripRoutingService({ computeRoute } as never);
-  const result = await service.computeTripRoute(a, c, [b, a, b]);
-  expect(max).toBeLessThanOrEqual(2);
-  expect(result.legs.map((l) => l.points[0])).toEqual([a, b, a, b]);
+  function setup() {
+    const cache = new Map<string, unknown>();
+    const redis = {
+      getJson: jest.fn((key: string) => cache.get(key)),
+      setJson: jest.fn((key: string, value: unknown) => cache.set(key, value)),
+    };
+    const service = new TripRoutingService(
+      new RoutingService({ get: () => "test" } as never, redis as never),
+    );
+    const request = jest
+      .spyOn(global, "fetch")
+      .mockImplementation(async (url) => {
+        const query = new URL(String(url)).searchParams;
+        const points = [
+          query.get("origin")!,
+          ...query.get("destination")!.split(";"),
+        ].map((pair) => {
+          const [latitude, longitude] = pair.split(",").map(Number);
+          return { latitude, longitude };
+        });
+        return Response.json({
+          routes: [
+            {
+              legs: points.slice(1).map((end, i) => ({
+                distance: { value: 1001 },
+                duration: { value: 125 },
+                steps: [
+                  { polyline: { points: encodePolyline([points[i], end]) } },
+                ],
+              })),
+            },
+          ],
+        });
+      });
+    return { service, request, redis };
+  }
+  it("routes five stops once, reuses the preview and distinguishes manual order", async () => {
+    const { service, request, redis } = setup();
+    const stops = [b, a, c, b, a];
+    const route = await service.computeTripRoute(a, c, stops);
+    expect(route.points).toEqual([a, ...stops, c]);
+    expect(route.legs.map((l) => l.sequenceOrder)).toEqual([0, 1, 2, 3, 4, 5]);
+    expect(route.durationSeconds).toBe(750);
+    expect(route.distanceMeters).toBe(6006);
+    expect(redis.setJson).toHaveBeenCalledWith(
+      expect.any(String),
+      route.legs,
+      86400,
+    );
+    expect(await service.computeTripRoute(a, c, stops)).toEqual(route);
+    expect(request).toHaveBeenCalledTimes(1);
+    await service.computeTripRoute(a, c, [c, a, b, c, a]);
+    expect(request).toHaveBeenCalledTimes(2);
+  });
+  it.each([
+    [],
+    [{}, {}],
+    [{ distance: { value: 1 }, duration: { value: 1 }, steps: [] }, {}],
+  ])(
+    "rejects incomplete routes without caching or retrying %j",
+    async (...legs) => {
+      const { service, request, redis } = setup();
+      request.mockResolvedValueOnce(Response.json({ routes: [{ legs }] }));
+      await expect(service.computeTripRoute(a, c, [b])).rejects.toThrow(
+        "lộ trình",
+      );
+      expect(redis.setJson).not.toHaveBeenCalled();
+      expect(request).toHaveBeenCalledTimes(1);
+    },
+  );
 });
