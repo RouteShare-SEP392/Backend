@@ -93,7 +93,7 @@ export class BookingWriterService {
           throw new ConflictException(
             "Giờ đón đã thay đổi. Vui lòng xem lại chặng đi và xác nhận giờ đón mới.",
           );
-        if (route.pickup.plannedAt <= new Date(now))
+        if (route.pickup.plannedAt <= new Date(now) || input.acceptedPickupTime <= new Date(now))
           throw new ConflictException("Đã qua thời gian đón dự kiến.");
         const confirmed = await confirmedSegments(manager, trip.id);
         const rights=(await readRecurringPriority(manager,[trip.id])).get(trip.id)?.rights??[];
