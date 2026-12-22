@@ -74,10 +74,13 @@ export class TripSearchService {
       const best=choices[0];
       if(!best) continue;
       const {pair,trip,spans,available,protectedSeats,pickupWalk,dropoffWalk}=best;
+      const startStop = Number(pair.pickup.fraction) === 0
+        ? trip.stops?.find(stop => stop.sequenceOrder === pair.pickup.sequenceOrder)
+        : undefined;
       intervals.set(pair.tripId, spans);
       result.push({ pickupWalk,dropoffWalk, trip, nearestPickupDistanceKm: pair.pickup.distanceMeters / 1000,
         nearestDropoffDistanceKm: pair.dropoff.distanceMeters / 1000,
-        nearestPickupLabel: 'Điểm đón trên tuyến',
+        nearestPickupLabel: pair.pickup.meetingLabel || startStop?.stopName?.trim() || startStop?.stopAddress?.trim() || 'Điểm đón trên tuyến',
         isBestMatch: pair.pickup.distanceMeters <= settings.bestMatchRadiusMeters && pair.dropoff.distanceMeters <= settings.bestMatchRadiusMeters,
         pickupTripLegId: pair.pickup.tripLegId, pickupFraction: pair.pickup.fraction,
         pickupLatitude: pair.pickup.latitude, pickupLongitude: pair.pickup.longitude,

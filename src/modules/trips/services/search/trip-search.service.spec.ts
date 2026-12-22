@@ -7,8 +7,9 @@ const defaultSettings = () => resolveSettings([]);
 describe('TripSearchService interval availability', () => {
   it('quotes the matched interval using the saved 25% fee and pricing distance', async () => {
     const departureTime = new Date(Date.now() + 3600000);
-    const trip = { id: 'trip', totalSeatsOffered: 3, platformFeePercentSnapshot: '25.00' };
-    const pickup = { tripLegId: 'leg', sequenceOrder: 0, fraction: '0.2', latitude: 10,
+    const trip = { id: 'trip', totalSeatsOffered: 3, platformFeePercentSnapshot: '25.00',
+      stops: [{ sequenceOrder: 0, stopName: 'Bến A' }] };
+    const pickup = { tripLegId: 'leg', sequenceOrder: 0, fraction: '0.000000000', latitude: 10,
       longitude: 106, distanceMeters: 0, plannedAt: departureTime };
     const dataSource = {
       getRepository: (entity: { name: string }) => ({ find: async () => entity.name === 'Trip'
@@ -24,6 +25,7 @@ describe('TripSearchService interval availability', () => {
     const [match] = await service.search({ departureTime, seatsNeeded: 2,
       origin: { latitude: 10, longitude: 106 }, destination: { latitude: 10, longitude: 106.1 } }, 'passenger');
     expect(match).toMatchObject({
+      nearestPickupLabel: 'Bến A',
       estimatedTotalAmount: '12500.00',
       estimatedFareDetails: { distanceMeters: 10000, costPerKm: '1000.00',
         baseAmount: '10000.00', platformFeePercent: '25.00', platformFee: '2500.00' },
