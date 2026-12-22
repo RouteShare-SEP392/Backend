@@ -55,7 +55,6 @@ export class TripRouteCandidatesService {
             )
           ))
           AND t.estimated_arrival_time >= $7::timestamptz
-          AND t.departure_time >= $10::timestamptz AND t.departure_time < $11::timestamptz
           AND ($9::text IS NULL OR EXISTS (SELECT 1 FROM vehicles v WHERE v.id=t.vehicle_id AND v.vehicle_type::text=$9))
           AND (SELECT count(*) FROM trip_legs all_tl WHERE all_tl.trip_id=t.id)
             = (SELECT count(*) FROM trip_route_legs all_r WHERE all_r.trip_id=t.id)
@@ -126,6 +125,8 @@ export class TripRouteCandidatesService {
        FROM positions p JOIN positions d ON d.trip_id=p.trip_id AND d.kind='dropoff'
        CROSS JOIN requested_heading heading
       WHERE p.kind='pickup' AND p.planned_at BETWEEN $7::timestamptz AND $8::timestamptz
+        AND p.planned_at > statement_timestamp()
+        AND p.planned_at >= $10::timestamptz AND p.planned_at < $11::timestamptz
         AND (p.sequence_order<d.sequence_order OR (p.sequence_order=d.sequence_order AND p.fraction<d.fraction))
         AND p.planned_at<d.planned_at
         -- Broad radii can pair unrelated passes. Require forward displacement,

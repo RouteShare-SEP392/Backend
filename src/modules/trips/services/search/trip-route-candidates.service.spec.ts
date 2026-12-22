@@ -14,6 +14,9 @@ describe('TripRouteCandidatesService.findForTrip', () => {
     expect(result).toMatchObject({tripId: 'trip', pickup: {tripLegId: 'ab', fraction: '0.250000000'},
       dropoff: {tripLegId: 'bc', fraction: '0.750000000'}});
     const candidateQuery = query.mock.calls[1];
+    expect(candidateQuery[0]).not.toContain('t.departure_time >= $10');
+    expect(candidateQuery[0]).toContain('p.planned_at >= $10::timestamptz AND p.planned_at < $11::timestamptz');
+    expect(candidateQuery[0]).toContain('p.planned_at > statement_timestamp()');
     expect(candidateQuery[0]).toContain('t.id=$13::uuid');
     expect(candidateQuery[1][12]).toBe('trip');
     expect(candidateQuery[0]).toContain('p.sequence_order<d.sequence_order');

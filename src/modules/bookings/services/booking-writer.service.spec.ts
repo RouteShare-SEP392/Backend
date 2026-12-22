@@ -11,7 +11,7 @@ const input = {
 };
 function fixture(instant = false, rate = 0, availableVnd = '90000', resolvedDropoffFraction = '1', pickupSurcharge = 0) {
   let saved: Record<string,unknown> | null = null;
-  const trip = {id:'trip',driverId:'driver',status:'PUBLISHED',totalSeatsOffered:3,isInstantBooking:instant,journeyFarePolicyVersion:pickupSurcharge ? 2 : undefined};
+  const trip = {departureTime:new Date('2029-12-31T16:55:00Z'),id:'trip',driverId:'driver',status:'PUBLISHED',totalSeatsOffered:3,isInstantBooking:instant,journeyFarePolicyVersion:pickupSurcharge ? 2 : undefined};
   const manager = {
     getRepository: (type: unknown) => ({
       findOne: async () => type === Trip ? trip : saved,
@@ -21,7 +21,7 @@ function fixture(instant = false, rate = 0, availableVnd = '90000', resolvedDrop
     query: async (sql: string) => sql.includes('SELECT available_vnd FROM driver_wallets') ? [{available_vnd:availableVnd}] :
       sql.includes('driver_passenger_preferences') ? [{discount_percent:rate}] :
       sql.includes('FROM conduct_decisions') ? [{delta:0}] :
-      sql.includes('clock_timestamp') ? [{now:new Date('2029-12-31')}] :
+      sql.includes('clock_timestamp') ? [{now:new Date('2029-12-31T17:01:00Z')}] :
       sql.includes('cost_per_km') ? [{id:'leg',distance_meters:1000,cost_per_km:'1200'}] :
       sql.includes('ST_LineSubstring') ? [{distance_meters:1000}] : [],
   };
@@ -35,6 +35,16 @@ function fixture(instant = false, rate = 0, availableVnd = '90000', resolvedDrop
   const quote = jest.fn().mockResolvedValue({ reference: 'quote', maximumVnd: '90000' });
   return {manager,notices,reserve,quote,writer:new BookingWriterService(routes as never,notices as never,{rejectUnfillable:async()=>[]} as never,{getAppSettings:async()=>({repeatPassengerDiscountMaxPercent:30,bookingPickupSurchargeVnd:pickupSurcharge})} as never,{quote} as never,{reserve} as never)};
 }
+it.each([false, true])('blocks booking at the accepted deadline despite 1 ms projection tolerance (instant=%s)', async instant => {
+  const { writer, manager, reserve } = fixture(instant);
+  const acceptedPickupTime = new Date(at.getTime() - 1);
+  const query = manager.query;
+  manager.query = async sql => sql.includes('clock_timestamp') ? [{now:acceptedPickupTime}] : query(sql);
+  await expect(writer.create(manager as never, 'passenger', {...input, acceptedPickupTime}, {kind:'ORDINARY'}))
+    .rejects.toThrow('Đã qua thời gian đón dự kiến.');
+  expect(reserve).not.toHaveBeenCalled();
+});
+
 it('reserves the consented wallet maximum when creating a manual request and replays once', async () => {
   const { writer, manager, reserve } = fixture();
   const accepted = { ...input, walletQuoteReference: 'quote' };
