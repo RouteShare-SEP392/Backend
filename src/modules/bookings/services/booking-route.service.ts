@@ -25,7 +25,7 @@ export class BookingRouteService {
     pickup: RouteCandidatePosition & { stopId?: string; meetingLabel?: string };
     dropoff: RouteCandidatePosition & { stopId?: string; meetingLabel?: string }; spans: LegSpan[];
   }> {
-    const radius = Math.min((await this.settings.getAppSettings(manager)).maxSearchRadiusMeters, 5000);
+    const radius = (await this.settings.getAppSettings(manager)).maxSearchRadiusMeters;
     const pickupRequest = { key: 'pickup', legId: input.pickupTripLegId, hint: input.pickupFraction, ...input.pickup };
     const dropoffRequest = { key: 'dropoff', legId: input.dropoffTripLegId, hint: input.dropoffFraction, ...input.dropoff };
     const published = policy === BookingPointPolicy.PUBLISHED_STOPS_V1;

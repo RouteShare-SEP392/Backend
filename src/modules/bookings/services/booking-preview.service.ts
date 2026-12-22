@@ -1,3 +1,4 @@
+import { MATCHING } from '../../../core/route-matching.config';
 import { WalkingService } from '../../maps/services/walking.service';
 import { rankWalkingPairs } from '../../trips/services/search/walking-pairs';
 import { BookingPointPolicy } from '../../trips/enums/booking-point-policy.enum';
@@ -36,7 +37,7 @@ export class BookingPreviewService {
     if (!trip || trip.status !== TripStatus.PUBLISHED) throw new NotFoundException('Không tìm thấy chuyến đi đang mở đặt chỗ.');
     if (trip.driverId === passengerId) throw new BadRequestException('Bạn không thể đặt chỗ trên chuyến của mình.');
     const settings = await this.settings.getAppSettings();
-    const radius = Math.min(settings.maxSearchRadiusMeters, 5000);
+    const radius = settings.maxSearchRadiusMeters;
     const passage = input.searchPassage;
     let pairs: RouteCandidatePair[];
     if (passage) {
@@ -78,7 +79,7 @@ export class BookingPreviewService {
     let available=0;
     let future=false;
     const eligible:Array<{pair:RouteCandidatePair;spans:typeof spans;available:number}>=[];
-    for(let offset=0;offset<1000;offset+=100) {
+    for(let offset=0;offset<MATCHING.searchScanLimit;offset+=MATCHING.pageSize) {
       if(offset) pairs=await this.candidates.findForTripCandidates(trip.id,input.pickup,input.dropoff,radius,offset);
       for(const candidate of pairs) {
         if(candidate.pickup.plannedAt<=new Date(now)) continue;
@@ -86,9 +87,9 @@ export class BookingPreviewService {
         const selected=buildLegSpans(candidate.pickup,candidate.dropoff,legRows.map(row=>({id:row.id,sequenceOrder:Number(row.sequence_order)})));
         if (!selected.length) continue;
         const seats=availableWithPriority(trip.totalSeatsOffered,selected,confirmed,rights,passengerId);
-        if(seats>=input.seatsBooked) {eligible.push({pair:candidate,spans:selected,available:seats});if(eligible.length>=21)break;}
+        if(seats>=input.seatsBooked) {eligible.push({pair:candidate,spans:selected,available:seats});if(eligible.length>=MATCHING.searchPairLimit)break;}
       }
-      if(eligible.length || pairs.length<100) break;
+      if(eligible.length || pairs.length<MATCHING.pageSize) break;
     }
     const ranked=await rankWalkingPairs(eligible,input.pickup,input.dropoff,this.walking?.session());
     const best=ranked[0];

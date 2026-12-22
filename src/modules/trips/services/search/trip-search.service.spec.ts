@@ -107,8 +107,8 @@ describe('TripSearchService interval availability', () => {
     const dropoff = { ...pickup, fraction: '1', distanceMeters: 1200 };
     const findCandidates = jest.fn(async () => [{ tripId: 'trip', pickup, dropoff }]);
     const db = { getRepository: (entity: { name: string }) => ({ find: async () => entity.name === 'Trip'
-      ? [{ id: 'trip', totalSeatsOffered: 2 }]
-      : [{ id: 'leg', tripId: 'trip', sequenceOrder: 0 }] }), query: async () => [] };
+      ? [{ id: 'trip', totalSeatsOffered: 2 }, { id: 'other', totalSeatsOffered: 2 }]
+      : [{ id: 'leg', tripId: 'trip', sequenceOrder: 0 }, { id: 'leg', tripId: 'other', sequenceOrder: 0 }] }), query: async () => [] };
     const settings = { ...defaultSettings(), defaultSearchRadiusMeters: 1500,
       defaultSearchTimeWindowMinutes: 25, bestMatchRadiusMeters: 1000 };
     const service = new TripSearchService(db as never, { getAppSettings: async () => settings } as never,
@@ -118,7 +118,11 @@ describe('TripSearchService interval availability', () => {
     expect((await service.search(input, 'passenger'))[0].isBestMatch).toBe(false);
     expect(findCandidates).toHaveBeenCalledWith(input, 1500, 1500,
       new Date(+departureTime - 25 * 60000), new Date(+departureTime + 25 * 60000), 0, undefined, 'passenger');
+    settings.searchTripLimit = 1;
+    findCandidates.mockResolvedValueOnce([{ tripId: 'trip', pickup, dropoff }, { tripId: 'other', pickup, dropoff }]);
     settings.bestMatchRadiusMeters = 1200;
-    expect((await service.search(input, 'passenger'))[0].isBestMatch).toBe(true);
+    const limited = await service.search(input, 'passenger');
+    expect(limited).toHaveLength(1);
+    expect(limited[0].isBestMatch).toBe(true);
   });
 });

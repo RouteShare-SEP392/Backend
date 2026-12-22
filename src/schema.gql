@@ -462,6 +462,7 @@ type AppSettings {
   recurringDriverReminderLeadMinutes: Int!
   recurringPassengerPriorityMinutes: Int!
   repeatPassengerDiscountMaxPercent: Int!
+  searchTripLimit: Int!
   tripEditCutoffMinutes: Int!
   tripScheduleChangeToleranceMinutes: Int!
   walletMinPublicationBalanceVnd: Int!
@@ -2804,6 +2805,7 @@ input UpdateSystemSettingsInput {
   recurringDriverReminderLeadMinutes: Int
   recurringPassengerPriorityMinutes: Int
   repeatPassengerDiscountMaxPercent: Int
+  searchTripLimit: Int
   tripEditCutoffMinutes: Int
   tripScheduleChangeToleranceMinutes: Int
   walletMinPublicationBalanceVnd: Int
