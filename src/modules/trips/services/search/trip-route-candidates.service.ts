@@ -33,6 +33,7 @@ export class TripRouteCandidatesService {
 
   async findCandidates(input: SearchTripsInput, pickupRadiusMeters: number, dropoffRadiusMeters: number, windowStart: Date, windowEnd: Date, offset = 0, tripId?: string, passengerId?: string): Promise<RouteCandidatePair[]> {
     const horizon = tripHorizon();
+    const vehicleTypes = input.vehicleType ? [input.vehicleType] : input.vehicleTypes ?? null;
     const rows = await this.dataSource.query(`
       WITH requested AS (
         SELECT 'pickup'::text AS kind, ST_SetSRID(ST_Point($1,$2),4326) AS point, $5::double precision AS radius
@@ -56,7 +57,9 @@ export class TripRouteCandidatesService {
             )
           ))
           AND t.estimated_arrival_time >= $7::timestamptz
-          AND ($9::text IS NULL OR EXISTS (SELECT 1 FROM vehicles v WHERE v.id=t.vehicle_id AND v.vehicle_type::text=$9))
+          AND ($9::text[] IS NULL OR EXISTS (
+            SELECT 1 FROM vehicles v WHERE v.id=t.vehicle_id AND v.vehicle_type::text=ANY($9::text[])
+          ))
           AND (SELECT count(*) FROM trip_legs all_tl WHERE all_tl.trip_id=t.id)
             = (SELECT count(*) FROM trip_route_legs all_r WHERE all_r.trip_id=t.id)
           AND EXISTS (SELECT 1 FROM requested q WHERE ST_DWithin(r.geometry::geography,q.point::geography,q.radius))
@@ -159,7 +162,7 @@ export class TripRouteCandidatesService {
         ))
       ORDER BY p.distance_meters+d.distance_meters,p.planned_at,p.trip_id,p.sequence_order,p.fraction,d.sequence_order,d.fraction
       LIMIT LEAST($23::int, GREATEST(0,$22::int-$12::int)) OFFSET $12::int
-    `, [input.origin.longitude,input.origin.latitude,input.destination.longitude,input.destination.latitude,pickupRadiusMeters,dropoffRadiusMeters,windowStart,windowEnd,input.vehicleType ?? null,new Date(horizon.start),new Date(horizon.end),offset,tripId ?? null,passengerId ?? null,BookingStatus.CONFIRMED,BookingStatus.PENDING,
+    `, [input.origin.longitude,input.origin.latitude,input.destination.longitude,input.destination.latitude,pickupRadiusMeters,dropoffRadiusMeters,windowStart,windowEnd,vehicleTypes,new Date(horizon.start),new Date(horizon.end),offset,tripId ?? null,passengerId ?? null,BookingStatus.CONFIRMED,BookingStatus.PENDING,
       MATCHING.searchNeighborMinMeters, MATCHING.searchNeighborMaxMeters, MATCHING.searchNeighborTargetMeters,
       MATCHING.searchAccessThresholdMeters, MATCHING.searchHeadingToleranceDegrees, MATCHING.searchScanLimit, MATCHING.pageSize]);
     return rows.map((row: any) => ({

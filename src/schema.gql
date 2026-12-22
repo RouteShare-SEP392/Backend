@@ -2372,8 +2372,11 @@ input SearchTripsInput {
   """Khoảng thời gian chấp nhận quanh giờ tìm kiếm (phút)"""
   timeWindowMinutes: Int
 
-  """Lọc theo loại phương tiện (tùy chọn — v2 UI)"""
+  """Lọc theo loại phương tiện (tùy chọn – v2 UI)"""
   vehicleType: VehicleType
+
+  """Match any of these vehicle types. Ignored if vehicleType is set."""
+  vehicleTypes: [VehicleType!]
 }
 
 input SignInInput {
