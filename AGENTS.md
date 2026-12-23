@@ -241,3 +241,5 @@
 - Route each ordered trip with intermediate stops in one Goong Directions request. Cache complete validated legs by exact ordered coordinates and vehicle for 24 hours, independently of scheduling.
 
 - Pickup access warnings are advisory. A new passenger booking must honor the submitted whole-VND estimate or require a fresh preview. Preserve exact retries and legacy clients.
+
+- Recover uncertain passenger bookings by authenticated owner and client request UUID only. Never resubmit automatically.

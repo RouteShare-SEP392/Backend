@@ -1677,6 +1677,7 @@ type Query {
   me: User!
   myActiveRecurringEnrollment(templateId: ID!): RecurringEnrollmentView
   myActiveTrips: [ActiveTripView!]!
+  myBookingIdByRequest(clientRequestId: ID!): ID
   myBookingReceipt(attachment: Boolean! = false, download: Boolean! = false, id: ID!): BookingReceiptDocumentView!
   myBookings(after: String, first: Int! = 20, scope: BookingListScope! = ALL): BookingPage!
   myChatInbox(offset: Int! = 0): [ChatInboxItem!]!
