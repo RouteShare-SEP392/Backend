@@ -156,3 +156,40 @@ it('shares a running path without reducing the next session budget and still ser
   );
   expect(fetchMock).toHaveBeenCalledTimes(MATCHING.searchAccessRequestLimit + 2);
 });
+
+it.each([4, 1000])('bounds calls and preserves fallback across %i access pairs', async size => {
+  let timeout = false;
+  const fetchMock = jest.spyOn(global, 'fetch').mockImplementation(async () => {
+    if (timeout) throw new DOMException('deadline', 'TimeoutError');
+    return new Response(JSON.stringify({
+      routes: [{ legs: [{ distance: { value: 100 } }], overview_polyline: { points: 'abcd' } }],
+    }));
+  });
+  const choices = Array.from({ length: size }, (_, i) => choice(10.1+i/10000, 10.8+i/10000));
+  const service = () => new WalkingService({ get: () => 'test-key' } as never);
+  const cached = service();
+  const limit = Math.min(size*2, MATCHING.searchAccessRequestLimit);
+  for (const mode of ['cold','warm','duplicate','timeout']) {
+    timeout = mode === 'timeout';
+    const instance = timeout || mode === 'duplicate' ? service() : cached;
+    fetchMock.mockClear();
+    const start = performance.now();
+    const run = () => rankWalkingPairs(choices,origin,destination,instance.session());
+    const rows = (await Promise.all(mode === 'duplicate' ? [run(),run()] : [run()])).flat();
+    const fallback = rows.filter(row => !Number.isFinite(row.score)).length;
+    const calls = fetchMock.mock.calls.length;
+    if (process.env.MATCH_BENCH) console.log({size, mode, calls, fallback, ms:Math.round(performance.now()-start)});
+    // The second session reuses the first wave without spending its own budget.
+    // It can therefore measure extra paths, but never fetch the same URL twice.
+    if (mode === 'duplicate') {
+      const unique = new Set(fetchMock.mock.calls.map(([url]) => String(url)));
+      expect(unique.size).toBe(calls);
+      expect(calls).toBeLessThanOrEqual(Math.min(size*2,limit + MATCHING.searchAccessConcurrency));
+      expect(fallback).toBeLessThanOrEqual(rows.length - limit);
+      continue;
+    }
+    expect(calls).toBe(mode === 'warm' ? Math.min(limit,size*2-limit) : limit);
+    const measured = mode === 'timeout' ? 0 : mode === 'warm' ? Math.min(size,limit) : limit/2;
+    expect(fallback).toBe(rows.length - measured);
+  }
+});
