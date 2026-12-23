@@ -332,7 +332,7 @@ Each diagram shows selected relationships. Labeled arrows describe domain links 
 
 ## 7. HIGH-VELOCITY PAIR-PROGRAMMING RULES
 
-1. **Direct Inline Execution**: Execute edits directly in the chat session for instant feedback; do not spawn subagents for normal interactive tasks.
+1. **Superpowers workflow**. Follow the [working agreement](./AGENTS.md#working-agreement). New features and business rule, database, API or architecture changes require user approval of the spec and then the plan before coding. Execute inline and verify results. Diagnose complex bugs before fixing them. Minor UI, wording and simple fixes may proceed directly.
 2. **Lean Testing**: Only run heavy test suites for major workflow completions or core engine refactors; do not spam test suites against remote RDS for simple tweaks.
 3. **Zero-Trust Security**: No unwhitelisted inputs (`ValidationPipe`), zero credential leaks in logs or git, 100% Vietnamese UI and error messages.
 4. **Peer & Self Code Review Discipline**: Apply rigorous review standards to every code assessment and implementation:

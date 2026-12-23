@@ -24,7 +24,10 @@
 
 - Runtime UI and services must not fabricate trips, bookings, messages, personal places/contacts, balances, fares, upload URLs or successful provider actions. Use real API/user-entered data or explicit unavailable/empty states. Approved exceptions: retain local frequent-route presets and prefilled search endpoints; these are not published trips or bookings. Unit-test doubles belong only to tests. SOS currently offers dialer assistance only; no simulated SMS, recording or admin alert. Unconfigured storage rejects upload/read requests instead of returning mock URLs.
 
-- Work inline; do not spawn subagents for normal interactive tasks. Read only the files and context relevant to the request.
+- For new features and changes to business rules, databases, APIs or architecture, use Superpowers `brainstorming` to clarify requirements and edge cases. Write the spec in `docs/superpowers/specs/` and obtain user approval. Then use `writing-plans` to write the implementation plan in `docs/superpowers/plans/` and obtain user approval before coding.
+- Execute approved plans inline with `executing-plans`. Use `test-driven-development` for business logic and regressions and `verification-before-completion` before claiming success. Do not spawn subagents or commit specs, plans or code without explicit user authorization.
+- Use `systematic-debugging` before fixing complex bugs. Minor UI tweaks, copy edits and simple fixes may proceed directly when outside the scope requiring a spec and plan.
+- Read only the files and context relevant to the request.
 - Use YAGNI, DRY, and KISS. Explain meaningful benefits, costs, alternatives, and delivery risks.
 - Preserve unrelated work. Use feat/* branches for planned features and natural English Conventional Commit messages. Split commits by verifiable feature, including its focused tests; do not bundle fare finalization, receipt collection, early dropoff and breakdown into one feature commit. Explain dependencies/merge order.
 - Prepare and test changes for user review. Design/plan approval does not authorize commits. Commit, push, merge, amend, or squash only when explicitly authorized for that work.
