@@ -2374,6 +2374,7 @@ input SearchTripsInput {
 
   """Lọc theo loại phương tiện (tùy chọn — v2 UI)"""
   vehicleType: VehicleType
+  vehicleTypes: [VehicleType!]
 }
 
 input SignInInput {

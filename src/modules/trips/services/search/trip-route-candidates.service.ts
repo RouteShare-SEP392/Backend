@@ -31,8 +31,11 @@ export class TripRouteCandidatesService {
     return matches;
   }
 
-  async findCandidates(input: SearchTripsInput, pickupRadiusMeters: number, dropoffRadiusMeters: number, windowStart: Date, windowEnd: Date, offset = 0, tripId?: string, passengerId?: string): Promise<RouteCandidatePair[]> {
+  async findCandidates(input: SearchTripsInput, pickupRadiusMeters: number, dropoffRadiusMeters: number, windowStart: Date, windowEnd: Date, offset = 0, tripId?: string, passengerId?: string, bestRadius?: number): Promise<RouteCandidatePair[]> {
     const horizon = tripHorizon();
+    const vehicles = input.vehicleType
+      ? [input.vehicleType].filter(type => !input.vehicleTypes || input.vehicleTypes.includes(type))
+      : input.vehicleTypes ?? null;
     const rows = await this.dataSource.query(`
       WITH requested AS (
         SELECT 'pickup'::text AS kind, ST_SetSRID(ST_Point($1,$2),4326) AS point, $5::double precision AS radius
@@ -56,7 +59,8 @@ export class TripRouteCandidatesService {
             )
           ))
           AND t.estimated_arrival_time >= $7::timestamptz
-          AND ($9::text IS NULL OR EXISTS (SELECT 1 FROM vehicles v WHERE v.id=t.vehicle_id AND v.vehicle_type::text=$9))
+          AND t.total_seats_offered >= $24::int
+          AND ($9::text[] IS NULL OR EXISTS (SELECT 1 FROM vehicles v WHERE v.id=t.vehicle_id AND v.vehicle_type::text=ANY($9::text[])))
           AND (SELECT count(*) FROM trip_legs all_tl WHERE all_tl.trip_id=t.id)
             = (SELECT count(*) FROM trip_route_legs all_r WHERE all_r.trip_id=t.id)
           AND EXISTS (SELECT 1 FROM requested q WHERE ST_DWithin(r.geometry::geography,q.point::geography,q.radius))
@@ -157,11 +161,20 @@ export class TripRouteCandidatesService {
           AND (cos(p.edge_heading - heading.azimuth) >= cos(radians($21::float8)) - 1e-12
             OR cos(d.edge_heading - heading.azimuth) >= cos(radians($21::float8)) - 1e-12)
         ))
-      ORDER BY p.distance_meters+d.distance_meters,p.planned_at,p.trip_id,p.sequence_order,p.fraction,d.sequence_order,d.fraction
+      -- For a search, give each trip a first passage before alternative passages.
+      -- A single-trip preview keeps geographic ordering.
+      ORDER BY CASE WHEN $13::uuid IS NULL THEN row_number() OVER (
+        PARTITION BY p.trip_id ORDER BY p.distance_meters+d.distance_meters,p.planned_at,
+        p.sequence_order,p.fraction,d.sequence_order,d.fraction) END,
+        CASE WHEN $25::float8 IS NOT NULL THEN
+          (p.distance_meters <= $25 AND d.distance_meters <= $25) END DESC,
+        CASE WHEN $26::timestamptz IS NOT NULL THEN abs(extract(epoch from p.planned_at-$26)) END,
+        p.distance_meters+d.distance_meters,p.planned_at,p.trip_id,p.sequence_order,p.fraction,d.sequence_order,d.fraction
       LIMIT LEAST($23::int, GREATEST(0,$22::int-$12::int)) OFFSET $12::int
-    `, [input.origin.longitude,input.origin.latitude,input.destination.longitude,input.destination.latitude,pickupRadiusMeters,dropoffRadiusMeters,windowStart,windowEnd,input.vehicleType ?? null,new Date(horizon.start),new Date(horizon.end),offset,tripId ?? null,passengerId ?? null,BookingStatus.CONFIRMED,BookingStatus.PENDING,
+    `, [input.origin.longitude,input.origin.latitude,input.destination.longitude,input.destination.latitude,pickupRadiusMeters,dropoffRadiusMeters,windowStart,windowEnd,vehicles,new Date(horizon.start),new Date(horizon.end),offset,tripId ?? null,passengerId ?? null,BookingStatus.CONFIRMED,BookingStatus.PENDING,
       MATCHING.searchNeighborMinMeters, MATCHING.searchNeighborMaxMeters, MATCHING.searchNeighborTargetMeters,
-      MATCHING.searchAccessThresholdMeters, MATCHING.searchHeadingToleranceDegrees, MATCHING.searchScanLimit, MATCHING.pageSize]);
+      MATCHING.searchAccessThresholdMeters, MATCHING.searchHeadingToleranceDegrees, MATCHING.searchScanLimit, tripId ? MATCHING.pageSize : MATCHING.searchScanLimit,
+      input.seatsNeeded ?? 1, bestRadius ?? null, tripId ? null : input.departureTime ?? null]);
     return rows.map((row: any) => ({
       tripId: row.trip_id,
       pickup: { tripLegId: row.pickup_leg_id, sequenceOrder: Number(row.pickup_seq), fraction: Number(row.pickup_fraction).toFixed(9), longitude: Number(row.pickup_lng), latitude: Number(row.pickup_lat), distanceMeters: Number(row.pickup_distance), plannedAt: new Date(row.pickup_at), stopId: row.pickup_stop_id ?? undefined, meetingLabel: row.pickup_meeting_label ?? undefined, arrivalAt: row.pickup_arrival_at ? new Date(row.pickup_arrival_at) : undefined },

@@ -66,6 +66,25 @@ describeLocal('booking foundation on disposable local PostGIS', () => {
       expect(policy.searchTripLimit).toBe(7);
   });
 
+  it('filters both car sizes, motorcycles and offered seats before projection', async () => {
+    const service = new TripRouteCandidatesService(db);
+    const search = (vehicleTypes: string[], seatsNeeded=1) => service.findCandidates({
+      origin: {longitude:.5,latitude:.5},destination:{longitude:.9,latitude:.1},
+      departureTime:new Date(Date.now()+2*3600000), vehicleTypes,seatsNeeded,
+    } as any,1000,1000,new Date(),new Date(Date.now()+6*3600000),0,undefined,undefined,500);
+    const cars=['CAR_4_SEATS','CAR_7_SEATS'];
+    try {
+      for(const type of [...cars,'MOTORBIKE']){
+        await db.query('UPDATE vehicles SET vehicle_type=$1 WHERE id=$2',[type,vehicleId]);
+        expect((await search(cars)).length>0).toBe(type!=='MOTORBIKE');
+        expect((await search(['MOTORBIKE'])).length>0).toBe(type==='MOTORBIKE');
+        expect(await search([type],4)).toHaveLength(0);
+      }
+    }finally{
+      await db.query("UPDATE vehicles SET vehicle_type='CAR_4_SEATS' WHERE id=$1",[vehicleId]);
+    }
+  });
+
   it('keeps nearby projections on both sides that preview can resolve again', async () => {
     const [original] = await db.query('SELECT ST_AsText(geometry) AS line FROM trip_route_legs WHERE id=$1',[routeId]);
     try {
