@@ -19,6 +19,7 @@ type ActiveMilestone {
   routeMeters: Float!
   seats: Int
   type: String!
+  zeroWait: Boolean
 }
 
 type ActivePosition {

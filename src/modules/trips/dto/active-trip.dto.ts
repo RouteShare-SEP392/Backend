@@ -52,6 +52,8 @@ export class ActiveMilestone {
   @Field(() => Date, { nullable: true }) arrivedAt?: Date;
   @Field(() => Date, { nullable: true }) restArrivedAt?: Date;
   @Field(() => Date, { nullable: true }) restDepartureAt?: Date;
+  pendingPickup?: boolean;
+  @Field(() => Boolean, { nullable: true }) zeroWait?: boolean;
   waitSeconds?: number;
 }
 @ObjectType()

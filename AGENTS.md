@@ -243,3 +243,7 @@
 - Pickup access warnings are advisory. A new passenger booking must honor the submitted whole-VND estimate or require a fresh preview. Preserve exact retries and legacy clients.
 
 - Recover uncertain passenger bookings by authenticated owner and client request UUID only. Never resubmit automatically.
+
+## Planned meeting choices and stop handling
+
+- Published-stop trips offer one result per trip with editable pickup and dropoff in results and booking review. Rank eligible pairs by reachability first. Show N distinct suggestions per end including the current choice, with “Xem tất cả điểm hợp lệ” beyond N. Never silently replace a choice. Zero-wait intermediate stops require one verified driver action if empty. Otherwise process alighting before boarding and close after all obligations resolve without a separate departure tap. Positive waits retain arrival and departure. Admin controls meetingStopSuggestionLimit (integer 1–6, default 3) in system_settings under trip.search_meeting_stop_suggestion_limit. It limits initial suggestions per end only.

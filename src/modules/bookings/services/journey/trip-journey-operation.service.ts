@@ -1,3 +1,4 @@
+import { passZeroWait } from './zero-wait';
 import {
   ConflictException,
   Injectable,
@@ -72,6 +73,12 @@ export class TripJourneyOperationService {
         next.routeMeters,
       );
       const [{ now }] = await m.query("SELECT clock_timestamp() AS now");
+      if (next.waitSeconds === 0) {
+        if (next.pendingPickup) throw new ConflictException("Còn yêu cầu đón khách chờ duyệt tại điểm này.");
+        if (depart && !next.restArrivedAt) throw new ConflictException("Chưa xác nhận đến điểm dừng.");
+        await passZeroWait(m, tripId, actor, next, now);
+        return;
+      }
       if (
         depart &&
         (!next.restArrivedAt ||

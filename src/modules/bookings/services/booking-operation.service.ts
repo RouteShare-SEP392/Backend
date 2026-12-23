@@ -1,3 +1,4 @@
+import { passZeroWait } from './journey/zero-wait';
 import { closeBookingChat } from '../../chat/services/booking-chat-lifecycle';
 import {
   BadRequestException,
@@ -108,7 +109,7 @@ export class BookingOperationService {
       this.context.assertActive(c);
       if (!c.booking.arrived_at)
         throw new ConflictException("Cần xác nhận đã đến điểm đón trước.");
-      await this.context.requireNext(m, c, "PICKUP");
+      const stop = await this.context.requireNext(m, c, "PICKUP");
       const p = await this.context.proximity(
         m,
         c.trip.id,
@@ -133,6 +134,7 @@ export class BookingOperationService {
           p.accuracyMeters,
         ],
       );
+      if (stop) await passZeroWait(m, c.trip.id, actor, stop, c.clock);
       notices = await this.notify(
         m,
         c,
@@ -153,7 +155,7 @@ export class BookingOperationService {
       this.context.assertActive(c);
       if (!c.events.some((e) => e.event_type === "BOARD"))
         throw new ConflictException("Cần xác nhận đón khách trước.");
-      await this.context.requireNext(m, c, "DROPOFF");
+      const stop = await this.context.requireNext(m, c, "DROPOFF");
       const p = await this.context.proximity(
         m,
         c.trip.id,
@@ -196,6 +198,7 @@ export class BookingOperationService {
             )
           : undefined;
       const wallet = settlement ? await this.walletSettlement?.settle(m, id, c.clock) : null;
+      if (stop) await passZeroWait(m, c.trip.id, actor, stop, c.clock);
       notices = await this.notify(
         m,
         c,
@@ -243,7 +246,7 @@ export class BookingOperationService {
         throw new ConflictException(
           "Chỉ ghi nhận chưa gặp khách sau khi đã đến điểm đón và đến giờ hẹn.",
         );
-      await this.context.requireNext(m, c, "PICKUP");
+      const stop = await this.context.requireNext(m, c, "PICKUP");
       await this.context.proximity(
         m,
         c.trip.id,
@@ -258,6 +261,7 @@ export class BookingOperationService {
       );
       await this.walletHolds?.release(m, id);
       await closeBookingChat(m, id, c.clock, 'IMMEDIATE');
+      if (stop) await passZeroWait(m, c.trip.id, actor, stop, c.clock);
       notices = await this.notify(
         m,
         c,
