@@ -28,6 +28,14 @@ export class BookingsResolver {
     private readonly summary: DriverTripSummaryService,
   ) {}
 
+  @Query(() => ID, { nullable: true })
+  myBookingIdByRequest(
+    @CurrentUser("id") passengerId: string,
+    @Args("clientRequestId", { type: () => ID }) requestId: string,
+  ) {
+    return this.queries.myBookingIdByRequest(passengerId, requestId);
+  }
+
   @Query(() => DriverTripSummary)
   driverTripSummary(
     @CurrentUser("id") userId: string,

@@ -4,6 +4,7 @@ import {
   NotFoundException,
   Optional,
 } from "@nestjs/common";
+import { isUUID } from 'class-validator';
 import { DataSource } from "typeorm";
 import { StorageService } from "../../../core/storage/storage.service";
 import {
@@ -122,6 +123,15 @@ function page(items: BookingDto[], rows: any[], first: number): BookingPage {
 
 @Injectable()
 export class BookingQueryService {
+  async myBookingIdByRequest(passengerId: string, requestId: string): Promise<string | null> {
+    if (!isUUID(requestId)) throw new BadRequestException('Mã yêu cầu không hợp lệ.');
+    const [row] = await this.db.query(
+      'SELECT id FROM bookings WHERE passenger_id = $1 AND client_request_id = $2',
+      [passengerId, requestId],
+    );
+    return row?.id ?? null;
+  }
+
   constructor(
     private readonly db: DataSource,
     @Optional() private readonly storage?: StorageService,

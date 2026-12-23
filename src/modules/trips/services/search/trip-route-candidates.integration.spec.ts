@@ -296,4 +296,45 @@ describeLocal('booking foundation on disposable local PostGIS', () => {
       1000,1000,new Date(Date.now()),new Date(Date.now()+6*3600000));
     expect(found.some(pair => pair.tripId === legacy)).toBe(false);
   });
+
+  (process.env.MATCH_SQL_BENCH === '1' ? it : it.skip)('profiles candidate SQL across local fixture sizes', async () => {
+    const service = new TripRouteCandidatesService(db);
+    const now = Date.now();
+    const search = () => service.findCandidates({
+      origin: {longitude:105.01,latitude:10},destination:{longitude:105.09,latitude:10},
+      departureTime:new Date(now+2*3600000), seatsNeeded:1,
+    } as any,1000,1000,new Date(now),new Date(now+6*3600000),0,undefined,undefined,500);
+    const [version]=await db.query('SELECT version(),postgis_lib_version()');
+    console.log(JSON.stringify(version));
+    for(const size of [100,1000,10000]){
+      await db.query('BEGIN');
+      try {
+        await db.query(`CREATE TEMP TABLE samples ON COMMIT DROP AS SELECT n,gen_random_uuid() t,gen_random_uuid() a,gen_random_uuid() b,gen_random_uuid() r FROM generate_series(1,${size}) n;
+          INSERT INTO trips(id,vehicle_id,status,departure_time,estimated_arrival_time,total_seats_offered)
+            SELECT t,'${vehicleId}','PUBLISHED',now()+interval '1 hour',now()+interval '2 hours',3 FROM samples;
+          INSERT INTO trip_stops(id,trip_id,sequence_order,planned_departure_time)
+            SELECT a,t,0,now()+interval '1 hour' FROM samples UNION ALL SELECT b,t,1,now()+interval '2 hours' FROM samples;
+          INSERT INTO trip_route_legs SELECT r,t,0,11000,3600,
+            ST_Translate(ST_GeomFromText('LINESTRING(105 10,105.1 10)',4326),0,CASE WHEN n%100=0 THEN 0 ELSE 1 END) FROM samples;
+          INSERT INTO trip_legs(trip_id,route_leg_id,from_stop_id,to_stop_id,sequence_order,distance_meters,cost_per_km,segment_cost)
+            SELECT t,r,a,b,0,11000,1200,13200 FROM samples;
+          ANALYZE trips; ANALYZE trip_stops; ANALYZE trip_legs; ANALYZE trip_route_legs;`);
+        const spy=jest.spyOn(db,'query');
+        try{
+          for(let i=0;i<3;i++)await search();
+          const [sql,params]=spy.mock.calls[0];
+          const times:number[]=[];
+          for(let i=0;i<20;i++){
+            const start=performance.now();
+            const rows=await search();
+            times.push(performance.now()-start);
+            expect(new Set(rows.map(r=>r.tripId)).size).toBe(size/100);
+          }
+          times.sort((a,b)=>a-b);
+          const plan=await db.query('EXPLAIN (ANALYZE, BUFFERS) '+sql,params);
+          console.log(JSON.stringify({size,p50:times[9],p95:times[18],plan}));
+        }finally{spy.mockRestore()}
+      }finally{await db.query('ROLLBACK')}
+    }
+  },180000);
 });
