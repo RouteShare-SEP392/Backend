@@ -45,14 +45,14 @@ describe('TripSearchService interval availability', () => {
     expect(result[0].pickupFraction).toBe('0.5');
     expect((await service.search(input, 'regular'))[0].pickupFraction).toBe('0');
   });
-  it('returns the best available pair once per trip, including across candidate pages', async () => {
+  it('returns the best available pair once per trip, including beyond the first 100 candidates', async () => {
     const trip = { id: 'trip-1', status: TripStatus.PUBLISHED, totalSeatsOffered: 3 };
     const position = (fraction: string) => ({ tripLegId: 'leg', sequenceOrder: 0, fraction,
       latitude: 10, longitude: 106, distanceMeters: 100, plannedAt: new Date(Date.now() + 3600000) });
     const best = { tripId: trip.id, pickup: position('0.100000000'), dropoff: position('0.900000000') };
     const alternative = { ...best, pickup: position('0.200000000') };
-    const candidates: any = { findCandidates: jest.fn(async (_input, _pick, _drop, _start, _end, offset = 0) =>
-      offset === 0 ? [best, ...Array.from({ length: 99 }, () => alternative)] : [alternative]) };
+    const candidates: any = { findCandidates: jest.fn(async () =>
+      [best, ...Array.from({ length: 100 }, () => alternative)]) };
     const dataSource: any = {
       getRepository: jest.fn((entity: any) => ({ find: jest.fn(async () => entity.name === 'Trip' ? [trip] :
         [{ id: 'leg', tripId: trip.id, sequenceOrder: 0 }]) })),
@@ -64,7 +64,7 @@ describe('TripSearchService interval availability', () => {
       destination: { latitude: 10, longitude: 106 }, departureTime: new Date(Date.now() + 3600000), seatsNeeded: 1 } as any);
     expect(matches).toHaveLength(1);
     expect(matches[0].pickupFraction).toBe(best.pickup.fraction);
-    expect(candidates.findCandidates.mock.calls.map((call: any[]) => call[5])).toEqual([0, 100]);
+    expect(candidates.findCandidates.mock.calls.map((call: any[]) => call[5])).toEqual([0]);
   });
 
   it('reports the narrowest confirmed interval and ignores pending requests', async () => {
@@ -86,12 +86,12 @@ describe('TripSearchService interval availability', () => {
     expect(dataSource.query.mock.calls[0][0]).toContain("b.status='CONFIRMED'");
   });
 
-  it('continues to the next spatial page when the first page has no free seats', async () => {
+  it('checks seats beyond the first 100 occupied pairs', async () => {
     const trip: any = { id: 'trip-1', status: TripStatus.PUBLISHED, totalSeatsOffered: 1 };
     const leg = (id: string, sequenceOrder: number) => ({ id, tripId: trip.id, sequenceOrder });
     const position = (id: string, sequenceOrder: number, fraction: string) => ({ tripLegId: id, sequenceOrder, fraction, latitude: 10, longitude: 106, distanceMeters: 100, plannedAt: new Date(Date.now()+3600000) });
     const pair = (id: string, sequenceOrder: number) => ({ tripId: trip.id, pickup: position(id, sequenceOrder, '0.100000000'), dropoff: position(id, sequenceOrder, '0.900000000') });
-    const candidates: any = { findCandidates: jest.fn(async (_input, _pick, _drop, _start, _end, offset = 0) => offset === 0 ? Array.from({ length: 100 }, () => pair('full', 0)) : [pair('free', 1)]) };
+    const candidates: any = { findCandidates: jest.fn(async () => [...Array.from({ length: 100 }, () => pair('full', 0)),pair('free', 1)]) };
     const dataSource: any = {
       getRepository: jest.fn((entity: any) => ({ find: jest.fn(async () => entity.name === 'Trip' ? [trip] : [leg('full', 0),leg('free', 1)]) })),
       query: jest.fn(async (sql:string) => sql.includes('recurring_trip_enrollment_occurrences') ? [] : [{ trip_id: trip.id, trip_leg_id: 'full', start_fraction: '0.000000000', end_fraction: '1.000000000', seats_booked: 1 }]),
@@ -99,7 +99,7 @@ describe('TripSearchService interval availability', () => {
     const service = new TripSearchService(dataSource, { getAppSettings: async () => defaultSettings() } as any, candidates);
     const matches = await service.search({ origin: { latitude: 10, longitude: 106 }, destination: { latitude: 10, longitude: 106 }, departureTime: new Date(Date.now()+3600000), seatsNeeded: 1 } as any);
     expect(matches.map(match => match.pickupTripLegId)).toEqual(['free']);
-    expect(candidates.findCandidates.mock.calls.map((call: any[]) => call[5])).toEqual([0,100]);
+    expect(candidates.findCandidates.mock.calls.map((call: any[]) => call[5])).toEqual([0]);
   });
 
   it('applies admin radius, pickup window and badge threshold to authenticated search', async () => {
@@ -119,7 +119,7 @@ describe('TripSearchService interval availability', () => {
       destination: { latitude: 10, longitude: 106.1 }, seatsNeeded: 1 };
     expect((await service.search(input, 'passenger'))[0].isBestMatch).toBe(false);
     expect(findCandidates).toHaveBeenCalledWith(input, 1500, 1500,
-      new Date(+departureTime - 25 * 60000), new Date(+departureTime + 25 * 60000), 0, undefined, 'passenger');
+      new Date(+departureTime - 25 * 60000), new Date(+departureTime + 25 * 60000), 0, undefined, 'passenger', 1000);
     settings.searchTripLimit = 1;
     findCandidates.mockResolvedValueOnce([{ tripId: 'trip', pickup, dropoff }, { tripId: 'other', pickup, dropoff }]);
     settings.bestMatchRadiusMeters = 1200;
@@ -127,4 +127,31 @@ describe('TripSearchService interval availability', () => {
     expect(limited).toHaveLength(1);
     expect(limited[0].isBestMatch).toBe(true);
   });
+});
+
+it('allocates access routes across trips before alternatives and caps only the ranked winners', async () => {
+ const departureTime=new Date(Date.now()+3600000);
+ const ids=['far','near','late','fallback','outside'];
+ const position=(id:string,latitude:number,fraction:string)=>({
+   tripLegId:id,sequenceOrder:0,fraction,latitude,longitude:106,
+   distanceMeters:id==='outside'?2100:latitude*10,
+   plannedAt:new Date(+departureTime+(id==='late'?60000:0))
+ });
+ const pair=(id:string,n:number)=>({tripId:id,pickup:position(id,n,'0'),dropoff:position(id,n+1,'1')});
+ const db={getRepository:(entity)=>({find:async()=>ids.map(id=>entity.name==='Trip'?
+ {id,totalSeatsOffered:2}:{id,tripId:id,sequenceOrder:0})}),query:async()=>[]};
+ const route=jest.fn(async (from,to)=>{
+   const lat=from.latitude===0?to.latitude:from.latitude;
+   if(lat===1)return undefined;
+   return {meters:lat>=8?900:lat>=6?350:100,seconds:80,polyline:'abcd'};
+ });
+ const settings={...defaultSettings(),searchTripLimit:1};
+ const service=new TripSearchService(db as never,{getAppSettings:async()=>settings} as never,
+ {findCandidates:async()=>[pair('far',8),pair('far',10),pair('near',6),pair('late',4),pair('fallback',1),pair('outside',3)]} as never,
+ {session:()=>route} as never);
+ const input={origin:{latitude:0,longitude:106},destination:{latitude:12,longitude:106},departureTime,seatsNeeded:1};
+ expect((await service.search(input)).map(m=>m.trip.id)).toEqual(['near']);
+ expect(route.mock.calls.map(([from,to])=>from.latitude===0?to.latitude:from.latitude)).toEqual([8,9,6,7,1,2,4,5,3,4,10,11]);
+ settings.searchTripLimit=5;
+ expect((await service.search(input)).map(m=>m.trip.id)).toEqual(['near','far','fallback','late','outside']);
 });
