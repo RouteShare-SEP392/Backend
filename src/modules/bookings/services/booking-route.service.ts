@@ -33,10 +33,10 @@ export class BookingRouteService {
       manager, input.tripId, [pickupRequest, dropoffRequest], radius,
     );
     const pickup = published
-      ? await resolvePublishedStop(manager, input.tripId, pickupRequest, 'pickup', 1)
+      ? await resolvePublishedStop(manager, input.tripId, pickupRequest, 'pickup', radius)
       : positions?.get('pickup');
     const dropoff = published
-      ? await resolvePublishedStop(manager, input.tripId, dropoffRequest, 'dropoff', 1)
+      ? await resolvePublishedStop(manager, input.tripId, dropoffRequest, 'dropoff', radius)
       : positions?.get('dropoff');
     if(!pickup || !dropoff) throw new BadRequestException('Điểm đón hoặc trả không còn khớp tuyến đã chọn.');
     const legs: Array<{id: string; sequence_order: number}> = await manager.query(
