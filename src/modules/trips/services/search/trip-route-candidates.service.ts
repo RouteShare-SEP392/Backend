@@ -33,9 +33,7 @@ export class TripRouteCandidatesService {
 
   async findCandidates(input: SearchTripsInput, pickupRadiusMeters: number, dropoffRadiusMeters: number, windowStart: Date, windowEnd: Date, offset = 0, tripId?: string, passengerId?: string, bestRadius?: number): Promise<RouteCandidatePair[]> {
     const horizon = tripHorizon();
-    const vehicles = input.vehicleType
-      ? [input.vehicleType].filter(type => !input.vehicleTypes || input.vehicleTypes.includes(type))
-      : input.vehicleTypes ?? null;
+    const vehicleTypes = input.vehicleType ? [input.vehicleType] : input.vehicleTypes ?? null;
     const rows = await this.dataSource.query(`
       WITH requested AS (
         SELECT 'pickup'::text AS kind, ST_SetSRID(ST_Point($1,$2),4326) AS point, $5::double precision AS radius
@@ -171,7 +169,7 @@ export class TripRouteCandidatesService {
         CASE WHEN $26::timestamptz IS NOT NULL THEN abs(extract(epoch from p.planned_at-$26)) END,
         p.distance_meters+d.distance_meters,p.planned_at,p.trip_id,p.sequence_order,p.fraction,d.sequence_order,d.fraction
       LIMIT LEAST($23::int, GREATEST(0,$22::int-$12::int)) OFFSET $12::int
-    `, [input.origin.longitude,input.origin.latitude,input.destination.longitude,input.destination.latitude,pickupRadiusMeters,dropoffRadiusMeters,windowStart,windowEnd,vehicles,new Date(horizon.start),new Date(horizon.end),offset,tripId ?? null,passengerId ?? null,BookingStatus.CONFIRMED,BookingStatus.PENDING,
+    `, [input.origin.longitude,input.origin.latitude,input.destination.longitude,input.destination.latitude,pickupRadiusMeters,dropoffRadiusMeters,windowStart,windowEnd,vehicleTypes,new Date(horizon.start),new Date(horizon.end),offset,tripId ?? null,passengerId ?? null,BookingStatus.CONFIRMED,BookingStatus.PENDING,
       MATCHING.searchNeighborMinMeters, MATCHING.searchNeighborMaxMeters, MATCHING.searchNeighborTargetMeters,
       MATCHING.searchAccessThresholdMeters, MATCHING.searchHeadingToleranceDegrees, MATCHING.searchScanLimit, tripId ? MATCHING.pageSize : MATCHING.searchScanLimit,
       input.seatsNeeded ?? 1, bestRadius ?? null, tripId ? null : input.departureTime ?? null]);

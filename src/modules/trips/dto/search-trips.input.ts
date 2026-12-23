@@ -74,7 +74,10 @@ export class SearchTripsInput {
   @IsEnum(VehicleType)
   vehicleType?: VehicleType;
 
-  @Field(() => [VehicleType], { nullable: true })
+  @Field(() => [VehicleType], {
+    nullable: true,
+    description: 'Match any of these vehicle types. Ignored if vehicleType is set.',
+  })
   @IsOptional()
   @IsArray()
   @ArrayNotEmpty()

@@ -193,6 +193,9 @@ export class TripSearchService {
     } of selected) {
       const trip = hydrated.get(pair.tripId);
       if (!trip) continue;
+      const startStop = Number(pair.pickup.fraction) === 0
+        ? trip.stops?.find(stop => stop.sequenceOrder === pair.pickup.sequenceOrder)
+        : undefined;
       intervals.set(pair.tripId, spans);
       result.push({
         pickupWalk,
@@ -200,7 +203,7 @@ export class TripSearchService {
         trip,
         nearestPickupDistanceKm: pair.pickup.distanceMeters / 1000,
         nearestDropoffDistanceKm: pair.dropoff.distanceMeters / 1000,
-        nearestPickupLabel: 'Điểm đón trên tuyến',
+        nearestPickupLabel: pair.pickup.meetingLabel || startStop?.stopName?.trim() || startStop?.stopAddress?.trim() || 'Điểm đón trên tuyến',
         isBestMatch,
         pickupTripLegId: pair.pickup.tripLegId,
         pickupFraction: pair.pickup.fraction,
