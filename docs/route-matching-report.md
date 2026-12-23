@@ -81,3 +81,21 @@ Chạy Jest với MATCH_BENCH=1 cho walking-pairs.spec.ts. Mỗi tình huống d
 | 1.000 | Timeout | 48 | 1.000/1.000 | 16 |
 
 Với 4 cặp, lần lặp dùng lại 8/8 đoạn. Với 1.000 cặp, lần lặp dùng lại 48 đoạn và đo thêm 48 đoạn. Hai phiên lớn gọi 54 URL khác nhau vì phiên sau dùng lại 6 đoạn đang chạy và còn ngân sách riêng. Các số đo chỉ phản ánh xử lý trong tiến trình, chưa bao gồm độ trễ mạng, truy vấn PostGIS hoặc hiển thị trên điện thoại. Không dùng chúng làm thời gian phản hồi thực tế hay tỷ lệ thiếu dữ liệu của chuyến hiển thị.
+
+## Đo truy vấn ứng viên trên PostGIS
+
+Dùng PostgreSQL 16.4 và PostGIS 3.4.3 trong Docker local. Bật MATCH_SQL_BENCH=1 cho trip-route-candidates.integration.spec.ts với database routes_check trên loopback. Mỗi lượt tạo thêm N chuyến PUBLISHED bằng generate_series trong giao dịch riêng rồi rollback. Các chuyến nền của bộ test vẫn còn, không thuộc tập kết quả. Mỗi chuyến thêm có hai điểm, một chặng, ba ghế và chung khung giờ. Cứ 100 chuyến có một tuyến thẳng đi qua hai điểm tìm, 99 tuyến còn lại cách một độ vĩ. Bán kính tìm mỗi đầu 1 km. Không dùng dữ liệu khách hay gọi Goong.
+
+Sau ANALYZE và ba lượt làm nóng, đo 20 lượt gọi findCandidates, sắp tăng dần và lấy mẫu thứ 10 và 19. Đơn vị ms, gồm truy vấn và xử lý trả về của service trên máy phát triển.
+
+| Chuyến thêm | Chuyến khớp | p50 | p95 | EXPLAIN ANALYZE riêng |
+|---:|---:|---:|---:|---:|
+| 100 | 1 | 12,3 | 17,1 | 5,7 |
+| 1.000 | 10 | 92,6 | 107,7 | 166,2 |
+| 10.000 | 100 | 493,0 | 559,5 | 571,0 |
+
+EXPLAIN (ANALYZE, BUFFERS) ghi nhận quét tuần tự trip_route_legs ở hai cỡ nhỏ. Với 10.000 chuyến, truy cập theo chỉ mục trip_route_legs_trip_id_id_unique lặp 10.002 lần. Cần đo thêm với hình học nhiều đỉnh và phân bố không gian đa dạng trước khi quyết định tối ưu truy vấn. Số liệu không đại diện cho 10.000 người dùng đồng thời hay độ trễ toàn bộ ứng dụng.
+
+## Cạnh tranh ghế
+
+booking-contention.integration.spec.ts chạy hai kết nối PostgreSQL độc lập, đổi thứ tự phát lệnh và kiểm tra các đoạn đã lưu. Một ghế trùng chặng chỉ cho một yêu cầu tự động hoặc một lần duyệt thành công. Hai đoạn liền kề không chồng lấn có thể dùng lại ghế. Bộ test dùng mô hình bảng rút gọn và tách chat, ưu tiên định kỳ, kiểm duyệt, thông báo và từ chối tự động khỏi phần tranh ghế. Không đo giao dịch ví hay phát push.
