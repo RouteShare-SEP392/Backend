@@ -1,3 +1,4 @@
+import { MATCHING } from '../../../../core/route-matching.config';
 import { rankWalkingPairs } from './walking-pairs';
 import { WalkingService } from '../../../maps/services/walking.service';
 
@@ -34,9 +35,7 @@ it('uses both directed paths without blocking on estimated walking time', async 
   expect(route).toHaveBeenNthCalledWith(2, a.pair.dropoff, destination);
   const late = choice(10.3, 10.7);
   late.pair.pickup.plannedAt = new Date(Date.now() + 60000);
-  expect(
-    await rankWalkingPairs([late], origin, destination, async () => path(200)),
-  ).toHaveLength(1);
+  expect(await rankWalkingPairs([late], origin, destination, async () => path(200))).toHaveLength(1);
 });
 it('prefers complete data and preserves stable fallback when routing is unavailable', async () => {
   const rows = await rankWalkingPairs([a, b], origin, destination, async (from) =>
@@ -83,21 +82,19 @@ it('deduplicates Goong bike requests and handles provider failures', async () =>
 });
 
 it('shares both directed legs across concurrent searches and preview, then refreshes after expiry', async () => {
-  const fetchMock = jest
-    .spyOn(global, 'fetch')
-    .mockImplementation(
-      async () =>
-        new Response(
-          JSON.stringify({
-            routes: [
-              {
-                legs: [{ distance: { value: 350 } }],
-                overview_polyline: { points: 'abcd' },
-              },
-            ],
-          }),
-        ),
-    );
+  const fetchMock = jest.spyOn(global, 'fetch').mockImplementation(
+    async () =>
+      new Response(
+        JSON.stringify({
+          routes: [
+            {
+              legs: [{ distance: { value: 350 } }],
+              overview_polyline: { points: 'abcd' },
+            },
+          ],
+        }),
+      ),
+  );
   const service = new WalkingService({ get: () => 'test-key' } as never);
   const clock = jest.spyOn(Date, 'now').mockReturnValue(1000);
   const search = () => rankWalkingPairs([a], origin, destination, service.session());
@@ -133,4 +130,29 @@ it('retries unavailable directions in a new session', async () => {
   expect(await service.session()(origin, destination)).toBeUndefined();
   expect((await service.session()(origin, destination))?.meters).toBe(125);
   expect(fetchMock).toHaveBeenCalledTimes(2);
+});
+
+it('shares a running path without reducing the next session budget and still serves cached paths at the limit', async () => {
+  const fetchMock = jest.spyOn(global, 'fetch').mockImplementation(
+    async () =>
+      new Response(
+        JSON.stringify({
+          routes: [{ legs: [{ distance: { value: 100 } }], overview_polyline: { points: 'abcd' } }],
+        }),
+      ),
+  );
+  const service = new WalkingService({ get: () => 'test-key' } as never);
+  await service.session()(origin, point(9));
+  const first = service.session()(origin, destination);
+  const second = service.session();
+  const reused = second(origin, destination);
+  const paths = Array.from({ length: MATCHING.searchAccessRequestLimit }, (_, i) =>
+    second(origin, point(12 + i / 100)),
+  );
+  expect(second(origin, point(13))).toBeUndefined();
+  expect((await second(origin, point(9)))?.meters).toBe(100);
+  expect((await Promise.all([first, reused, ...paths])).every((path) => path?.meters === 100)).toBe(
+    true,
+  );
+  expect(fetchMock).toHaveBeenCalledTimes(MATCHING.searchAccessRequestLimit + 2);
 });

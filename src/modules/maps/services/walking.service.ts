@@ -21,7 +21,8 @@ export class WalkingService {
 
   private remember(key: string, path: WalkingRoute) {
     if (!MATCHING.searchCacheEntries || !MATCHING.searchCacheTtlSeconds) return;
-    while (this.paths.size >= MATCHING.searchCacheEntries) this.paths.delete(this.paths.keys().next().value!);
+    while (this.paths.size >= MATCHING.searchCacheEntries)
+      this.paths.delete(this.paths.keys().next().value!);
     this.paths.set(key, { until: Date.now() + MATCHING.searchCacheTtlSeconds * 1000, path });
   }
 
@@ -68,7 +69,8 @@ export class WalkingService {
     let active = 0;
     const queue: (() => void)[] = [];
     const load = async (key: string, locations: { lat: number; lon: number }[]) => {
-      if (active >= MATCHING.searchAccessConcurrency) await new Promise<void>((resolve) => queue.push(resolve));
+      if (active >= MATCHING.searchAccessConcurrency)
+        await new Promise<void>((resolve) => queue.push(resolve));
       active++;
       try {
         // Another session may have filled the cache while this leg was queued.
@@ -104,7 +106,12 @@ export class WalkingService {
       const cached = this.paths.get(key);
       if (cached && cached.until > Date.now()) return Promise.resolve(cached.path);
       if (cached) this.paths.delete(key);
-      if (!pending.has(key) && pending.size < MATCHING.searchAccessRequestLimit) pending.set(key, load(key, locations));
+      // A concurrent search already paid for this path. It must not consume
+      // another session's request budget, even when its own queue is full.
+      const shared = this.inFlight.get(key);
+      if (shared) return shared.catch(() => undefined);
+      if (!pending.has(key) && pending.size < MATCHING.searchAccessRequestLimit)
+        pending.set(key, load(key, locations));
       return pending.get(key);
     };
   }
