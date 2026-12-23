@@ -13,6 +13,7 @@ import { LegSpan } from '../engines/seat-capacity.engine';
 export function bookingFingerprint(input: CreateBookingInput): string {
     const canonical = {
       tripId: input.tripId,
+      acceptedEstimatedTotalVnd: input.acceptedEstimatedTotalVnd ?? undefined,
       acceptedPickupTime: input.acceptedPickupTime.toISOString(),
       pickup: [
         Number(input.pickup.longitude).toFixed(6),

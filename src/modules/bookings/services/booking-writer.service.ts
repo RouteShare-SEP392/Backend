@@ -126,6 +126,9 @@ export class BookingWriterService {
         const { estimatedTotalAmount: estimate, estimatedFareDetails } = estimateFareDetails(
           originalEstimate, discountRate, trip.platformFeePercentSnapshot ?? '10', pickupSurchargeVnd,
         );
+        if (input.acceptedEstimatedTotalVnd != null && input.acceptedEstimatedTotalVnd !== Number(estimate)) {
+          throw new ConflictException('Tổng dự kiến đã thay đổi. Vui lòng xem lại và xác nhận giá mới.');
+        }
         let walletMaximum: bigint | undefined;
         if (input.walletQuoteReference) {
           const quote = authority.kind === 'ORDINARY' && await this.walletQuotes?.quote(manager, {

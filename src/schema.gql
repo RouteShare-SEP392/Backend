@@ -1033,6 +1033,7 @@ type ConductTopic {
 }
 
 input CreateBookingInput {
+  acceptedEstimatedTotalVnd: Int
   acceptedPickupSurchargeVnd: Int
   acceptedPickupTime: DateTime!
   acceptedRepeatPassengerDiscountPercent: Int

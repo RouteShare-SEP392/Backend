@@ -58,3 +58,26 @@ Khi so tổng đường tiếp cận, chuyến có đủ dữ liệu hai đầu 
 Trong Admin Web, nhóm **Tìm chuyến** có bốn giá trị lưu ở `system_settings`. Mặc định, bán kính tìm là 5 km, khoảng giờ đón là ±60 phút, ngưỡng gắn nhãn phù hợp là 2 km ở cả hai đầu và mỗi lần tìm trả tối đa 100 chuyến. Nhãn phù hợp không loại chuyến. Khách có thể chỉ định bán kính và khoảng giờ trong giới hạn cho phép.
 
 Các ngưỡng lấy mẫu, góc lệch, giới hạn quét, tốc độ ước tính, ngân sách Goong và cache nằm trong [cấu hình Backend](../src/core/route-matching.config.ts). Xem [danh mục cấu hình](./system-settings-catalog.md#route-matching).
+
+## Kiểm tra khả năng đến điểm đón và đặt chỗ
+
+Mobile so thời gian tiếp cận ước tính từ điểm đi đã chọn với thời gian còn lại tới giờ hẹn. Nếu thiếu thời gian, số phút trễ được làm tròn lên. Cảnh báo không loại chuyến. Chỉ có khoảng cách đường thẳng thì không suy ra thời gian. Hết giờ hẹn thì dừng yêu cầu mới. Khi không có kết quả, khách có thể tìm lại với bán kính tối đa 5 km ở mỗi đầu và khoảng giờ ±6 giờ, giữ nguyên số người và loại xe.
+
+Khi đặt, Mobile gửi tổng tạm tính nguyên đồng đã xem. Backend kiểm tra lại dưới khóa chuyến trước khi tạm giữ hoặc ghi booking. Giá đổi cần xem lại và xác nhận. Yêu cầu thử lại sau mất mạng giữ nguyên mã và nội dung. Số tiền cuối cùng vẫn theo chính sách quyết toán.
+
+## Đo riêng bước xếp cặp
+
+Chạy Jest với MATCH_BENCH=1 cho walking-pairs.spec.ts. Mỗi tình huống dưới đây đo một lần trên máy phát triển. Mỗi cặp có hai đoạn riêng biệt, dùng phản hồi mô phỏng hoặc lỗi timeout tức thời. Hai phiên đồng thời có cùng đầu vào và dùng chung tiến trình. Cột thiếu dữ liệu đếm cặp chưa đo đủ hai đầu trên tổng số cặp của các phiên.
+
+| Số cặp mỗi phiên | Tình huống | Lượt gọi giả lập | Thiếu dữ liệu | Thời gian (ms) |
+|---|---|---:|---:|---:|
+| 4 | Lần đầu | 8 | 0/4 | 2 |
+| 4 | Lặp lại | 0 | 0/4 | <1 |
+| 4 | Hai phiên | 8 | 0/8 | 2 |
+| 4 | Timeout | 8 | 4/4 | 1 |
+| 1.000 | Lần đầu | 48 | 976/1.000 | 36 |
+| 1.000 | Lặp lại | 48 | 952/1.000 | 21 |
+| 1.000 | Hai phiên | 54 | 1.949/2.000 | 29 |
+| 1.000 | Timeout | 48 | 1.000/1.000 | 16 |
+
+Với 4 cặp, lần lặp dùng lại 8/8 đoạn. Với 1.000 cặp, lần lặp dùng lại 48 đoạn và đo thêm 48 đoạn. Hai phiên lớn gọi 54 URL khác nhau vì phiên sau dùng lại 6 đoạn đang chạy và còn ngân sách riêng. Các số đo chỉ phản ánh xử lý trong tiến trình, chưa bao gồm độ trễ mạng, truy vấn PostGIS hoặc hiển thị trên điện thoại. Không dùng chúng làm thời gian phản hồi thực tế hay tỷ lệ thiếu dữ liệu của chuyến hiển thị.
