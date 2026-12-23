@@ -132,8 +132,11 @@ The typed GraphQL field `repeatPassengerDiscountMaxPercent` uses the internal ke
 
 ## Route matching
 
-Admin Web exposes the three search controls above (default radius, pickup window and best-match radius) and the result cap below. All four live in system_settings. Sampling, heading tolerance, scanning, provider budgets and cache policy are maintained in [Backend configuration](../src/core/route-matching.config.ts).
+Admin Web exposes the three search controls above (default radius, pickup window and best-match radius) and the two limits below. All five live in system_settings. Sampling, heading tolerance, scanning, provider budgets and cache policy are maintained in [Backend configuration](../src/core/route-matching.config.ts).
 
 | GraphQL | DB key | Default | Range |
 |---|---|---:|---|
 | `searchTripLimit` | `trip.search_trip_limit` | 100 | 1–100 |
+| `meetingStopSuggestionLimit` | `trip.search_meeting_stop_suggestion_limit` | 3 | 1–6 |
+
+The initial suggestions include the selected stop at each end. Expansion retains all eligible choices.

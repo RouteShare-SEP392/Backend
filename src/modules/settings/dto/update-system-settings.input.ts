@@ -63,6 +63,10 @@ export class UpdateSystemSettingsInput {
   @Field(() => Int, { nullable: true })
   @ValidateIf((_, v) => v !== undefined)
   @IsInt(numeric)
+  meetingStopSuggestionLimit?: number;
+  @Field(() => Int, { nullable: true })
+  @ValidateIf((_, v) => v !== undefined)
+  @IsInt(numeric)
   searchTripLimit?: number;
 
   @Field(() => Int, { nullable: true })

@@ -454,6 +454,7 @@ type AppSettings {
   maxSearchRadiusMeters: Int!
   maxStopWaitMinutes: Int!
   maxWaypointDistanceMeters: Int!
+  meetingStopSuggestionLimit: Int!
   minCostPerKm: Float!
   minDepartureLeadMinutes: Int!
   platformFeePercent: Float!
@@ -2802,6 +2803,7 @@ input UpdateSystemSettingsInput {
   maxCostPerKm: Float
   maxStopWaitMinutes: Int
   maxWaypointDistanceMeters: Int
+  meetingStopSuggestionLimit: Int
   minCostPerKm: Float
   minDepartureLeadMinutes: Int
   platformFeePercent: Float

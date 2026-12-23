@@ -16,6 +16,7 @@ export class AppSettings {
   @Field(() => Float) maxCostPerKm: number;
   @Field(() => Int) defaultSearchRadiusMeters: number;
   @Field(() => Int) defaultSearchTimeWindowMinutes: number;
+  @Field(() => Int) meetingStopSuggestionLimit: number;
   @Field(() => Int) searchTripLimit: number;
   @Field(() => Int) bestMatchRadiusMeters: number;
   @Field(() => Int) maxSearchRadiusMeters: number;

@@ -180,3 +180,10 @@ it.each([
 ])('rejects invalid chat setting %s=%s', (settingKey, settingValue) => {
   expect(() => resolveSettings([{ settingKey, settingValue }])).toThrow();
 });
+
+it('limits initial suggestions per endpoint',()=>{
+ const read=(settingValue:string)=>resolveSettings([{settingKey:'trip.search_meeting_stop_suggestion_limit',settingValue}]);
+ expect(resolveSettings([])).toMatchObject({meetingStopSuggestionLimit:3});
+ for(const v of ['1','6']) expect(read(v)).toMatchObject({meetingStopSuggestionLimit:Number(v)});
+ for(const v of ['0','7','2.5']) expect(()=>read(v)).toThrow();
+});
