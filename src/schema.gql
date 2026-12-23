@@ -789,6 +789,7 @@ type BookingPreviewDto {
   dropoffWalk: WalkingRoute
   estimatedFareDetails: EstimatedFareDetails
   estimatedTotalAmount: String!
+  meetingStopSuggestionLimit: Int
   originalEstimatedTotalAmount: String!
   pickupFraction: String!
   pickupLabel: String!
@@ -818,8 +819,10 @@ type BookingPreviewDto {
 input BookingPreviewInput {
   dropoff: LatLngInput!
   dropoffLabel: String!
+  expandedSearch: Boolean
   pickup: LatLngInput!
   pickupLabel: String!
+  requestedAt: DateTime
   searchPassage: BookingSearchPassageInput
   seatsBooked: Int!
   tripId: ID!
@@ -863,12 +866,19 @@ enum BookingStatus {
   REJECTED
 }
 
+type BookingStopChoicesDto {
+  meetingStopSuggestionLimit: Int!
+  stopOptions: [BookingStopOptionDto!]!
+}
+
 type BookingStopOptionDto {
   availableSeatsOnSegment: Int!
+  dropoffAccessSeconds: Int
   dropoffFraction: String!
   dropoffMeetingLabel: String!
   dropoffStopId: ID!
   dropoffTripLegId: ID!
+  pickupAccessSeconds: Int
   pickupFraction: String!
   pickupMeetingLabel: String!
   pickupStopId: ID!
@@ -1657,6 +1667,7 @@ type Query {
   bookingChatHistory(after: String, before: String, bookingId: ID!, first: Int! = 20): BookingChatHistory!
   bookingPreview(input: BookingPreviewInput!): BookingPreviewDto!
   bookingReviewState(bookingId: ID!): ReviewOpportunity!
+  bookingStopChoices(input: BookingPreviewInput!): BookingStopChoicesDto!
   bookingTransferStatus(bookingId: ID!): BookingTransferStatusDto!
   bookingWalletDropoffCredit(bookingId: ID!): String
 
@@ -2375,7 +2386,7 @@ input SearchTripsInput {
   """Khoảng thời gian chấp nhận quanh giờ tìm kiếm (phút)"""
   timeWindowMinutes: Int
 
-  """Lọc theo loại phương tiện (tùy chọn – v2 UI)"""
+  """Lọc theo loại phương tiện (tùy chọn — v2 UI)"""
   vehicleType: VehicleType
 
   """Match any of these vehicle types. Ignored if vehicleType is set."""
@@ -2683,12 +2694,14 @@ type TripSearchMatch {
   dropoffWalk: WalkingRoute
   estimatedFareDetails: EstimatedFareDetails
   estimatedTotalAmount: String
+  hasStopChoices: Boolean
 
   """Chuyến khớp tốt nhất (gần giờ + gần điểm đón/đến)"""
   isBestMatch: Boolean!
 
   """Khoảng cách (km) từ điểm đến hành khách đến vị trí trả trên tuyến"""
   nearestDropoffDistanceKm: Float!
+  nearestDropoffLabel: String
 
   """Khoảng cách (km) từ điểm đón hành khách đến vị trí đón trên tuyến"""
   nearestPickupDistanceKm: Float!

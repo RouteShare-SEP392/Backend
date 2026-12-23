@@ -1,3 +1,4 @@
+import { compareStops } from '../../engines/meeting-stop-options';
 import { MATCHING } from '../../../../core/route-matching.config';
 import { availableWithPriority } from '../../engines/recurring-priority.engine';
 import { attachRecurringTripTags } from '../recurring/recurring-trip-tags';
@@ -117,6 +118,7 @@ export class TripSearchService {
       })),
     );
     for (const pair of pairs) {
+      if (pair.pickup.plannedAt.getTime() <= now) continue;
       const group = groups.get(pair.tripId) ?? [];
       if (group.length >= MATCHING.searchPairLimit) continue;
       const trip = byTrip.get(pair.tripId);
@@ -158,11 +160,10 @@ export class TripSearchService {
       input.destination,
       this.walking?.session(),
     );
-    // rankWalkingPairs is stable by combined access distance. Preserve the first
-    // eligible geographic pair for a trip if no complete route is available.
     const winners = new Map<string, (typeof measured)[number]>();
     for (const choice of measured) {
-      if (!winners.has(choice.pair.tripId)) winners.set(choice.pair.tripId, choice);
+      const previous=winners.get(choice.pair.tripId);
+      if (!previous || (choice.pair.pickup.stopId && compareStops(choice,previous,now,requestedAt.getTime())<0)) winners.set(choice.pair.tripId, choice);
     }
     const selected = [...winners.values()]
       .sort(
@@ -201,6 +202,8 @@ export class TripSearchService {
         pickupWalk,
         dropoffWalk,
         trip,
+        nearestDropoffLabel: pair.dropoff.meetingLabel,
+        hasStopChoices: !!pair.pickup.stopId && (groups.get(pair.tripId)?.length ?? 0)>1,
         nearestPickupDistanceKm: pair.pickup.distanceMeters / 1000,
         nearestDropoffDistanceKm: pair.dropoff.distanceMeters / 1000,
         nearestPickupLabel: pair.pickup.meetingLabel || startStop?.stopName?.trim() || startStop?.stopAddress?.trim() || 'Điểm đón trên tuyến',

@@ -1,6 +1,6 @@
 # RouteShare — Thuật toán tìm chuyến phù hợp
 
-**Mục tiêu.** Với mỗi chuyến đã đăng, chọn tối đa một cặp điểm đón P và trả Q có đủ ghế, đúng giờ và thuận chiều. Khách tự di chuyển từ nơi đi A đến P và từ Q đến đích B. Xe giữ nguyên lộ trình đã đăng.
+**Mục tiêu.** Với mỗi chuyến đã đăng, gợi ý một cặp điểm đón P và trả Q có đủ ghế, đúng giờ và thuận chiều. Khách tự di chuyển từ nơi đi A đến P và từ Q đến đích B. Xe giữ nguyên lộ trình đã đăng.
 
 ```text
 Khách     A ······ P ═════════════ Q ······ B
@@ -14,7 +14,7 @@ Tài xế    S ────── P ═════════════ Q �
 2. **Sinh ứng viên.** Chuyến dọc lộ trình dùng phép chiếu lên các cạnh của đường đi và giữ các cực tiểu khoảng cách cục bộ. Nếu hình chiếu gần nhất cách địa chỉ khách ít nhất 5 m, mỗi chặng xét thêm tối đa một hình chiếu ở mỗi phía cho từng đầu đón/trả. Các điểm bổ sung phải nằm trong bán kính tìm kiếm và cách hình chiếu gần nhất 60–350 m (mặc định) dọc tuyến, ưu tiên gần 150 m. Một tuyến đi qua cùng khu vực nhiều lần có thể sinh nhiều ứng viên. Chuyến theo điểm dừng dùng các mốc được phép đón/trả đã lưu. Với chuyến mới có điểm dừng, khách có thể lên tại điểm xuất phát, xuống tại điểm cuối và lên hoặc xuống ở điểm trung gian.
 3. **Kiểm tra thứ tự và giờ.** P đứng trước Q theo thứ tự chặng và tỷ lệ vị trí trên chặng. Tìm kiếm dọc tuyến còn kiểm tra hướng di chuyển. Giờ tại vị trí tỷ lệ f bằng giờ rời đầu chặng cộng f nhân thời gian chạy chặng. Tại điểm dừng, dùng giờ rời để đón và giờ đến để trả. Thời gian chờ đã nằm trong lịch. Giờ đón phải còn ở tương lai và trong cửa sổ tìm kiếm theo ngày Việt Nam, kể cả khi xe có giờ xuất phát từ hôm trước.
 4. **Kiểm tra ghế.** Tính số ghế khả dụng thấp nhất trên các đoạn con từ P tới Q, xét khách đã xác nhận và quyền ưu tiên định kỳ. Yêu cầu chờ duyệt không giữ ghế. Loại cặp thiếu ghế và tiếp tục xét cặp khác.
-5. **Chọn cặp.** SQL ưu tiên tổng khoảng cách địa lý hai đầu nhỏ hơn, sau đó xét giờ đón và vị trí tuyến. Backend xếp lại các cặp đủ ghế đã giữ bằng tổng quãng đường tiếp cận theo chiều đi.
+5. **Chọn cặp.** SQL ưu tiên tổng khoảng cách địa lý hai đầu nhỏ hơn, sau đó xét giờ đón và vị trí tuyến. Với chuyến dọc lộ trình, Backend xếp lại các cặp đủ ghế bằng tổng quãng đường tiếp cận theo chiều đi. Với chuyến theo điểm dừng, áp dụng thứ tự ưu tiên ở mục Chọn theo điểm dừng.
 
 **Điểm số cần tối thiểu hóa**
 
@@ -99,3 +99,7 @@ EXPLAIN (ANALYZE, BUFFERS) ghi nhận quét tuần tự trip_route_legs ở hai 
 ## Cạnh tranh ghế
 
 booking-contention.integration.spec.ts chạy hai kết nối PostgreSQL độc lập, đổi thứ tự phát lệnh và kiểm tra các đoạn đã lưu. Một ghế trùng chặng chỉ cho một yêu cầu tự động hoặc một lần duyệt thành công. Hai đoạn liền kề không chồng lấn có thể dùng lại ghế. Bộ test dùng mô hình bảng rút gọn và tách chat, ưu tiên định kỳ, kiểm duyệt, thông báo và từ chối tự động khỏi phần tranh ghế. Không đo giao dịch ví hay phát push.
+
+## Chọn theo điểm dừng
+
+Với chuyến theo điểm dừng, sau khi kiểm tra thứ tự, giờ và sức chứa, ưu tiên cặp dự kiến kịp giờ, sau đó đến cặp thiếu thời gian tiếp cận và cuối cùng là cặp có thể trễ. Trong từng nhóm xét độ lệch giờ, tổng khoảng cách tiếp cận rồi thứ tự qua điểm. Khách có thể đổi cả hai đầu khi tìm hoặc xem trước. Mỗi đầu hiển thị ban đầu N điểm khác nhau, gồm lựa chọn hiện tại (meetingStopSuggestionLimit, mặc định 3). “Xem tất cả điểm hợp lệ” mở rộng tại máy. Khi đổi điểm, kiểm tra lại cặp và lấy báo giá trước khi đặt.

@@ -98,3 +98,19 @@ describe('BookingPreviewService', () => {
       .preview('passenger', input as never)).rejects.toBeInstanceOf(ConflictException);
   });
 });
+
+it('returns all stop choices beyond the initial limit without pricing every pair', async()=>{
+ const now=new Date('2030-01-01T00:00:00Z');
+ const query=jest.fn(async(sql:string)=>sql.includes('clock_timestamp')?[{now}]:sql.includes('FROM trip_legs')?
+ Array.from({length:6},(_,sequence_order)=>({id:String(sequence_order),sequence_order})):[]);
+ const db={query,getRepository:()=>({findOne:async()=>({id:'trip',status:'PUBLISHED',bookingPointPolicy:'PUBLISHED_STOPS_V1',driverId:'driver',totalSeatsOffered:3})})};
+ const point=(i:number,end:boolean)=>({stopId:'stop'+i,tripLegId:String(i-Number(end)),sequenceOrder:i-Number(end),fraction:end?'1':'0',distanceMeters:0,plannedAt:new Date(+now+i*60000)});
+ const pairs=[];
+ for(let i=0;i<6;i++)for(let j=i+1;j<=6;j++)pairs.push({tripId:'trip',pickup:point(i,false),dropoff:point(j,true)});
+ const service=new BookingPreviewService(db as never,{findForTripCandidates:async()=>pairs} as never,{getAppSettings:async()=>({meetingStopSuggestionLimit:3,defaultSearchRadiusMeters:5000,defaultSearchTimeWindowMinutes:60})} as never);
+ const result=await service.stopChoices('passenger',{tripId:'trip',pickup:{latitude:10,longitude:106},dropoff:{latitude:11,longitude:107},pickupLabel:'A',dropoffLabel:'B',seatsBooked:1,requestedAt:now});
+ expect(result.meetingStopSuggestionLimit).toBe(3);
+ expect(result.stopOptions).toHaveLength(15);
+ expect(result.stopOptions.some(o=>o.pickupStopId==='stop0')).toBe(false);
+ expect(query.mock.calls.some(([sql])=>sql.includes('ST_AsGeoJSON'))).toBe(false);
+});

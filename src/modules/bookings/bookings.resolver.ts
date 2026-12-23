@@ -11,7 +11,7 @@ import { CreateBookingInput } from "./dto/create-booking.input";
 import { BookingCommandService } from "./services/booking-command.service";
 import { BookingQueryService } from "./services/booking-query.service";
 import { BookingPreviewInput } from "./dto/booking-preview.input";
-import { BookingPreviewDto } from "./dto/booking-preview.dto";
+import { BookingPreviewDto, BookingStopChoicesDto } from "./dto/booking-preview.dto";
 import { BookingPreviewService } from "./services/booking-preview.service";
 import { BookingStatus } from "./enums/booking-status.enum";
 import { BookingListScope } from "./enums/booking-list-scope.enum";
@@ -42,6 +42,11 @@ export class BookingsResolver {
     @Args("tripId", { type: () => ID }) tripId: string,
   ) {
     return this.summary.get(userId, tripId);
+  }
+
+  @Query(() => BookingStopChoicesDto)
+  bookingStopChoices(@CurrentUser("id") userId: string, @Args("input") input: BookingPreviewInput) {
+    return this.previews.stopChoices(userId, input);
   }
 
   @Query(() => BookingPreviewDto)

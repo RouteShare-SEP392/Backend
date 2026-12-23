@@ -5,6 +5,8 @@ import { EstimatedFareDetails } from '../../bookings/dto/estimated-fare-details.
 
 @ObjectType()
 export class TripSearchMatch {
+  @Field(() => String, {nullable:true}) nearestDropoffLabel?: string;
+  @Field(() => Boolean, { nullable: true }) hasStopChoices?: boolean;
   @Field(() => WalkingRoute, { nullable: true }) pickupWalk?: WalkingRoute;
   @Field(() => WalkingRoute, { nullable: true }) dropoffWalk?: WalkingRoute;
   @Field(() => EstimatedFareDetails, { nullable: true }) estimatedFareDetails?: EstimatedFareDetails;

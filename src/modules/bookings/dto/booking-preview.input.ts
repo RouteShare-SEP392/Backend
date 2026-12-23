@@ -1,6 +1,6 @@
 import { Field, ID, InputType, Int } from '@nestjs/graphql';
 import { Type } from 'class-transformer';
-import { IsInt, IsOptional, IsString, IsUUID, Matches, Max, Min, ValidateNested } from 'class-validator';
+import { IsDate, IsBoolean, IsInt, IsOptional, IsString, IsUUID, Matches, Max, Min, ValidateNested } from 'class-validator';
 import { LatLngInput } from '../../maps/dto/lat-lng.input';
 
 @InputType()
@@ -13,6 +13,8 @@ export class BookingSearchPassageInput {
 
 @InputType()
 export class BookingPreviewInput {
+  @Field(() => Date,{nullable:true}) @IsOptional() @IsDate() requestedAt?: Date;
+  @Field(() => Boolean,{nullable:true}) @IsOptional() @IsBoolean() expandedSearch?: boolean;
   @Field(() => BookingSearchPassageInput, { nullable: true })
   @IsOptional() @ValidateNested() @Type(() => BookingSearchPassageInput)
   searchPassage?: BookingSearchPassageInput;
