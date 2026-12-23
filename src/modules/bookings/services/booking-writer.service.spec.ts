@@ -137,3 +137,16 @@ it('requires an accepted pickup surcharge and snapshots it once for a multi-seat
   });
   expect(quote).toHaveBeenCalledWith(manager, expect.objectContaining({ pickupSurchargeVnd: 2000 }));
 });
+
+it('rejects a stale accepted total before wallet work and distinguishes a changed retry', async () => {
+  const { writer, manager, quote, reserve } = fixture();
+  const create = (amount?: number) => writer.create(manager as never, 'passenger',
+    {...input, walletQuoteReference:'quote', acceptedEstimatedTotalVnd:amount}, {kind:'ORDINARY'});
+  await expect(create(1)).rejects.toThrow('Tổng dự kiến đã thay đổi');
+  expect(quote).not.toHaveBeenCalled();
+  expect(reserve).not.toHaveBeenCalled();
+  const fresh = await create(1320);
+  await expect(create(1320)).resolves.toBeDefined();
+  await expect(create(2)).rejects.toThrow();
+  expect(fresh.booking).toBeDefined();
+});

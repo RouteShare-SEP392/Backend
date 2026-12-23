@@ -11,6 +11,11 @@ export class CreateBookingInput {
   walletQuoteReference?: string | null;
   @Field(() => ID) @IsUUID() clientRequestId: string;
   @Field(() => ID) @IsUUID() tripId: string;
+  @Field(() => Int, { nullable: true })
+  @ValidateIf((_, value) => value != null)
+  @IsInt()
+  @Min(0)
+  acceptedEstimatedTotalVnd?: number;
   @Field(() => Date) @IsDate() @Type(() => Date) acceptedPickupTime: Date;
   @Field(() => LatLngInput) @ValidateNested() @Type(() => LatLngInput) pickup: LatLngInput;
   @Field(() => String) @IsString() pickupLabel: string;
