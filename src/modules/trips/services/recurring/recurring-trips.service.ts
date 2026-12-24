@@ -61,7 +61,7 @@ import {
 } from "../../entities/recurring-trip-template-change.entity";
 import { recurringTemplateFingerprint } from "../../engines/recurring-template-fingerprint";
 import { RecurringTemplateDraftView } from "../../dto/recurring-template-draft.dto";
-import { recurringTripDraft } from "../../utils/recurring-template-view";
+import { recurringSchedulePoints, recurringTripDraft } from "../../utils/recurring-template-view";
 
 @Injectable()
 export class RecurringTripsService {
@@ -124,6 +124,7 @@ export class RecurringTripsService {
     const countsByTemplate = new Map(counts.map((row) => [row.templateId, row]));
     return rows.map((row) => ({
       ...this.view(row),
+      schedulePoints: recurringSchedulePoints(row.prepared),
       pendingEnrollmentCount: countsByTemplate.get(row.id)?.pending ?? 0,
       approvedEnrollmentCount: countsByTemplate.get(row.id)?.approved ?? 0,
     }));

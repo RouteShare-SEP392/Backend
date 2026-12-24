@@ -1,6 +1,6 @@
 # RouteShare — Thuật toán tìm chuyến phù hợp
 
-**Mục tiêu.** Với mỗi chuyến đã đăng, gợi ý một cặp điểm đón P và trả Q có đủ ghế, đúng giờ và thuận chiều. Khách tự di chuyển từ nơi đi A đến P và từ Q đến đích B. Xe giữ nguyên lộ trình đã đăng.
+**Mục tiêu.** Với mỗi chuyến đã đăng, gợi ý các phương án có điểm đón P và trả Q có đủ ghế, đúng giờ và thuận chiều. Khách tự di chuyển từ nơi đi A đến P và từ Q đến đích B. Xe giữ nguyên lộ trình đã đăng.
 
 ```text
 Khách     A ······ P ═════════════ Q ······ B
@@ -31,7 +31,7 @@ Hệ thống chọn P2, Q2. Khách đi thêm 250 m ở đầu đón nhưng tiế
 
 ## 2. Xếp hạng giữa các chuyến
 
-Backend chọn một cặp đủ ghế cho mỗi chuyến, xếp theo chế độ Phù hợp nhất rồi mới giới hạn số chuyến trả về. Mobile có thể sắp xếp lại tập kết quả này bằng hai chế độ khác. Ví dụ, nếu chỉ trả một chuyến và hai chuyến đều đạt ngưỡng phù hợp, chuyến lệch giờ đón 5 phút đứng trước chuyến lệch 30 phút dù khoảng cách đường thẳng xa hơn.
+Backend chọn cặp đại diện đủ ghế cho mỗi chuyến, xếp theo chế độ Phù hợp nhất rồi mới giới hạn số chuyến trả về. Mobile có thể sắp xếp lại tập kết quả này bằng hai chế độ khác. Ví dụ, nếu chỉ trả một chuyến và hai chuyến đều đạt ngưỡng phù hợp, chuyến lệch giờ đón 5 phút đứng trước chuyến lệch 30 phút dù khoảng cách đường thẳng xa hơn.
 
 | Bộ lọc | Thứ tự ưu tiên |
 |---|---|
@@ -102,4 +102,4 @@ booking-contention.integration.spec.ts chạy hai kết nối PostgreSQL độc 
 
 ## Chọn theo điểm dừng
 
-Với chuyến theo điểm dừng, sau khi kiểm tra thứ tự, giờ và sức chứa, ưu tiên cặp dự kiến kịp giờ, sau đó đến cặp thiếu thời gian tiếp cận và cuối cùng là cặp có thể trễ. Trong từng nhóm xét độ lệch giờ, tổng khoảng cách tiếp cận rồi thứ tự qua điểm. Khách có thể đổi cả hai đầu khi tìm hoặc xem trước. Mỗi đầu hiển thị ban đầu N điểm khác nhau, gồm lựa chọn hiện tại (meetingStopSuggestionLimit, mặc định 3). “Xem tất cả điểm hợp lệ” mở rộng tại máy. Khi đổi điểm, kiểm tra lại cặp và lấy báo giá trước khi đặt.
+Với chuyến theo điểm dừng, sau khi kiểm tra thứ tự, giờ và sức chứa, ưu tiên cặp dự kiến kịp giờ, sau đó đến cặp thiếu thời gian tiếp cận và cuối cùng là cặp có thể trễ. Trong từng nhóm xét tổng khoảng cách tiếp cận hai đầu, tổng thời gian từ khi nên đi đến khi tới đích, độ lệch giờ đón rồi thứ tự qua điểm và ID. Tổng thời gian bằng thời gian tự di chuyển hai đầu cộng khoảng từ lúc xe rời điểm đón đến lúc tới điểm trả. Khách có thể đổi cả hai đầu khi tìm hoặc xem trước. Mỗi chuyến có tối đa N phương án gợi ý, mỗi điểm đón ghép với điểm trả tốt nhất của nó (meetingStopSuggestionLimit, mặc định 3). Một chuyến mở sẵn các gợi ý. Nhiều chuyến hiển thị một dòng mỗi nhóm và cho mở rộng tại máy. “Xem tất cả điểm hợp lệ” tải bộ chọn đầy đủ. Máy chủ báo giá theo lô, tách các khoảng đi bằng chỉ số phương án trong truy vấn. Các cặp dùng chung đoạn tiếp cận cùng chiều tái sử dụng đường đã đo. Khi đổi điểm, kiểm tra lại cặp và lấy báo giá trước khi đặt.

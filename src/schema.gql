@@ -2044,6 +2044,14 @@ input RecurringPublicationModeInput {
   templateId: ID!
 }
 
+type RecurringSchedulePoint {
+  plannedArrivalTime: DateTime
+  plannedDepartureTime: DateTime
+  sequenceOrder: Int!
+  stopAddress: String
+  stopName: String!
+}
+
 type RecurringScopeView {
   dropoff: RecurringPointView!
   dropoffLabel: String!
@@ -2143,6 +2151,7 @@ type RecurringTemplateView {
   pendingEnrollmentCount: Int
   publicationMode: RecurringPublicationMode
   restStopNames: [String!]
+  schedulePoints: [RecurringSchedulePoint!]
   version: Int!
   weekdays: [Int!]!
 }
@@ -2691,6 +2700,52 @@ type TripSearchMatch {
   dropoffFraction: String!
   dropoffLatitude: Float!
   dropoffLongitude: Float!
+  dropoffStopId: ID
+  dropoffTripLegId: ID!
+  dropoffWalk: WalkingRoute
+  estimatedFareDetails: EstimatedFareDetails
+  estimatedTotalAmount: String
+  hasMoreStopChoices: Boolean
+  hasStopChoices: Boolean
+
+  """Chuyến khớp tốt nhất (gần giờ + gần điểm đón/đến)"""
+  isBestMatch: Boolean!
+  meetingStopSuggestionLimit: Int
+
+  """Khoảng cách (km) từ điểm đến hành khách đến vị trí trả trên tuyến"""
+  nearestDropoffDistanceKm: Float!
+  nearestDropoffLabel: String
+
+  """Khoảng cách (km) từ điểm đón hành khách đến vị trí đón trên tuyến"""
+  nearestPickupDistanceKm: Float!
+
+  """Nhãn vị trí đón trên tuyến"""
+  nearestPickupLabel: String!
+  originalEstimatedTotalAmount: String
+  pickupFraction: String!
+  pickupLatitude: Float!
+  pickupLongitude: Float!
+  pickupStopId: ID
+  pickupTripLegId: ID!
+  pickupWalk: WalkingRoute
+  plannedDropoffTime: DateTime!
+  plannedPickupTime: DateTime!
+  protectedSeatsOnSegment: Int!
+  repeatPassengerDiscountPercent: Int
+  segmentPolyline: String
+  suggestedOptions: [TripSearchOption!]
+
+  """Chuyến đi PUBLISHED khớp tiêu chí tìm kiếm"""
+  trip: Trip!
+}
+
+type TripSearchOption {
+  """Số ghế còn trống nhỏ nhất trên toàn quãng đón–trả này"""
+  availableSeatsOnSegment: Int!
+  dropoffFraction: String!
+  dropoffLatitude: Float!
+  dropoffLongitude: Float!
+  dropoffStopId: ID
   dropoffTripLegId: ID!
   dropoffWalk: WalkingRoute
   estimatedFareDetails: EstimatedFareDetails
@@ -2713,15 +2768,14 @@ type TripSearchMatch {
   pickupFraction: String!
   pickupLatitude: Float!
   pickupLongitude: Float!
+  pickupStopId: ID
   pickupTripLegId: ID!
   pickupWalk: WalkingRoute
   plannedDropoffTime: DateTime!
   plannedPickupTime: DateTime!
   protectedSeatsOnSegment: Int!
   repeatPassengerDiscountPercent: Int
-
-  """Chuyến đi PUBLISHED khớp tiêu chí tìm kiếm"""
-  trip: Trip!
+  segmentPolyline: String
 }
 
 """Trạng thái chuyến đi"""
