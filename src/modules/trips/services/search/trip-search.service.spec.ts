@@ -1,3 +1,4 @@
+import { attachSegmentGeometry } from './search-geometry';
 import { TripSearchService } from './trip-search.service';
 import { TripStatus } from '../../enums/trip-status.enum';
 import { resolveSettings } from '../../../settings/settings.registry';
@@ -205,4 +206,40 @@ it('groups one priced row per pickup, with constant DB calls across limits', asy
     costs.push(find.mock.calls.length + query.mock.calls.length);
   }
   expect(new Set(costs).size).toBe(1);
+});
+
+it('lazily batches ordered stored leg cuts and omits incomplete segments', async () => {
+  const query = jest.fn().mockResolvedValue([
+    {
+      idx: 0,
+      ord: 0,
+      points: [
+        [106, 10],
+        [106.1, 10],
+      ],
+    },
+    {
+      idx: 0,
+      ord: 1,
+      points: [
+        [106.1, 10],
+        [106, 10],
+      ],
+    },
+  ]);
+  const choices = [{ trip: { id: 't' } }, { trip: { id: 't' } }] as any[];
+  const span = { tripLegId: 'a', startFraction: '0', endFraction: '1' };
+  attachSegmentGeometry(
+    { query } as any,
+    choices,
+    new Map([
+      ['0', [span, { ...span, tripLegId: 'b' }]],
+      ['1', [span]],
+    ]),
+  );
+  expect(query).not.toHaveBeenCalled();
+  expect(await choices[0].segmentPolyline).toBeTruthy();
+  expect(await choices[1].segmentPolyline).toBeNull();
+  expect(query).toHaveBeenCalledTimes(1);
+  expect(query.mock.calls[0][0]).toContain('ST_LineSubstring');
 });

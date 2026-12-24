@@ -5,6 +5,7 @@ import { EstimatedFareDetails } from '../../bookings/dto/estimated-fare-details.
 
 @ObjectType()
 export class TripSearchOption {
+  @Field(() => String, { nullable: true }) segmentPolyline?: Promise<string | null>;
   @Field(() => ID, { nullable: true }) pickupStopId?: string;
   @Field(() => ID, { nullable: true }) dropoffStopId?: string;
   @Field(() => String, { nullable: true }) nearestDropoffLabel?: string;

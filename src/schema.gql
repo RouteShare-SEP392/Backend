@@ -2723,6 +2723,7 @@ type TripSearchMatch {
   plannedPickupTime: DateTime!
   protectedSeatsOnSegment: Int!
   repeatPassengerDiscountPercent: Int
+  segmentPolyline: String
   suggestedOptions: [TripSearchOption!]
 
   """Chuyến đi PUBLISHED khớp tiêu chí tìm kiếm"""
@@ -2765,6 +2766,7 @@ type TripSearchOption {
   plannedPickupTime: DateTime!
   protectedSeatsOnSegment: Int!
   repeatPassengerDiscountPercent: Int
+  segmentPolyline: String
 }
 
 """Trạng thái chuyến đi"""

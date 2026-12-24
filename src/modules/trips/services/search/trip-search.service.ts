@@ -1,3 +1,4 @@
+import { attachSegmentGeometry } from './search-geometry';
 import { compareStops, selectStopSuggestions } from '../../engines/meeting-stop-options';
 import { MATCHING } from '../../../../core/route-matching.config';
 import { availableWithPriority } from '../../engines/recurring-priority.engine';
@@ -272,6 +273,7 @@ export class TripSearchService {
         settings.bookingPickupSurchargeVnd,
       );
     }
+    attachSegmentGeometry(this.dataSource, result, intervals);
     return batches.flatMap((batch) => {
       const first = batch[0];
       if (!first) return [];
@@ -279,6 +281,9 @@ export class TripSearchService {
       return [
         {
           ...first,
+          get segmentPolyline() {
+            return first.segmentPolyline;
+          },
           suggestedOptions: batch,
           meetingStopSuggestionLimit: limit,
           hasMoreStopChoices: ranked.get(first.trip.id)!.length > batch.length,
