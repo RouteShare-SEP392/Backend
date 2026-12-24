@@ -2044,6 +2044,14 @@ input RecurringPublicationModeInput {
   templateId: ID!
 }
 
+type RecurringSchedulePoint {
+  plannedArrivalTime: DateTime
+  plannedDepartureTime: DateTime
+  sequenceOrder: Int!
+  stopAddress: String
+  stopName: String!
+}
+
 type RecurringScopeView {
   dropoff: RecurringPointView!
   dropoffLabel: String!
@@ -2143,6 +2151,7 @@ type RecurringTemplateView {
   pendingEnrollmentCount: Int
   publicationMode: RecurringPublicationMode
   restStopNames: [String!]
+  schedulePoints: [RecurringSchedulePoint!]
   version: Int!
   weekdays: [Int!]!
 }

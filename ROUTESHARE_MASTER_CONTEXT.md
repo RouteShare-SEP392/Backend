@@ -745,3 +745,5 @@ For active reminder-only templates, retain the driver reminder at 18:00 Friday V
 ## Passenger search map
 
 Focus one dated trip and ordered passage at a time. A row previews the map while Xem chặng opens booking for that pair. Keep the recommendation independent of focus. Show the saved driver route in grey, passenger segment in green and available access paths dashed. Reuse search paths and batch interval cuts by stored leg IDs and fractions. Load full geometry only for the focused trip, check its revision and retain markers when geometry is unavailable. No Directions fallback.
+
+- Only the owner template list populates schedulePoints from saved stops by sequence. Never derive arrival from rounded duration.
