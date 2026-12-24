@@ -1,3 +1,4 @@
+import { compareStops } from '../../trips/engines/meeting-stop-options';
 import { MATCHING } from '../../../core/route-matching.config';
 import { WalkingService } from '../../maps/services/walking.service';
 import { rankWalkingPairs } from '../../trips/services/search/walking-pairs';
@@ -11,7 +12,7 @@ import { DataSource } from 'typeorm';
 import { RouteCandidatePair, TripRouteCandidatesService } from '../../trips/services/search/trip-route-candidates.service';
 import { SettingsService } from '../../settings/services/settings.service';
 import { BookingPreviewInput } from '../dto/booking-preview.input';
-import { BookingPreviewDto } from '../dto/booking-preview.dto';
+import { BookingPreviewDto, BookingStopChoicesDto } from '../dto/booking-preview.dto';
 import { Trip } from '../../trips/entities/trip.entity';
 import { TripStatus } from '../../trips/enums/trip-status.enum';
 import { buildLegSpans, minimumAvailableSeats } from '../engines/seat-capacity.engine';
@@ -29,7 +30,17 @@ export class BookingPreviewService {
     private readonly walletQuotes?: BookingWalletQuoteService,
     private readonly meetingLabels?: BookingMeetingLabelsService, private readonly walking?:WalkingService) {}
 
-  async preview(passengerId: string, input: BookingPreviewInput): Promise<BookingPreviewDto> {
+  preview(passengerId: string, input: BookingPreviewInput) {
+    return this.calculate(passengerId, input, false);
+  }
+
+  stopChoices(passengerId: string, input: BookingPreviewInput) {
+    return this.calculate(passengerId, input, true);
+  }
+
+  private calculate(passengerId:string,input:BookingPreviewInput,choicesOnly:true):Promise<BookingStopChoicesDto>;
+  private calculate(passengerId:string,input:BookingPreviewInput,choicesOnly:false):Promise<BookingPreviewDto>;
+  private async calculate(passengerId:string,input:BookingPreviewInput,choicesOnly:boolean):Promise<BookingPreviewDto|BookingStopChoicesDto> {
     if (!Number.isInteger(input.seatsBooked) || input.seatsBooked < 1 || input.seatsBooked > 4 ||
       !input.pickupLabel?.trim() || !input.dropoffLabel?.trim())
       throw new BadRequestException('Thông tin xem trước đặt chỗ không hợp lệ.');
@@ -37,13 +48,17 @@ export class BookingPreviewService {
     if (!trip || trip.status !== TripStatus.PUBLISHED) throw new NotFoundException('Không tìm thấy chuyến đi đang mở đặt chỗ.');
     if (trip.driverId === passengerId) throw new BadRequestException('Bạn không thể đặt chỗ trên chuyến của mình.');
     const settings = await this.settings.getAppSettings();
-    const radius = settings.maxSearchRadiusMeters;
-    const passage = input.searchPassage;
+    const published = trip.bookingPointPolicy === BookingPointPolicy.PUBLISHED_STOPS_V1;
+    const requested = input.requestedAt?.getTime();
+    const radius = published && requested && !input.expandedSearch ? settings.defaultSearchRadiusMeters : settings.maxSearchRadiusMeters;
+    const windowMs = (input.expandedSearch ? MATCHING.maxSearchTimeWindowMinutes : settings.defaultSearchTimeWindowMinutes)*60000;
+    const outsideWindow=(at:Date)=>published && requested!==undefined && Math.abs(at.getTime()-requested)>windowMs;
+    if (choicesOnly && !published) throw new BadRequestException('Chuyến này không đón theo điểm dừng.');
+    const passage = choicesOnly ? undefined : input.searchPassage;
     let pairs: RouteCandidatePair[];
     if (passage) {
       const pickupRequest = { ...input.pickup, key: 'pickup', legId: passage.pickupTripLegId, hint: passage.pickupFraction };
       const dropoffRequest = { ...input.dropoff, key: 'dropoff', legId: passage.dropoffTripLegId, hint: passage.dropoffFraction };
-      const published = trip.bookingPointPolicy === BookingPointPolicy.PUBLISHED_STOPS_V1;
       const positions = published ? null : await projectSavedPositions(
         this.db.manager, trip.id, [pickupRequest, dropoffRequest], radius,
       );
@@ -59,7 +74,9 @@ export class BookingPreviewService {
           (pickup.sequenceOrder === dropoff.sequenceOrder && Number(pickup.fraction) >= Number(dropoff.fraction))) {
         throw new ConflictException('Chặng đã chọn không còn khớp. Vui lòng tìm lại chuyến.');
       }
-      pairs = [{ tripId: trip.id, pickup, dropoff }];
+      pairs = published
+        ? await this.candidates.findForTripCandidates(trip.id,input.pickup,input.dropoff,radius)
+        : [{ tripId: trip.id, pickup, dropoff }];
     } else {
       pairs = await this.candidates.findForTripCandidates(trip.id,input.pickup,input.dropoff,radius);
     }
@@ -82,7 +99,7 @@ export class BookingPreviewService {
     for(let offset=0;offset<MATCHING.searchScanLimit;offset+=MATCHING.pageSize) {
       if(offset) pairs=await this.candidates.findForTripCandidates(trip.id,input.pickup,input.dropoff,radius,offset);
       for(const candidate of pairs) {
-        if(candidate.pickup.plannedAt<=new Date(now)) continue;
+        if(outsideWindow(candidate.pickup.plannedAt)||candidate.pickup.plannedAt<=new Date(now)) continue;
         future=true;
         const selected=buildLegSpans(candidate.pickup,candidate.dropoff,legRows.map(row=>({id:row.id,sequenceOrder:Number(row.sequence_order)})));
         if (!selected.length) continue;
@@ -91,8 +108,29 @@ export class BookingPreviewService {
       }
       if(eligible.length || pairs.length<MATCHING.pageSize) break;
     }
-    const ranked=await rankWalkingPairs(eligible,input.pickup,input.dropoff,this.walking?.session());
-    const best=ranked[0];
+    const route=this.walking?.session();
+    const ranked=await rankWalkingPairs(eligible,input.pickup,input.dropoff,route);
+    if(published) ranked.sort((a,b)=>compareStops(a,b,+new Date(now),requested));
+    const toOptions = (rows:typeof ranked) => rows.flatMap(({pair:{pickup,dropoff},available,pickupWalk,dropoffWalk})=>{
+      if(!pickup.stopId || !dropoff.stopId)return [];
+      return [{
+        pickupStopId: pickup.stopId, dropoffStopId: dropoff.stopId,
+        pickupTripLegId: pickup.tripLegId, dropoffTripLegId: dropoff.tripLegId,
+        pickupFraction: pickup.fraction, dropoffFraction: dropoff.fraction,
+        pickupMeetingLabel: pickup.meetingLabel || 'Điểm đón',
+        dropoffMeetingLabel: dropoff.meetingLabel || 'Điểm trả',
+        plannedPickupTime: pickup.plannedAt, plannedDropoffTime: dropoff.plannedAt,
+        availableSeatsOnSegment:available,
+        pickupAccessSeconds:pickupWalk?.seconds ?? (pickup.distanceMeters<MATCHING.searchAccessThresholdMeters?0:undefined),
+        dropoffAccessSeconds:dropoffWalk?.seconds ?? (dropoff.distanceMeters<MATCHING.searchAccessThresholdMeters?0:undefined),
+      }];
+    });
+    if(choicesOnly) return {meetingStopSuggestionLimit:settings.meetingStopSuggestionLimit,stopOptions:toOptions(ranked)};
+    // Keep the explicit passage even when another pair ranks higher.
+    const best=published && passage ? ranked.find(({pair:{pickup,dropoff}})=>
+      pickup.tripLegId===passage.pickupTripLegId && dropoff.tripLegId===passage.dropoffTripLegId &&
+      Number(pickup.fraction)===Number(passage.pickupFraction) &&
+      Number(dropoff.fraction)===Number(passage.dropoffFraction)) : ranked[0];
     if(best) ({pair,spans,available}=best);
     if(!pair) throw new ConflictException(future?'Không còn đủ ghế trên toàn bộ chặng đã chọn.':'Đã qua thời gian đón dự kiến.');
     await assertPassengerScheduleAvailable(this.db, passengerId, trip.id, pair.pickup.plannedAt, pair.dropoff.plannedAt);
@@ -140,32 +178,11 @@ export class BookingPreviewService {
       ? distanceMeters : null;
     const pricingDistance = geometryRows.reduce((sum, row) => sum + Number(row.pricing_distance_meters ?? NaN), 0);
     const rates = new Set(fareSpans.map(span => span.costPerKm));
-    const published = trip.bookingPointPolicy === BookingPointPolicy.PUBLISHED_STOPS_V1;
     const meetingLabels = published
       ? { pickupMeetingLabel: pair.pickup.meetingLabel, dropoffMeetingLabel: pair.dropoff.meetingLabel }
       : await this.meetingLabels?.resolve(pair.pickup, pair.dropoff);
-    const stopOptions = published
-      ? (await this.candidates.findForTripCandidates(trip.id, input.pickup, input.dropoff, radius))
-        .flatMap(({ pickup, dropoff }) => {
-          if (!pickup.stopId || !dropoff.stopId || pickup.plannedAt <= new Date(now)) return [];
-          const optionSpans = buildLegSpans(pickup, dropoff, legRows.map(
-            row => ({ id: row.id, sequenceOrder: Number(row.sequence_order) }),
-          ));
-          if (!optionSpans.length) return [];
-          const seats = availableWithPriority(trip.totalSeatsOffered, optionSpans, confirmed, rights, passengerId);
-          if (seats < input.seatsBooked) return [];
-          return [{
-            pickupStopId: pickup.stopId, dropoffStopId: dropoff.stopId,
-            pickupTripLegId: pickup.tripLegId, dropoffTripLegId: dropoff.tripLegId,
-            pickupFraction: pickup.fraction, dropoffFraction: dropoff.fraction,
-            pickupMeetingLabel: pickup.meetingLabel || 'Điểm đón',
-            dropoffMeetingLabel: dropoff.meetingLabel || 'Điểm trả',
-            plannedPickupTime: pickup.plannedAt, plannedDropoffTime: dropoff.plannedAt,
-            availableSeatsOnSegment: seats,
-          }];
-        }).slice(0, 10)
-      : undefined;
-    return {...meetingLabels, pickupWalk:best?.pickupWalk, dropoffWalk:best?.dropoffWalk, stopOptions, pickupStopId: pair.pickup.stopId,
+    const stopOptions = published ? toOptions(ranked) : undefined;
+    return {meetingStopSuggestionLimit:settings.meetingStopSuggestionLimit,...meetingLabels, pickupWalk:best?.pickupWalk, dropoffWalk:best?.dropoffWalk, stopOptions, pickupStopId: pair.pickup.stopId,
       dropoffStopId: pair.dropoff.stopId, pickupStopArrivalTime: pair.pickup.arrivalAt, walletQuote, segmentPolyline, segmentDistanceMeters, tripId: trip.id, pickupLabel: input.pickupLabel.trim(), dropoffLabel: input.dropoffLabel.trim(),
       requestedPickupLatitude: input.pickup.latitude, requestedPickupLongitude: input.pickup.longitude,
       requestedDropoffLatitude: input.dropoff.latitude, requestedDropoffLongitude: input.dropoff.longitude,

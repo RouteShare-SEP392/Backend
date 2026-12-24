@@ -82,6 +82,7 @@ export const SETTINGS_REGISTRY = {
     max: 360,
     integer: true,
   },
+  meetingStopSuggestionLimit: { key: "trip.search_meeting_stop_suggestion_limit", defaultValue: 3, min: 1, max: 6, integer: true },
   searchTripLimit: { key: "trip.search_trip_limit", defaultValue: 100, min: 1, max: 100, integer: true },
   bestMatchRadiusMeters: {
     key: "trip.search_best_match_radius_meters",

@@ -36,6 +36,8 @@ export class ActiveItineraryService {
     );
     const stops = await manager.query(
       `SELECT s.id,sequence_order,stop_name,latitude,longitude,planned_arrival_time,planned_departure_time,stop_type,
+   EXISTS(SELECT 1 FROM bookings b WHERE b.trip_id=s.trip_id AND b.published_pickup_stop_id=s.id
+     AND b.status='PENDING' AND b.planned_pickup_time>clock_timestamp()) AS pending_pickup,
    EXISTS(SELECT 1 FROM trip_operation_events e WHERE e.trip_id=s.trip_id AND e.stop_id=s.id AND event_type='REST_DEPART') AS departed,
    (SELECT occurred_at FROM trip_operation_events e WHERE e.trip_id=s.trip_id AND e.stop_id=s.id AND event_type='REST_ARRIVE') AS rest_arrived_at
    FROM trip_stops s WHERE trip_id=$1 ORDER BY sequence_order`,
@@ -82,6 +84,7 @@ export class ActiveItineraryService {
       const last = i === stops.length - 1;
       result.push({
         id: s.id,
+        pendingPickup: s.pending_pickup,
         restArrivedAt: s.rest_arrived_at
           ? new Date(s.rest_arrived_at)
           : undefined,
@@ -100,6 +103,7 @@ export class ActiveItineraryService {
         routeMeters: last ? total : preceding,
         latitude: Number(s.latitude),
         longitude: Number(s.longitude),
+        zeroWait: !last && !!s.planned_arrival_time && !!s.planned_departure_time && +new Date(s.planned_departure_time) === +new Date(s.planned_arrival_time),
         waitSeconds: last
           ? 0
           : Math.max(

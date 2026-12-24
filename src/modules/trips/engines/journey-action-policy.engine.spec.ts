@@ -100,3 +100,9 @@ it("only enables continuing after arrival and the full scheduled rest", () => {
     ).allowedActions,
   ).toEqual(["DEPART_REST"]);
 });
+
+it("does not pass a zero-wait stop with an unresolved pickup request",()=>{
+ const rest={...next,type:"REST",pendingPickup:true,waitSeconds:0};
+ expect(journeyActionPolicy(rest,point,policy,now).allowedActions).toEqual([]);
+ expect(journeyActionPolicy({...rest,pendingPickup:false},point,policy,now).allowedActions).toEqual(["ARRIVE_REST"]);
+});

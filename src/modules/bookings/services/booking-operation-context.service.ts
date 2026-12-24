@@ -1,3 +1,4 @@
+import { finalZeroWait } from './journey/zero-wait';
 import {
   ConflictException,
   Injectable,
@@ -100,7 +101,7 @@ export class BookingOperationContextService {
     m: EntityManager,
     c: OperationContext,
     type: "PICKUP" | "DROPOFF",
-  ): Promise<void> {
+  ) {
     if(c.trip.journey_fare_policy_version===2){
       await this.assertForwardPosition(m,c.trip.id,{
         tripLegId:type==="PICKUP"?c.booking.pickup_trip_leg_id:c.booking.dropoff_trip_leg_id,
@@ -124,6 +125,7 @@ export class BookingOperationContextService {
       next.type !== type
     )
       throw new ConflictException("Cần xử lý điểm trước trên lộ trình trước.");
+    return finalZeroWait(milestones, target);
   }
   async assertForwardPosition(m:EntityManager,tripId:string,point:{tripLegId:string;fraction:string}):Promise<void>{
     const past=await m.query(`SELECT e.id FROM booking_stop_events e JOIN bookings b ON b.id=e.booking_id JOIN trip_legs l ON l.id=e.trip_leg_id AND l.trip_id=b.trip_id JOIN trip_legs target ON target.id=$2 AND target.trip_id=$1 WHERE b.trip_id=$1 AND l.sequence_order+e.route_fraction>target.sequence_order+$3::numeric+0.000000001 LIMIT 1`,[tripId,point.tripLegId,point.fraction]);

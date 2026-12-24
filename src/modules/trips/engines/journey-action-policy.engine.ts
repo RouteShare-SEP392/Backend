@@ -71,7 +71,9 @@ export function journeyActionPolicy(
         : ["BOARD"];
   if (next.type === "DROPOFF") result.allowedActions = ["ALIGHT"];
   if (next.type === "REST") {
-    if (!next.restArrivedAt) result.allowedActions = ["ARRIVE_REST"];
+    if (next.waitSeconds === 0 && next.pendingPickup)
+      result.actionBlockedReason = "Còn yêu cầu đón khách chờ duyệt tại điểm này.";
+    else if (!next.restArrivedAt) result.allowedActions = ["ARRIVE_REST"];
     else if (next.restDepartureAt && now >= new Date(next.restDepartureAt))
       result.allowedActions = ["DEPART_REST"];
     else result.actionBlockedReason = "Đang dừng theo thời gian đã đăng.";

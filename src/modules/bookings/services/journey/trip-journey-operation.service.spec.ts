@@ -113,3 +113,30 @@ describe("Recurring trip completion reminder", () => {
     expect(persist.mock.calls.map(([, batch]) => batch.type)).toEqual(["trip.completed"]);
   });
 });
+
+it("passes an empty zero-wait stop once under lock, including old client retries", async()=>{
+ const writes:string[]=[];
+ const rest={id:"s",type:"REST",waitSeconds:0,pendingPickup:true};
+ const query=async(sql:string,params:unknown[])=>{
+  if(sql.startsWith("SELECT * FROM trips"))return [{driver_id:"driver",status:"IN_PROGRESS"}];
+  if(sql.includes("clock_timestamp()"))return [{now:new Date()}];
+  if(sql.startsWith("INSERT INTO trip_operation_events"))writes.push(String(params[2]));
+  if(sql.startsWith("SELECT 1 FROM trip_operation_events")&&writes.includes(String(params[2])))return [{}];
+  return [];
+ };
+ const proximity=jest.fn();
+ const service=new TripJourneyOperationService(
+ {transaction:async(fn)=>fn({query})} as never,{proximity} as never,
+ {legs:async()=>[],milestones:async()=>[rest]} as never,{} as never,{} as never,{} as never);
+ const pass=(actor="driver",depart=false)=>service.rest(actor,"t","s",depart);
+ await expect(pass("other")).rejects.toThrow();
+ await expect(pass()).rejects.toThrow("chờ duyệt");
+ rest.pendingPickup=false;
+ proximity.mockRejectedValueOnce(new Error("GPS"));
+ await expect(pass()).rejects.toThrow("GPS");
+ expect(writes).toEqual([]);
+ await pass();
+ await pass();
+ await pass("driver",true);
+ expect(writes).toEqual(["REST_ARRIVE","REST_DEPART"]);
+});
