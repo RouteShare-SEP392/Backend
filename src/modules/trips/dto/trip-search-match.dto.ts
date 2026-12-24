@@ -4,20 +4,22 @@ import { Trip } from '../entities/trip.entity';
 import { EstimatedFareDetails } from '../../bookings/dto/estimated-fare-details.dto';
 
 @ObjectType()
-export class TripSearchMatch {
-  @Field(() => String, {nullable:true}) nearestDropoffLabel?: string;
+export class TripSearchOption {
+  @Field(() => ID, { nullable: true }) pickupStopId?: string;
+  @Field(() => ID, { nullable: true }) dropoffStopId?: string;
+  @Field(() => String, { nullable: true }) nearestDropoffLabel?: string;
   @Field(() => Boolean, { nullable: true }) hasStopChoices?: boolean;
   @Field(() => WalkingRoute, { nullable: true }) pickupWalk?: WalkingRoute;
   @Field(() => WalkingRoute, { nullable: true }) dropoffWalk?: WalkingRoute;
-  @Field(() => EstimatedFareDetails, { nullable: true }) estimatedFareDetails?: EstimatedFareDetails;
+  @Field(() => EstimatedFareDetails, { nullable: true })
+  estimatedFareDetails?: EstimatedFareDetails;
   @Field(() => String, { nullable: true }) originalEstimatedTotalAmount?: string;
   @Field(() => String, { nullable: true }) estimatedTotalAmount?: string;
   @Field(() => Int, { nullable: true }) repeatPassengerDiscountPercent?: number;
-  @Field(() => Int) protectedSeatsOnSegment:number;
-  @Field(() => Trip, { description: 'Chuyến đi PUBLISHED khớp tiêu chí tìm kiếm' })
-  trip: Trip;
-
-  @Field(() => Float, { description: 'Khoảng cách (km) từ điểm đón hành khách đến vị trí đón trên tuyến' })
+  @Field(() => Int) protectedSeatsOnSegment: number;
+  @Field(() => Float, {
+    description: 'Khoảng cách (km) từ điểm đón hành khách đến vị trí đón trên tuyến',
+  })
   nearestPickupDistanceKm: number;
 
   @Field(() => Float, {
@@ -43,5 +45,16 @@ export class TripSearchMatch {
   @Field(() => Float) dropoffLatitude: number;
   @Field(() => Float) dropoffLongitude: number;
   @Field(() => Date) plannedDropoffTime: Date;
-  @Field(() => Int, { description: 'Số ghế còn trống nhỏ nhất trên toàn quãng đón–trả này' }) availableSeatsOnSegment: number;
+  @Field(() => Int, { description: 'Số ghế còn trống nhỏ nhất trên toàn quãng đón–trả này' })
+  availableSeatsOnSegment: number;
+}
+
+@ObjectType()
+export class TripSearchMatch extends TripSearchOption {
+  @Field(() => Trip, { description: 'Chuyến đi PUBLISHED khớp tiêu chí tìm kiếm' })
+  trip: Trip;
+
+  @Field(() => [TripSearchOption], { nullable: true }) suggestedOptions?: TripSearchOption[];
+  @Field(() => Int, { nullable: true }) meetingStopSuggestionLimit?: number;
+  @Field(() => Boolean, { nullable: true }) hasMoreStopChoices?: boolean;
 }

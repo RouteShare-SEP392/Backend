@@ -15,7 +15,7 @@ describe('TripSearchService interval availability', () => {
       getRepository: (entity: { name: string }) => ({ find: async () => entity.name === 'Trip'
         ? [trip] : [{ id: 'leg', tripId: trip.id, sequenceOrder: 0 }] }),
       query: jest.fn(async (sql: string) => sql.includes('SELECT totals.*')
-        ? [{ trip_id: trip.id, base: '10000.00', saved: 0, distance_meters: 10000, cost_per_km: '1000.00' }]
+        ? [{ option_id: 0, trip_id: trip.id, base: '10000.00', saved: 0, distance_meters: 10000, cost_per_km: '1000.00' }]
         : []),
     };
     const service = new TripSearchService(dataSource as never,
@@ -154,4 +154,55 @@ it('allocates access routes across trips before alternatives and caps only the r
  expect(route.mock.calls.map(([from,to])=>from.latitude===0?to.latitude:from.latitude)).toEqual([8,9,6,7,1,2,4,5,3,4,10,11]);
  settings.searchTripLimit=5;
  expect((await service.search(input)).map(m=>m.trip.id)).toEqual(['near','far','fallback','late','outside']);
+});
+
+it('groups one priced row per pickup, with constant DB calls across limits', async () => {
+  const departureTime = new Date(Date.now() + 3600000);
+  const trip = { id: 'trip', totalSeatsOffered: 3 };
+  const point = (n: number) => ({
+    tripLegId: 'leg',
+    sequenceOrder: 0,
+    fraction: String(n / 10),
+    latitude: 10,
+    longitude: 106,
+    distanceMeters: 0,
+    plannedAt: new Date(+departureTime + n * 60000),
+    stopId: String(n),
+  });
+  const pairs = [1, 2, 3, 4].map((n) => ({ tripId: trip.id, pickup: point(n), dropoff: point(8) }));
+  const costs: number[] = [];
+  for (const meetingStopSuggestionLimit of [1, 3, 6]) {
+    const query = jest.fn(async (sql: string, params: any[]) =>
+      sql.includes('SELECT totals.*')
+        ? JSON.parse(params[0]).map((s: { option_id: number }) => ({
+            option_id: s.option_id,
+            trip_id: 'trip',
+            base: String(5000 + s.option_id * 1000),
+            saved: 0,
+          }))
+        : [],
+    );
+    const find = jest.fn(async (name: string) =>
+      name === 'Trip' ? [trip] : [{ id: 'leg', tripId: 'trip', sequenceOrder: 0 }],
+    );
+    const service = new TripSearchService(
+      { getRepository: (e: any) => ({ find: () => find(e.name) }), query } as never,
+      {
+        getAppSettings: async () => ({ ...defaultSettings(), meetingStopSuggestionLimit }),
+      } as never,
+      { findCandidates: async () => pairs } as never,
+    );
+    const matches = await service.search(
+      { departureTime, origin: point(0), destination: point(8), seatsNeeded: 1 },
+      'p',
+    );
+    expect(matches).toHaveLength(1);
+    const rows = matches[0].suggestedOptions!;
+    expect(rows).toHaveLength(Math.min(4, meetingStopSuggestionLimit));
+    expect(new Set(rows.map((r) => r.estimatedTotalAmount)).size).toBe(rows.length);
+    expect(matches[0].estimatedTotalAmount).toEqual(rows[0].estimatedTotalAmount);
+    expect(matches[0].hasMoreStopChoices).toBe(meetingStopSuggestionLimit < 4);
+    costs.push(find.mock.calls.length + query.mock.calls.length);
+  }
+  expect(new Set(costs).size).toBe(1);
 });
