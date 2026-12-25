@@ -1,12 +1,22 @@
 # RouteShare Backend
 
-**Can two passengers book the last seat on the same trip?** Yes, if one gets out before the other gets in. A single counter on the trip cannot express that rule.
+A NestJS and TypeScript API for sharing seats on existing routes. PostgreSQL and PostGIS own reservations and route geometry. Redis coordinates short-lived state, BullMQ schedules work, and GraphQL serves the mobile and admin clients.
 
-RouteShare lets drivers publish journeys they already intend to make. Passengers share costs over the portion they travel. This NestJS service finds compatible passages, protects seat inventory under concurrent writes, and records what happened when the journey differs from the plan.
+[Run locally](#run-locally) · [Database transactions](#database-transactions) · [Spatial queries](#spatial-queries-and-provider-cost) · [Redis](#what-belongs-in-redis) · [BullMQ](#bullmq-and-retry-policy) · [Outbox](#transactional-outbox-and-crash-recovery) · [Real-time updates](#real-time-updates-and-polling) · [Tests](#verify-the-invariants)
 
-[Run locally](#run-locally) · [Matching](#finding-a-passage) · [Capacity](#the-last-seat) · [Redis](#what-belongs-in-redis) · [Settlement](#from-estimate-to-receipt) · [Verification](#verify-the-invariants)
+## Engineering decisions
 
-## System boundaries
+| Failure mode or bottleneck | Mechanism | Cost or limit |
+| --- | --- | --- |
+| Two writes observe the last seat | Lock the trip, then recheck all overlapping spans | Writes on a popular trip can queue behind one another. |
+| Concurrent publications both see an empty calendar | Transaction-scoped PostgreSQL advisory locks | Every participating write path must follow the same locking protocol. |
+| A committed response is lost | Passenger-scoped unique key and input fingerprint | Clients must preserve the original request identity. |
+| A list of route options triggers N+1 geometry queries | Lazy, request-scoped batching and PostGIS slicing | One query can still process many vertices. |
+| Several candidates need the same external route | Coalesce in-flight promises and cache successful paths | Process-local caches do not coordinate replicas. |
+| A worker dies after claiming a notification | Transactional outbox, expiring leases and fencing tokens | External delivery can still repeat. |
+| Chat clients connect to different API instances | Redis Pub/Sub and GraphQL subscriptions | Missed signals require reconciliation from stored history. |
+
+## Architecture and ownership
 
 ```mermaid
 flowchart LR
@@ -24,15 +34,204 @@ flowchart LR
   Worker -->|Attempt outcome| DB
 ```
 
-The API is a **modular monolith**. Trips owns the published route and schedule. Bookings owns reservations and journey actions. Wallets owns money movements. Notifications owns inbox and delivery records. This keeps a trip lock, a capacity check and a booking write inside one database transaction. The language interpreter runs separately because it has a different runtime and failure budget.
+The [NestJS application](src/app.module.ts) is a modular monolith. GraphQL resolvers delegate to application services. A command owns the transaction and passes its TypeORM EntityManager to collaborating writers. This lets booking, seat allocation, wallet and inbox changes share a commit boundary. Pure engines perform calculations without holding database connections of their own.
 
-| Engineering decision | Where to inspect it | Consequence |
+The [generated GraphQL schema](src/schema.gql) is the client contract. The [private interpreter](https://github.com/RouteShare-SEP392/AI-assistant) returns structured intent. NestJS retains authenticated ownership checks and the authority to execute commands.
+
+## Database transactions
+
+### Atomic booking creation
+
+**Failure case.** A booking insert succeeds, a wallet hold succeeds, then a segment insert fails. Committing these steps independently would leave reserved money attached to an incomplete journey.
+
+The [command service](src/modules/bookings/services/booking-command.service.ts) resolves meeting labels before entering the transaction. The [writer](src/modules/bookings/services/booking-writer.service.ts) uses the caller's manager for the dependent writes. The ordinary path is summarized below.
+
+```text
+Before transaction     Check for a replay, resolve meeting labels
+BEGIN
+  Lock in order        Recurring template if linked → trip row → passenger schedule
+  Revalidate           Check request identity, deadline, route, capacity and accepted quote
+  Persist              Insert booking, reserve wallet funds if applicable, save leg spans
+  Reconcile            For confirmed seats, reject pending requests that no longer fit
+  Record intent        Persist inbox and notification work using the same manager
+COMMIT
+After commit           Attempt immediate queue submission
+```
+
+The [lock helpers](src/modules/trips/services/recurring/recurring-priority-data.ts) use a row lock for the linked template and an advisory lock keyed by passenger ID. The trip row protects inventory on one trip. The passenger lock coordinates schedule checks across different trips.
+
+A failed write inside the transaction rolls back its preceding database changes. The [wallet hold service](src/modules/wallets/services/accounts/booking-wallet-hold.service.ts) explicitly requires an active transaction. Failure to enqueue after commit has a different recovery path through the outbox.
+
+### Choosing a lock for the race
+
+| Concurrent operation | Critical section | Why this scope |
 | --- | --- | --- |
-| Code-first GraphQL | [App module](src/app.module.ts) and [generated schema](src/schema.gql) | DTOs define the contract. Regenerate and review schema changes alongside client documents. |
-| Thin resolvers and application services | [Booking commands](src/modules/bookings/services/booking-command.service.ts) | Identity, domain checks and write orchestration stay outside UI code. |
-| Pure domain engines | [Schedule](src/modules/trips/engines/trip-schedule.engine.ts) and [capacity](src/modules/bookings/engines/seat-capacity.engine.ts) | Edge cases can be exercised without a database or map provider. |
-| Transactional writer | [Booking writer](src/modules/bookings/services/booking-writer.service.ts) | Concurrent decisions on one trip serialize at the database. |
-| Transactional outbox | [Push delivery](src/modules/notifications/services/notification-push-outbox.service.ts) | A committed notification survives the gap between database commit and queue submission. |
+| Confirm two requests on one trip | [Booking transition](src/modules/bookings/services/booking-command.service.ts) acquires the recurring fence, trip row, passenger schedule lock and booking row in order, then checks current state. | Locking only the two distinct booking rows would let both transactions observe the same free seat. |
+| Publish overlapping trips | [Schedule service](src/modules/trips/services/publication/trip-schedule.service.ts) uses `pg_advisory_xact_lock` on a driver key followed by sorted, deduplicated vehicle keys. | An empty time range has no existing trip row to lock. Consistent ordering reduces deadlock risk. |
+| Publish a recurring batch | [Recurring service](src/modules/trips/services/recurring/recurring-trips.service.ts) rechecks eligibility and conflicts before committing selected occurrences together. | A preview can become stale between rendering and submission. A larger batch holds resources longer. |
+| Dispatch work concurrently | [Outbox scanner](src/modules/notifications/services/notification-push-dispatcher.service.ts) uses `FOR UPDATE SKIP LOCKED` for short claims. | Another worker can take a different row. Skipping an occupied seat check would be unsafe. |
+
+**Deadline race.** A request arrives at 07:48:59 and waits for a lock until after the 07:49 deadline. The transition reads PostgreSQL's `clock_timestamp()` after acquiring locks. A transaction-start timestamp could admit a late confirmation. On expiry the transaction records the expired state and notification intent, then the caller reports a conflict after commit. Throwing inside the transaction would undo the expiry. See the [regression tests](src/modules/bookings/services/booking-command.service.spec.ts).
+
+### Idempotency under concurrent retries
+
+Two identical submissions can both miss a preflight lookup. The [database constraint](src/core/database/migrations/1792540800000-BookingCommandsAndNotificationOutbox.ts) enforces `UNIQUE (passenger_id, client_request_id)` across API instances. The command checks again under lock. On a PostgreSQL unique violation (`23505`), it looks up the scoped request and compares its fingerprint before returning the existing booking. If there is no matching record, it propagates the error.
+
+- **Same key, same input** — recover the original booking without a second notification.
+- **Same key, changed input** — reject conflicting reuse, including a changed pickup appointment.
+- **Different keys, overlapping inventory** — rely on the trip lock and occupancy check.
+
+### Computing capacity inside the lock
+
+The [seat engine](src/modules/bookings/engines/seat-capacity.engine.ts) converts each reservation into half-open spans on ordered legs. For a requested span it clips the confirmed overlaps, emits occupancy deltas, sorts exits before entries at equal positions and tracks peak occupancy. Fractions use integer units at a scale of one billion.
+
+```text
+Seats offered       2
+Booking A           [0.10, 0.50)    1 seat
+Booking B           [0.50, 0.90)    1 seat
+Requested span      [0.20, 0.80)    peak occupancy 1, minimum availability 1
+```
+
+Summing all matching bookings would count both seats as occupied. The sweep correctly reuses the seat at 0.50. For each requested span, scanning N supplied reservations and sorting K overlapping intervals costs O(N + K log K) time and O(K) event storage. Measure lock wait separately from computation time before optimizing a busy trip.
+
+## Spatial queries and provider cost
+
+### Shrink the candidate set before routing
+
+1. **Spatial filtering.** The [candidate query](src/modules/trips/services/search/trip-route-candidates.service.ts) uses `ST_DWithin` against `geometry::geography`. The [GiST expression index](src/core/database/migrations/1792454400000-CreateBookingFoundation.ts) matches that cast. A wide radius or dense corridor can still return many rows.
+2. **Position disambiguation.** On a loop, identical coordinates can refer to different visits. [Projection SQL](src/modules/trips/services/search/trip-route-position-query.ts) combines the leg, fractional position and proximity. The nearest geometric pair can be backwards or full.
+3. **Batched occupancy.** The [search service](src/modules/trips/services/search/trip-search.service.ts) reads confirmed spans for candidate trip IDs together. It checks the requested interval before presenting alternatives. The write path repeats the check under lock.
+4. **Access ranking.** The [scorer](src/modules/trips/services/search/walking-pairs.ts) adds the two access distances. Missing required paths score as infinity. A bounded candidate search cannot guarantee a global optimum.
+
+### Avoiding N+1 geometry reads
+
+The [geometry loader](src/modules/trips/services/search/search-geometry.ts) shares one lazy promise across results and nested options. It passes ordered spans through `jsonb_to_recordset`, joins the persisted legs, clips them with `ST_LineSubstring` and groups the output by option and leg order. Omitting the geometry field avoids that work. Requesting several options does not require a fresh Directions call per segment.
+
+### Bounding external calls
+
+| Path | Implementation | Limitation |
+| --- | --- | --- |
+| Driver itinerary | [Ordered routing](src/modules/maps/services/routing.service.ts) sends seven ordered locations in one request for a five-stop route, validates six returned legs and caches the result in Redis for 24 hours. | Editing the order changes the cache key. A sequence of distinct edits can generate multiple requests. |
+| Passenger access | [Access routing](src/modules/maps/services/walking.service.ts) deduplicates directed paths within a session, shares in-flight promises within a process and caches up to 256 successful paths for 300 seconds. | Cold replicas can repeat work. A cache hit says nothing about live seat availability. |
+
+Three pickups sharing a dropoff yield six access-leg references but only four distinct paths if all pickup approaches differ. The [engineering limits](src/core/route-matching.config.ts) cap a session at 48 access requests, six concurrent calls and a 3.5 s budget with a 1.8 s per-call ceiling. These are work limits, not an end-to-end latency guarantee.
+
+The access estimator uses Goong's bike profile and 75 m/min to approximate walking time. Actual pedestrian access can differ. See the [matching report](docs/route-matching-report.md) and [server settings](docs/system-settings-catalog.md).
+
+## What belongs in Redis?
+
+Ask what would happen if a key disappeared. A route can be recomputed. A missing boarding challenge requires a controlled reissue. A missing reservation would oversell a seat. This distinction drives the storage choices.
+
+| Use case | Mechanism | Failure behavior |
+| --- | --- | --- |
+| [Driver route geometry](src/modules/maps/services/routing.service.ts) | Cache-aside with a 24-hour TTL for computed routes and route legs | Cache misses can require another provider call. Cached geometry grants no seats. |
+| [Boarding challenge](src/modules/bookings/services/boarding-code.service.ts) | Booking-scoped code and atomic Lua checks. Five failed attempts trigger a five-minute window. | Strict Redis errors block verification. An authorized passenger can obtain a new challenge after key loss. |
+| [Assistant session](src/modules/assistant/services/assistant-session.service.ts) | Expiring session, message fingerprint, claim token and deadline | A stale worker cannot overwrite a newer turn. Durable bookings survive session expiry. |
+| [Live position](src/modules/trips/services/active/trip-position.service.ts) | Strict reads and writes for transient trip position | A missing or stale fix cannot prove boarding, absence or completion. |
+| [Redis Pub/Sub](src/modules/chat/services/chat-updates.service.ts) | Fan out chat change signals to connected API instances | A disconnected subscriber can miss a signal. Reconcile from persisted history. |
+| BullMQ | Delayed lifecycle work and push delivery | Investigate queue health and persisted pending work before retrying. Provider acceptance and device delivery are separate events. |
+
+The [Redis wrapper](src/core/redis/redis.service.ts) supports process-local fallback for some operations. Strict operations require Redis. Local fallback cannot coordinate replicas, and readiness can fail even if a cached screen still responds.
+
+**Why Lua for boarding?** A separate read, comparison and increment could let concurrent guesses observe the same remaining allowance. A script checks the counter and updates it atomically. The database still records the authoritative boarding event. Redis atomicity does not extend across a PostgreSQL commit.
+
+## BullMQ and retry policy
+
+A departure reminder should run later. A push that failed because a provider briefly timed out should run again. A rejected booking should stay rejected. The queue handles scheduling and execution. Domain code decides whether an action is still valid.
+
+| Workload | Scheduling and retry policy | Why it differs |
+| --- | --- | --- |
+| [Trip lifecycle](src/modules/trips/services/lifecycle/trip-lifecycle-scheduler.service.ts) | Delayed reminders and no-show checks use trip-specific job IDs, three attempts and exponential backoff starting at 1 s. | A delayed job can wake after the trip has changed. The [processor](src/modules/trips/queues/trip-lifecycle.processor.ts) runs lifecycle logic against current state. |
+| [Notification push](src/modules/notifications/queues/notification-push.queue.ts) | Five attempts with exponential backoff, a 2 s base and 0.25 jitter. Existing unfinished jobs with the same ID suppress duplicate enqueueing. | Jitter spreads retries when many deliveries fail together. A completed job cannot serve as a permanent deduplication record. |
+| [Recurring work](src/modules/trips/services/recurring/recurring-work-dispatcher.service.ts) | A dispatch job carries a work ID and uses a generation-specific job ID with one BullMQ attempt. | Inspect the durable work record and dispatch generation to understand recovery. Queue acceptance alone cannot prove a batch was published. |
+
+**Two distinct retry budgets.** BullMQ counts attempts to execute a job, including the initial execution. The [push policy](src/modules/notifications/services/notification-push-policy.ts) also limits delivery attempts per device and lets the worker check whether a notice is still relevant. Five job attempts do not imply five sends to every device. A permanent failure, an expired notice or a previously successful device changes what remains eligible.
+
+## Transactional outbox and crash recovery
+
+`Database commit → enqueue job` has a failure window. An API crash between those steps leaves a valid booking with no queued notification. Reversing the order could notify someone about a transaction that later rolls back.
+
+```mermaid
+sequenceDiagram
+  participant A as Booking service
+  participant D as PostgreSQL
+  participant Q as BullMQ
+  participant W as Push worker
+  participant F as Push provider
+  A->>D: Commit decision, inbox and outbox together
+  alt Immediate enqueue succeeds
+    A->>Q: Enqueue outbox ID
+  else Enqueue missed
+    D-->>A: Dispatcher scan finds due work
+    A->>Q: Enqueue recovered ID
+  end
+  Q->>W: Deliver job
+  W->>D: Claim lease and fencing token
+  W->>F: Send eligible notifications
+  F-->>W: Per-device outcomes
+  W->>D: Record outcomes while token is current
+```
+
+The dispatcher scans on startup and every 30 seconds. A worker lease lasts 120 seconds. These are recovery parameters, not promised delivery times. The immediate enqueue path normally avoids waiting for the scan.
+
+[Push processing](src/modules/notifications/services/notification-push-outbox.service.ts) tracks device attempts and retry outcomes. A user can read an inbox entry even if their phone never receives a push.
+
+The [dispatcher](src/modules/notifications/services/notification-push-dispatcher.service.ts) scans pending work and expired leases using PostgreSQL's **FOR UPDATE SKIP LOCKED**. A short dispatch window limits immediate duplicate submissions. The worker acquires a separate lease with a unique fencing token. A late worker must still own that token to record its outcome. Database locks are released before external network calls.
+
+If a provider accepts a message and the worker crashes before recording success, another attempt may occur. Fencing protects the database from stale updates. It cannot promise exactly-once delivery on someone else's network.
+
+When troubleshooting, distinguish four observations in order: committed booking, inbox row, outbox attempt, provider response. A delayed push alone is insufficient reason to replay a booking mutation.
+
+## Real-time updates and polling
+
+Chat needs a fast signal that something changed. A trip map needs the latest authorized position. A push notification needs recoverable delivery work. Choosing the transport starts with asking what the receiver needs after a disconnect.
+
+### Redis Pub/Sub and GraphQL subscriptions
+
+Suppose a passenger sends a message through API instance A while the driver has a WebSocket connected to instance B.
+
+```mermaid
+sequenceDiagram
+  participant A as API instance A
+  participant R as Redis Pub/Sub
+  participant B as API instance B
+  participant M as Driver phone
+  A->>A: Notify local listeners
+  A->>R: Publish conversation key
+  R-->>B: Relay change signal
+  B->>B: Check subscriber access
+  B-->>M: GraphQL subscription yields true
+  M->>B: Request current conversation history
+  B-->>M: Authorized messages
+```
+
+[ChatUpdatesService](src/modules/chat/services/chat-updates.service.ts) combines a local Node.js EventEmitter with separate Redis publisher and subscriber connections on `routeshare:booking-chat:changed`. The Redis payload is a conversation key. Message bodies stay in the authorized history read. Local listeners may observe both the immediate event and its Redis echo, so a signal means “refresh” rather than “append one message.”
+
+The [GraphQL transport](src/core/graphql/graphql.module.ts) uses WebSockets. The [subscription resolver](src/modules/chat/chat-subscription.resolver.ts) verifies the JWT, checks access for booking or enrollment chat, checks it again on subsequent signals and stops at token expiry.
+
+**The query–subscribe race.** A message can arrive after the initial history query but before the socket listener is registered. The resolver registers its listener first, then yields an initial signal so [Mobile](https://github.com/RouteShare-SEP392/Frontend-mobile/blob/main/src/hooks/use-booking-chat.ts) can refresh. Redis Pub/Sub has no replay log. A missed signal requires a fresh history read, for example after resubscription. A Redis outage can delay cross-instance updates even while local listeners still work.
+
+### Foreground polling and recovery scans
+
+| Loop | When it runs | What it reconciles |
+| --- | --- | --- |
+| [Active trip detail](https://github.com/RouteShare-SEP392/Frontend-mobile/blob/main/src/hooks/use-active-trip.ts) | Mobile uses `viewerPollSeconds` with a 5 s fallback while the view is enabled, present and idle. | Current authorized trip state and progress. A later snapshot can supersede older positions. |
+| [Home summary](https://github.com/RouteShare-SEP392/Frontend-mobile/blob/main/src/hooks/use-active-trips-home.ts) | A 15 s interval runs only when enabled with active trips and no loading or error state. | Summaries without a permanent polling loop for an empty list. |
+| [Outbox dispatcher](src/modules/notifications/services/notification-push-dispatcher.service.ts) | Backend scans for due work and expired leases independently of connected phones. | Delivery work that must survive an API or worker restart. |
+
+For capacity planning, 1,000 continuously active viewers polling every five seconds would generate roughly 200 reads per second before retries and other traffic. This is an illustrative load estimate, not a benchmark. Measure concurrent viewers, response time and database load before changing the interval. A shorter interval cannot make a stale GPS fix more accurate.
+
+## Diagnosing bottlenecks
+
+The following are investigation steps. They describe what to measure before tuning, without assuming a production baseline.
+
+| Symptom | First measurement | Decision it informs |
+| --- | --- | --- |
+| Slow searches in dense areas | On representative local data, run `EXPLAIN (ANALYZE, BUFFERS)` on the read-only candidate query. Compare estimated and actual rows, index use and rows reaching projection. | Separate poor spatial selectivity from expensive route slicing or provider latency. |
+| High booking latency on one trip | Compare transaction duration with lock waits in `pg_stat_activity` and blockers from `pg_blocking_pids`. | Reduce time in the critical section before increasing the connection pool. |
+| Provider quota spikes | Count unique directed paths, cache hits, in-flight joins and timeouts per search and per instance. | Distinguish duplicate calls from genuinely distinct candidate routes. |
+| Push backlog grows | Compare oldest due outbox age, expired leases, queue latency and per-device failures. | Identify dispatcher starvation, worker saturation or a provider outage before adding retries. |
+| Chat appears stale on one instance | Compare stored history with subscription access, Redis connectivity and client refreshes. | Isolate a missing signal from a failed message write. |
 
 ## Run locally
 
@@ -61,140 +260,15 @@ npm run start:dev
 
 From a second terminal, check the default port with `curl -fsS http://localhost:3000/health/ready`. [Readiness](src/core/health/readiness.controller.ts) checks a database query and a Redis ping. The GraphQL endpoint is `http://localhost:3000/graphql`. A green readiness check says nothing about a specific provider key, push token or device.
 
-## Finding a passage
-
-Imagine a driver who passes the same intersection twice. The closest point to the passenger may be on the return leg, after the requested destination. Another nearby stop may be reachable ten minutes later. A useful result has to identify **which visit** to a place the passenger can book.
-
-```text
-Passenger   requested origin ··· P ━━━━━━━━━━ Q ··· requested destination
-Driver      start ────────────── P ━━━━━━━━━━ Q ──────────────── finish
-                                 pickup       dropoff
-```
-
-1. **Prune in SQL.** PostGIS uses proximity predicates such as `ST_DWithin` on saved route geography. This limits spatial work before expensive access estimates. Published status, time, vehicle and seat criteria narrow the search.
-2. **Build ordered candidates.** A stop-based trip uses eligible published stops. Along-route matching represents a point by leg and fractional position. On a loop, two nearby projections can have very different positions. [Position queries](src/modules/trips/services/search/trip-route-position-query.ts) use a route hint to distinguish passages.
-3. **Check the whole interval.** Pickup must precede dropoff. Preserve alternatives through the seat check. A full leg can invalidate one pair while leaving another usable on the same trip.
-4. **Compare access at both ends.** The [pair scorer](src/modules/trips/services/search/walking-pairs.ts) adds access distance to pickup and onward distance from dropoff. An endpoint inside the proximity threshold contributes zero. An unavailable required estimate gets an infinite score, so a missing path cannot win by appearing free.
-5. **Return options by trip.** The [search service](src/modules/trips/services/search/trip-search.service.ts) assembles eligible alternatives. The passenger can compare pickup times and prices without mistaking three boarding choices for three cars.
-
-**Time belongs to the selected passage.** A 23:55 departure can serve a 00:10 pickup on the next Vietnam calendar day. Search and manual approval use the planned pickup deadline. For a scheduled stop, pickup uses departure and dropoff uses arrival. A trip that has already started closes to new requests.
-
-### Bounding map-provider work
-
-Suppose three pickup options share one dropoff. There are six access-leg references, but only four distinct directed paths when all three pickup paths differ. The [access routing service](src/modules/maps/services/walking.service.ts) shares pending work within a session and coalesces matching in-flight requests in the process. Successful paths can be reused across search and preview. This example counts candidate paths, not billable units or a guaranteed number of network calls.
-
-| Limit in [matching configuration](src/core/route-matching.config.ts) | Engineering purpose |
-| --- | --- |
-| 48 access requests, concurrency 6 | Bound fan-out in one routing session. |
-| 3,500 ms session budget, 1,800 ms per call | A queued request checks the remaining budget before it starts. These limits do not define a whole-API latency guarantee. |
-| 256 paths for up to 300 seconds | Bound process memory and reuse recent access geometry. Separate API processes can still make duplicate calls. |
-
-The current access estimator requests Goong's `bike` profile and converts distance to time at 75 m/min. A pedestrian may encounter gates, crossings or shortcuts absent from that route. Treat this as an estimate. The search radius constrains spatial proximity, so a road detour can be longer. The bounded candidate set also limits any claim of global optimality.
-
-Business controls and engineering limits have different owners. Consult the [settings catalog](docs/system-settings-catalog.md) before changing policy and the [matching report](docs/route-matching-report.md) for the algorithm and its assumptions.
-
-### Publishing five stops without routing six times
-
-A driver adds five stops between an origin and destination. Seven ordered locations define six legs. On a cold cache, [computeOrderedLegs](src/modules/maps/services/routing.service.ts) submits the ordered itinerary in one Directions request and validates the returned leg count, distances, durations and step geometry. An incomplete response cannot supply a reliable schedule.
-
-The ordered coordinates form part of the cache key. Adding a new stop changes that key and can cause another request. Returning to the previous order can reuse its cached result. This optimization saves work for **one complete revision at a time**. It cannot make a sequence of distinct edits free.
-
-The [schedule engine](src/modules/trips/engines/trip-schedule.engine.ts) adds each leg's travel seconds to the previous departure. A chosen departure must follow arrival and respect the wait limit. With no wait, arrival and departure coincide. The owner-facing [template projection](src/modules/trips/utils/recurring-template-view.ts) joins saved times to places by sequence, so a rounded summary duration never determines the displayed arrival.
-
-## The last seat
-
-Consider two offered seats on a route with three legs. Each existing booking uses one seat.
-
-| Occupancy | A → B | B → C | C → D |
-| --- | ---: | ---: | ---: |
-| Passenger 1, A → C | 1 | 1 | 0 |
-| Passenger 2, B → D | 0 | 1 | 1 |
-| Available | 1 | 0 | 1 |
-
-A new A → D request fails even though there is space at both endpoints. A → B and C → D remain possible. The same reasoning applies to partial legs.
-
-The [seat engine](src/modules/bookings/engines/seat-capacity.engine.ts) splits the requested interval into leg spans, clips existing reservations to each span and sorts occupancy events. Negative deltas precede positive deltas at equal positions. This implements half-open intervals such as `[0.1, 0.5)` and `[0.5, 0.9)`, allowing a seat to change hands at the boundary. Fractions use a scale of one billion for comparison. Sorting *k* overlapping intervals on one leg costs O(k log k) after the scan.
-
-### Two confirmations arrive together
-
-```mermaid
-sequenceDiagram
-  participant A as Request A
-  participant DB as PostgreSQL
-  participant B as Request B
-  A->>DB: Lock trip and read occupancy
-  B->>DB: Request the same trip lock
-  A->>DB: Confirm and commit
-  DB-->>B: Grant lock after A commits
-  B->>DB: Recheck booking state and capacity
-  DB-->>B: Reject stale or unavailable interval
-```
-
-Only confirmed bookings reserve inventory. A manual pending request can coexist with another request for the same seat. When confirmation removes the last available seat, [pending capacity handling](src/modules/bookings/services/pending-capacity.service.ts) rejects requests that no longer fit. Non-overlapping requests stay eligible. The trade-off is contention on a popular trip, even for some disjoint requests.
-
-A lost response is a different problem. Booking creation scopes `clientRequestId` to the authenticated passenger. An identical retry can recover the existing booking. Reusing the key with different input is a conflict. The lock protects inventory across competing requests. The key protects one logical request across retries.
-
-## What belongs in Redis?
-
-Ask what would happen if a key disappeared. A route can be recomputed. A missing boarding challenge requires a controlled reissue. A missing reservation would oversell a seat. This distinction drives the storage choices.
-
-| Use case | Mechanism | Failure behavior |
-| --- | --- | --- |
-| [Driver route geometry](src/modules/maps/services/routing.service.ts) | Cache-aside with a 24-hour TTL for computed routes and route legs | Cache misses can require another provider call. Cached geometry grants no seats. |
-| [Boarding challenge](src/modules/bookings/services/boarding-code.service.ts) | Booking-scoped code and atomic Lua checks. Five failed attempts trigger a five-minute window. | Strict Redis errors block verification. An authorized passenger can obtain a new challenge after key loss. |
-| [Assistant session](src/modules/assistant/services/assistant-session.service.ts) | Expiring session, message fingerprint, claim token and deadline | A stale worker cannot overwrite a newer turn. Durable bookings survive session expiry. |
-| [Live position](src/modules/trips/services/active/trip-position.service.ts) | Strict reads and writes for transient trip position | A missing or stale fix cannot prove boarding, absence or completion. |
-| BullMQ | Delayed lifecycle work and push delivery | Investigate queue health and persisted pending work before retrying. Provider acceptance and device delivery are separate events. |
-
-The [Redis wrapper](src/core/redis/redis.service.ts) supports process-local fallback for some operations. Strict operations require Redis. Local fallback cannot coordinate replicas, and readiness can fail even if a cached screen still responds.
-
-**Why Lua for boarding?** A separate read, comparison and increment could let concurrent guesses observe the same remaining allowance. A script checks the counter and updates it atomically. The database still records the authoritative boarding event. Redis atomicity does not extend across a PostgreSQL commit.
-
-### The crash between commit and push
-
-A worker may be unavailable immediately after a booking changes. Writing the inbox row and push intent in the same transaction as the business change gives a dispatcher durable work to recover. [Push processing](src/modules/notifications/services/notification-push-outbox.service.ts) tracks device attempts and retry outcomes. A user can read an inbox entry even if their phone never receives a push.
-
-The [dispatcher](src/modules/notifications/services/notification-push-dispatcher.service.ts) scans pending work and expired leases using PostgreSQL's **FOR UPDATE SKIP LOCKED**. A short dispatch window limits immediate duplicate submissions. The worker acquires a separate lease with a unique fencing token. A late worker must still own that token to record its outcome. Database locks are released before external network calls.
-
-If a provider accepts a message and the worker crashes before recording success, another attempt may occur. Fencing protects the database from stale updates. It cannot promise exactly-once delivery on someone else's network.
-
-When troubleshooting, distinguish four observations in order: committed booking, inbox row, outbox attempt, provider response. A delayed push alone is insufficient reason to replay a booking mutation.
-
-## From estimate to receipt
-
-A booking can be confirmed before anyone boards. A fare can be final before collection. A payment hold can reduce available balance before settlement. Keeping these states distinct makes a receipt explainable.
-
-**Worked example.** For an ordinary trip at 3,000 VND/km, two passengers share the first 2 km and only the second travels the next 1 km. The shared base is 6,000 VND on the first interval and 3,000 VND on the next. Passenger one owes 3,000 VND of base cost and passenger two owes 6,000 VND. The driver is excluded from the divisor. This example omits fees, discounts and exceptional exits.
-
-- The [estimate](src/modules/bookings/engines/estimated-fare.engine.ts) helps a passenger review the proposed booking. Actual occupancy can change.
-- [Journey accounting](src/modules/bookings/engines/journey-fare.engine.ts) uses recorded events. Empty intervals add no ordinary passenger charge. A consented early exit can retain an obligation over the remaining booked interval.
-- [Finalization](src/modules/bookings/engines/finalized-fare.engine.ts) applies the relevant policy. For whole-VND bookings, sum the rounded components. A pickup surcharge applies once per boarded booking. Preserve historical policies when reconciling older receipts.
-- [Driver receipt totals](src/modules/bookings/engines/driver-receipt-totals.ts) distinguish confirmed collections from fees. A wallet hold, its release and the amount used must remain distinguishable in an investigation.
-
-## Recurring schedules and delayed work
-
-A template describes intent across weekdays. A published occurrence is a dated trip with its own driver, vehicle, price and bookings. Keeping these records distinct prevents an edit to next week's schedule from silently rewriting a passenger's accepted journey.
-
-The [recurring service](src/modules/trips/services/recurring/recurring-trips.service.ts) previews eligible dates and checks the selected batch again at publication. A weekday contributes one nearest eligible date in Vietnam time. If the same weekday is today but the departure lead time has elapsed, the next occurrence belongs to the following week. A vehicle conflict on a selected date should surface for review rather than silently moving the trip.
-
-The [recurring work outbox](src/modules/trips/services/recurring/recurring-work-outbox.service.ts) separates durable background intent from queue execution. For operational diagnosis, distinguish a saved template, a queued generation task, a published occurrence and a confirmed passenger booking. Each answers a different question.
-
-## Authorization across time
-
-NestJS Passport verifies a JWT before protected operations derive the actor's identity. A valid token alone cannot establish ownership of a trip, a right to inspect a document or continued access to live coordinates.
-
-For example, an owner driver and a confirmed passenger can have different views of the same active trip. After alighting, a passenger can still inspect historical booking evidence but loses live tracking access. Recheck the current booking relationship when serving sensitive reads. A Redis position key can outlive the user's permission to see it.
-
-The [assistant conversation service](src/modules/assistant/services/assistant-conversation.service.ts) follows the same boundary. Interpretation proposes an intent. NestJS controls consent, owner-scoped reads and durable writes. A model-generated identifier cannot confer permission.
-
 ## Verify the invariants
 
 Run focused checks from the repository root. Use an isolated local database for integration tests that write records.
 
 ```sh
 npm run build
-npm test -- --runInBand seat-capacity.engine trip-search.service walking.service
+npm test -- --runInBand seat-capacity.engine trip-search.service walking.service trip-schedule.service booking-wallet-hold.service
 npm test -- --runInBand boarding-code.service booking-command.service notification-push-outbox.service
+npm test -- --runInBand chat-subscription.resolver trip-lifecycle-scheduler.service notification-push-dispatcher.service
 ```
 
 | Regression to look for | Observable result |
