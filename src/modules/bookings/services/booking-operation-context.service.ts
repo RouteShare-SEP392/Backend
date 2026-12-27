@@ -70,8 +70,10 @@ export class BookingOperationContextService {
       [reference.trip_id],
     );
     const [booking] = await m.query(
-      `SELECT b.*,ST_Y(pickup_location) AS plat,ST_X(pickup_location) AS plon,
-   ST_Y(dropoff_location) AS dlat,ST_X(dropoff_location) AS dlon FROM bookings b WHERE id=$1 FOR UPDATE`,
+      `SELECT b.*,CASE WHEN b.published_pickup_stop_id IS NULL THEN ST_Y(b.pickup_location) ELSE ps.latitude END AS plat,CASE WHEN b.published_pickup_stop_id IS NULL THEN ST_X(b.pickup_location) ELSE ps.longitude END AS plon,
+   CASE WHEN b.published_dropoff_stop_id IS NULL THEN ST_Y(b.dropoff_location) ELSE ds.latitude END AS dlat,CASE WHEN b.published_dropoff_stop_id IS NULL THEN ST_X(b.dropoff_location) ELSE ds.longitude END AS dlon FROM bookings b
+   LEFT JOIN trip_stops ps ON ps.trip_id=b.trip_id AND ps.id=b.published_pickup_stop_id
+   LEFT JOIN trip_stops ds ON ds.trip_id=b.trip_id AND ds.id=b.published_dropoff_stop_id WHERE b.id=$1 FOR UPDATE OF b`,
       [id],
     );
     if (
