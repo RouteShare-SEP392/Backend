@@ -254,6 +254,10 @@ beforeAll(async () => {
     await new CreateAdminSettingChanges1795161611000().up(policyRunner);
     await new CreateDriverFeeWallet1795161614000().up(policyRunner);
     await new AddWalletPublicationActivation1795161617000().up(policyRunner);
+    // Publication and booking read open locks. The real migration also alters notifications, which this fixture creates later.
+    await policyRunner.query(
+      "CREATE TABLE account_locks(user_id uuid NOT NULL REFERENCES users(id), state varchar(16) NOT NULL)",
+    );
   } finally {
     await policyRunner.release();
   }
