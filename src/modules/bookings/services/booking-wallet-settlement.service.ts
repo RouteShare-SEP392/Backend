@@ -80,7 +80,7 @@ export class BookingWalletSettlementService {
           messages: [hold.owner_id, hold.driver_id].map((recipientId) => ({
             recipientId,
             title: 'Chuyến đi chuyển sang thanh toán tiền mặt',
-            body: `Đã giải phóng ${formatRecordedVnd(released.toString())}. Cần trả ${formatRecordedVnd(hold.total_amount)} bằng tiền mặt.`,
+            body: `Đã giải phóng ${formatRecordedVnd(released.toString())}. Tiền mặt: ${formatRecordedVnd(hold.total_amount)}.`,
           })),
         }),
       };

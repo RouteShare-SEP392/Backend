@@ -1,3 +1,4 @@
+import { BookingReceiptService } from "./booking-receipt.service";
 import { passZeroWait } from './journey/zero-wait';
 import { closeBookingChat } from '../../chat/services/booking-chat-lifecycle';
 import {
@@ -34,7 +35,26 @@ export class BookingOperationService {
     private readonly fares?: JourneyFareService,
     private readonly walletHolds?: BookingWalletHoldService,
     private readonly walletSettlement?: BookingWalletSettlementService,
+    private readonly receipts?: BookingReceiptService,
   ) {}
+
+  async dropoffCashDue(actor: string, id: string): Promise<string | null> {
+    return this.db.transaction(async (m) => {
+      const c = await this.context.locked(m, actor, id);
+      this.context.assertActive(c);
+      if (c.trip.journey_fare_policy_version !== 2) return null;
+      if (!c.events.some(e => e.event_type === "BOARD"))
+        throw new ConflictException("Cần xác nhận đón khách trước.");
+      await this.context.requireNext(m, c, "DROPOFF");
+      const { allocation } = await this.fares!.calculate(m, id, {
+        tripLegId: c.booking.dropoff_trip_leg_id,
+        fraction: c.booking.dropoff_fraction,
+      }, "NORMAL");
+      const credit = await this.walletSettlement!.previewDriverCredit(m, id, async () => allocation);
+      return credit == null ? allocation.totalAmount : "0";
+    });
+  }
+
   async walletDropoffCredit(actor: string, id: string): Promise<string | null> {
     return this.db.transaction(async (manager) => {
       const context = await this.context.locked(manager, actor, id);
@@ -147,7 +167,7 @@ export class BookingOperationService {
     await this.delivery.enqueueCreated(notices);
     return true;
   }
-  async alight(actor: string, id: string): Promise<boolean> {
+  async alight(actor: string, id: string, expectedCash?: string): Promise<boolean> {
     let notices: CreatedNotification[] = [];
     await this.db.transaction(async (m) => {
       const c = await this.context.locked(m, actor, id);
@@ -198,6 +218,11 @@ export class BookingOperationService {
             )
           : undefined;
       const wallet = settlement ? await this.walletSettlement?.settle(m, id, c.clock) : null;
+      const cashDue = wallet?.paid ? 0n : moneyCents(settlement?.totalAmount ?? "0");
+      if (expectedCash != null && (!settlement || !/^\d+(?:\.\d{1,2})?$/.test(expectedCash) ||
+          moneyCents(expectedCash) !== cashDue))
+        throw new ConflictException("Số tiền đã thay đổi. Vui lòng mở lại xác nhận trả khách.");
+      const collect = expectedCash != null && cashDue > 0n;
       if (stop) await passZeroWait(m, c.trip.id, actor, stop, c.clock);
       notices = await this.notify(
         m,
@@ -207,6 +232,7 @@ export class BookingOperationService {
         "Đã trả khách tại điểm đã đặt",
         wallet?.paid
           ? "Đã thanh toán qua Ví RouteShare."
+          : collect ? `Đã thanh toán tiền mặt: ${formatRecordedVnd(settlement!.totalAmount!)}.`
           : settlement?.totalAmount != null
           ? Number(settlement.totalAmount) === 0
             ? "Không cần thanh toán."
@@ -214,6 +240,10 @@ export class BookingOperationService {
           : "",
       );
       notices.push(...(wallet?.notices ?? []));
+      if (collect) {
+        const receipt = await this.receipts!.collectCash(m, actor, id);
+        notices.push(...receipt.notices);
+      }
     });
     await this.codes.invalidate(id);
     await this.delivery.enqueueCreated(notices);
