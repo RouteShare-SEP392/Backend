@@ -1566,7 +1566,7 @@ type Mutation {
   adminReviewVehicleVerification(input: AdminReviewVehicleVerificationInput!): VehicleVerification!
   adminSetDriverFeePolicy(mode: Int!): Int!
   adminTransferLegacyDriverFeeBalance(amount: String!, driverId: ID!, reference: String!, requestId: ID!): ID!
-  alightBooking(bookingId: ID!): Boolean!
+  alightBooking(bookingId: ID!, expectedCash: String): Boolean!
   approveRecurringEnrollment(input: EnrollmentMutationInput!): RecurringEnrollmentView!
   archiveRecurringTripTemplate(input: ArchiveRecurringTemplateInput!): RecurringTemplateView!
   arriveAtPickup(bookingId: ID!): Boolean!
@@ -1865,6 +1865,7 @@ type Query {
   bookingStopChoices(input: BookingPreviewInput!): BookingStopChoicesDto!
   bookingTransferStatus(bookingId: ID!): BookingTransferStatusDto!
   bookingWalletDropoffCredit(bookingId: ID!): String
+  dropoffCashDue(bookingId: ID!): String
 
   """Tính tuyến đường lái xe qua Goong Maps (Direction API)"""
   computeRoute(destination: LatLngInput!, origin: LatLngInput!): ComputedRoute!

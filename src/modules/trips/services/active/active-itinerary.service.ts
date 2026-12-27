@@ -29,9 +29,11 @@ export class ActiveItineraryService {
       `SELECT b.id,b.arrived_at,
    EXISTS(SELECT 1 FROM booking_stop_events e WHERE e.booking_id=b.id AND event_type='BOARD') AS boarded,
    EXISTS(SELECT 1 FROM booking_stop_events e WHERE e.booking_id=b.id AND event_type='ALIGHT') AS alighted,b.pickup_trip_leg_id,b.pickup_fraction,b.dropoff_trip_leg_id,b.dropoff_fraction,
-   b.pickup_label,b.dropoff_label,b.planned_pickup_time,b.planned_dropoff_time,b.seats_booked,u.full_name,
-   ST_Y(b.pickup_location) AS plat,ST_X(b.pickup_location) AS plon,ST_Y(b.dropoff_location) AS dlat,ST_X(b.dropoff_location) AS dlon
-   FROM bookings b JOIN users u ON u.id=b.passenger_id WHERE b.trip_id=$1 AND b.status='CONFIRMED'`,
+   COALESCE(ps.stop_name,b.pickup_label) AS pickup_label,COALESCE(ds.stop_name,b.dropoff_label) AS dropoff_label,b.planned_pickup_time,b.planned_dropoff_time,b.seats_booked,u.full_name,
+   CASE WHEN b.published_pickup_stop_id IS NULL THEN ST_Y(b.pickup_location) ELSE ps.latitude END AS plat,CASE WHEN b.published_pickup_stop_id IS NULL THEN ST_X(b.pickup_location) ELSE ps.longitude END AS plon,CASE WHEN b.published_dropoff_stop_id IS NULL THEN ST_Y(b.dropoff_location) ELSE ds.latitude END AS dlat,CASE WHEN b.published_dropoff_stop_id IS NULL THEN ST_X(b.dropoff_location) ELSE ds.longitude END AS dlon
+   FROM bookings b
+   LEFT JOIN trip_stops ps ON ps.trip_id=b.trip_id AND ps.id=b.published_pickup_stop_id
+   LEFT JOIN trip_stops ds ON ds.trip_id=b.trip_id AND ds.id=b.published_dropoff_stop_id JOIN users u ON u.id=b.passenger_id WHERE b.trip_id=$1 AND b.status='CONFIRMED'`,
       [tripId],
     );
     const stops = await manager.query(

@@ -188,6 +188,12 @@ beforeAll(async () => {
   await bootstrap.query(`CREATE SCHEMA "${schema}"`);
   await db.initialize();
   await db.query(`SET search_path TO "${schema}", public`);
+  // Publication reads this migration-only table before the recurring notification
+  // migrations provide the columns required by the full account-lock migration.
+  await db.query(`CREATE TABLE account_locks (
+    user_id uuid NOT NULL REFERENCES users(id),
+    state varchar(16) NOT NULL CHECK (state IN ('PENDING','LOCKED','CANCELLED','UNLOCKED'))
+  )`);
   driver = await db.getRepository(User).save({
     phone: "0900000091",
     passwordHash: "test-only",
@@ -254,10 +260,6 @@ beforeAll(async () => {
     await new CreateAdminSettingChanges1795161611000().up(policyRunner);
     await new CreateDriverFeeWallet1795161614000().up(policyRunner);
     await new AddWalletPublicationActivation1795161617000().up(policyRunner);
-    // Publication and booking read open locks. The real migration also alters notifications, which this fixture creates later.
-    await policyRunner.query(
-      "CREATE TABLE account_locks(user_id uuid NOT NULL REFERENCES users(id), state varchar(16) NOT NULL)",
-    );
   } finally {
     await policyRunner.release();
   }

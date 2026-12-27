@@ -158,11 +158,19 @@ export class BookingOperationsResolver {
   ) {
     return this.operations.board(actor, id, code);
   }
-  @Mutation(() => Boolean) alightBooking(
+  @Query(() => String, { nullable: true })
+  dropoffCashDue(
     @CurrentUser("id") actor: string,
     @Args("bookingId", { type: () => ID }) id: string,
   ) {
-    return this.operations.alight(actor, id);
+    return this.operations.dropoffCashDue(actor, id);
+  }
+  @Mutation(() => Boolean) alightBooking(
+    @CurrentUser("id") actor: string,
+    @Args("bookingId", { type: () => ID }) id: string,
+    @Args("expectedCash", { type: () => String, nullable: true }) expectedCash?: string,
+  ) {
+    return this.operations.alight(actor, id, expectedCash);
   }
   @Mutation(() => Boolean) reportPassengerAbsence(
     @CurrentUser("id") actor: string,

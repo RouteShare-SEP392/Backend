@@ -1,5 +1,5 @@
 import { BookingOperationService } from "./booking-operation.service";
-it("finalizes a policy-versioned booking at ALIGHT and includes the amount in its notification", async () => {
+it.each([undefined, "120000.00", "110000.00"])("finalizes a policy-versioned booking at ALIGHT and includes the amount in its notification (%s)", async (expectedCash) => {
   const c = {
     booking: {
       id: "b",
@@ -34,6 +34,7 @@ it("finalizes a policy-versioned booking at ALIGHT and includes the amount in it
     }),
   };
   const finalizeAtAlight = jest.fn(async () => ({ totalAmount: "120000.00" }));
+  const collect = jest.fn(async () => ({ notices: [] }));
   const service = new BookingOperationService(
     { transaction: async (fn) => fn(manager) } as never,
     {
@@ -50,7 +51,7 @@ it("finalizes a policy-versioned booking at ALIGHT and includes the amount in it
       },
       enqueueCreated: async () => {},
     } as never,
-    { finalizeAtAlight } as never,
+    { finalizeAtAlight } as never, undefined, undefined, { collectCash: collect } as never,
   );
   c.events.length = 0;
   await expect(service.alight("d", "b")).rejects.toThrow(
@@ -58,8 +59,16 @@ it("finalizes a policy-versioned booking at ALIGHT and includes the amount in it
   );
   expect(manager.query).not.toHaveBeenCalled();
   c.events.push({ event_type: "BOARD" });
-  await service.alight("d", "b");
-  await service.alight("d", "b");
+  if (expectedCash === "110000.00") {
+    await expect(service.alight("d", "b", expectedCash)).rejects.toThrow();
+    expect(collect).not.toHaveBeenCalled();
+    expect(persisted).toHaveLength(0);
+    return;
+  }
+  await service.alight("d", "b", expectedCash);
+  await service.alight("d", "b", expectedCash);
+  expect(collect).toHaveBeenCalledTimes(expectedCash ? 1 : 0);
+  if (expectedCash) expect(collect).toHaveBeenCalledWith(manager, "d", "b");
   expect(finalizeAtAlight).toHaveBeenCalledTimes(1);
   expect(finalizeAtAlight).toHaveBeenCalledWith(
     manager,
