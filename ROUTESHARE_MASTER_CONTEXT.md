@@ -9,6 +9,8 @@ Commit convention (confirmed 29/10/2026): use natural English Conventional Commi
 # ROUTESHARE — MASTER ARCHITECTURE & DOMAIN SPECIFICATION (LIVING DOCUMENT)
 
 AI assistant: NestJS owns dialogue, Redis sessions, authenticated reads and durable booking confirmation. Internal FastAPI interprets Vietnamese. Reuse authorized passenger queries for consented upcoming and historical bookings. See the [workspace assistant design](../docs/superpowers/specs/2026-11-25-ai-assistant-local-design.md).
+
+AI usage reporting: the Admin dashboard reads the ViLao usage summary and daily history scoped to the configured consumer key through the ADMIN-only `adminVilaoUsage` query. Use ViLao's reported VND cost, token totals (including cache metrics), and UTC daily buckets. Never mix those figures with RouteShare local telemetry or other keys. The existing `adminAssistantUsage` query separately reports interpretation-client telemetry, with missing token counts or rates kept unknown and estimated USD based on the configured rates. Apply the additive `assistant_usage` migration before deploying Backend writers.
 # ================================================================================
 # Primary Source of Truth for RouteShare Architecture, Business Logic, and Schema.
 # Academic Capstone Project (2026 - 2027) | Vietnam Market | 4-5 SE Students.

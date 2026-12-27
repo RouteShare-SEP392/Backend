@@ -1,7 +1,9 @@
 import { ConfigService } from '@nestjs/config';
 import { AssistantInterpretationClient } from './assistant-interpretation.client';
+import { AssistantUsageService } from './assistant-usage.service';
 
 describe('AssistantInterpretationClient', () => {
+  const usage = { record: jest.fn().mockResolvedValue(undefined) } as unknown as AssistantUsageService;
   const input = { text: 'Tìm hai ghế đi Biên Hòa', vietnamNow: '2026-11-25T08:00:00+07:00' };
 
   afterEach(() => jest.restoreAllMocks());
@@ -14,7 +16,7 @@ describe('AssistantInterpretationClient', () => {
     const client = new AssistantInterpretationClient(new ConfigService({
       ASSISTANT_INTERPRETER_URL: 'http://localhost:8100',
       ASSISTANT_INTERNAL_SECRET: 'x'.repeat(32),
-    }));
+    }), usage);
     const turn = { ...input, text: 'Viết cho tôi code app todo list' };
     await expect(client.interpret(turn)).resolves.toEqual({ status: 'OUT_OF_SCOPE', scopeReply });
     await expect(client.interpret(turn)).resolves.toEqual({ status: 'UNAVAILABLE' });
@@ -27,7 +29,7 @@ describe('AssistantInterpretationClient', () => {
     const client = new AssistantInterpretationClient(new ConfigService({
       ASSISTANT_INTERPRETER_URL: 'http://localhost:8100',
       ASSISTANT_INTERNAL_SECRET: 'x'.repeat(32),
-    }));
+    }), usage);
     await expect(client.interpret(input)).resolves.toEqual(payload);
     expect(fetch).toHaveBeenCalledWith('http://localhost:8100/internal/v1/interpret', expect.objectContaining({
       redirect: 'error',
@@ -43,7 +45,7 @@ describe('AssistantInterpretationClient', () => {
     const client = new AssistantInterpretationClient(new ConfigService({
       ASSISTANT_INTERPRETER_URL: 'http://localhost:8100',
       ASSISTANT_INTERNAL_SECRET: 'x'.repeat(32),
-    }));
+    }), usage);
     await expect(client.interpret(input)).resolves.toEqual({ status: 'UNAVAILABLE' });
   });
 });
