@@ -9,6 +9,7 @@ import {
 } from './services/accounts/wallet-history.service';
 import { Args, ID, Int, Mutation, Query, Resolver } from '@nestjs/graphql';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
+import { AllowLockedAccount } from '../../common/decorators/allow-locked-account.decorator';
 import { GqlJwtGuard } from '../../common/guards/gql-jwt.guard';
 import { WalletBankAccount } from './dto/wallet-bank-account.dto';
 import { WalletBankAccountService } from './services/payouts/wallet-bank-account.service';
@@ -30,6 +31,7 @@ export class WalletsResolver {
     private readonly work: WalletWorkScheduler,
   ) {}
 
+  @AllowLockedAccount()
   @Query(() => [WalletHistoryEntry])
   myWalletHistory(
     @CurrentUser('id') driverId: string,
@@ -42,11 +44,13 @@ export class WalletsResolver {
     return this.history.list(driverId, kind, offset, limit, bookingId);
   }
 
+  @AllowLockedAccount()
   @Query(() => [WalletWithdrawal])
   myWalletWithdrawals(@CurrentUser('id') driverId: string) {
     return this.withdrawals.list(driverId);
   }
 
+  @AllowLockedAccount()
   @Mutation(() => WalletWithdrawal)
   async requestWalletWithdrawal(
     @CurrentUser('id') driverId: string,
@@ -72,6 +76,7 @@ export class WalletsResolver {
     return withdrawal;
   }
 
+  @AllowLockedAccount()
   @Query(() => DriverWallet, { nullable: true })
   myDriverWallet(@CurrentUser('id') driverId: string) {
     return this.wallets.myWallet(driverId);
@@ -82,6 +87,7 @@ export class WalletsResolver {
     return this.wallets.open(driverId);
   }
 
+  @AllowLockedAccount()
   @Query(() => [WalletBankAccount])
   myWalletBankAccounts(@CurrentUser('id') driverId: string) {
     return this.bankAccounts.list(driverId);

@@ -7,6 +7,7 @@ import { AuthResponse, GenericResponse, VerifyOtpResponse } from './dto/auth-res
 import { ResetPasswordInput, CompleteGoogleOnboardingInput } from './dto/reset-password.input';
 import { User } from '../users/entities/user.entity';
 import { GqlJwtGuard } from '../../common/guards/gql-jwt.guard';
+import { AllowLockedAccount } from '../../common/decorators/allow-locked-account.decorator';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
 
 @Resolver()
@@ -113,6 +114,7 @@ export class AuthResolver {
   @Query(() => User, {
     description: 'Lấy thông tin tài khoản đang đăng nhập',
   })
+  @AllowLockedAccount()
   @UseGuards(GqlJwtGuard)
   async me(@CurrentUser() user: User): Promise<User> {
     return user;

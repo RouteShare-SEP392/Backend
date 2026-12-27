@@ -1,10 +1,12 @@
 import { UseGuards } from "@nestjs/common";
 import { Args, ID, Int, Mutation, Query, Resolver } from "@nestjs/graphql";
 import { CurrentUser } from "../../common/decorators/current-user.decorator";
+import { AllowLockedAccount } from '../../common/decorators/allow-locked-account.decorator';
 import { GqlJwtGuard } from "../../common/guards/gql-jwt.guard";
 import { SubmitSupportCaseInput, SupportCase } from "./dto/support-case.dto";
 import { SupportCaseService } from "./services/support-case.service";
 
+@AllowLockedAccount()
 @Resolver()
 @UseGuards(GqlJwtGuard)
 export class SupportCaseResolver {

@@ -1,3 +1,4 @@
+import { assertAccountOpen } from '../../account-locks/account-lock-gate';
 import { BookingMeetingLabelsService } from './booking-meeting-labels.service';
 import { closeBookingChat } from '../../chat/services/booking-chat-lifecycle';
 import { assertPassengerScheduleAvailable } from "./passenger-schedule";
@@ -259,6 +260,7 @@ export class BookingCommandService {
       if (action !== "cancel" && clock >= booking.plannedPickupTime)
         throw new ConflictException("Đã qua thời gian đón dự kiến.");
       if (action === "confirm" && booking.status === BookingStatus.PENDING) {
+        await assertAccountOpen(manager, trip.driverId);
         await assertPassengerScheduleAvailable(manager, booking.passengerId, trip.id, booking.plannedPickupTime, booking.plannedDropoffTime);
         if (
           trip.status !== TripStatus.PUBLISHED &&

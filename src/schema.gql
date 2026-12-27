@@ -2,6 +2,31 @@
 # THIS FILE WAS AUTOMATICALLY GENERATED (DO NOT MODIFY)
 # ------------------------------------------------------
 
+type AccountLock {
+  endReason: String
+  endedAt: DateTime
+  endedByName: String
+  id: ID!
+  lockedAt: DateTime
+  reason: String!
+  requestedAt: DateTime!
+  requestedByName: String
+  state: AccountLockState!
+}
+
+type AccountLockObligations {
+  driverTrips: Int!
+  passengerBookings: Int!
+  unsettledPayments: Int!
+}
+
+enum AccountLockState {
+  CANCELLED
+  LOCKED
+  PENDING
+  UNLOCKED
+}
+
 type ActiveMilestone {
   appointment: DateTime
   arrivedAt: DateTime
@@ -1236,6 +1261,11 @@ type EarlyDropoffQuoteDto {
   walletDriverCreditVnd: String
 }
 
+input EndAccountLockInput {
+  lockId: ID!
+  reason: String!
+}
+
 input EnrollmentMutationInput {
   clientRequestId: String!
   enrollmentId: ID!
@@ -1383,6 +1413,8 @@ type Mutation {
   adminConfirmDriverFeeTopup(bankReference: String!, id: ID!, receivedAmount: String!): ID!
   adminDeductConduct(input: DeductConductInput!): ID!
   adminDeductSupportCaseConduct(caseId: ID!, code: String!, expectedVersion: Int, reason: String!): ID!
+  adminEndAccountLock(input: EndAccountLockInput!): AccountLock!
+  adminRequestAccountLock(input: RequestAccountLockInput!): AccountLock!
   adminReverseConduct(decisionId: ID!, reason: String!): ID!
 
   """Dành cho Admin: Phê duyệt hoặc từ chối giấy tờ xác thực tài xế"""
@@ -1536,6 +1568,14 @@ type Mutation {
   verifyPhone(otp: String!, phone: String!): User!
 }
 
+type MyAccountLock {
+  id: ID!
+  lockedAt: DateTime
+  reason: String!
+  requestedAt: DateTime!
+  state: AccountLockState!
+}
+
 type NotificationPage {
   endCursor: String
   hasNextPage: Boolean!
@@ -1616,6 +1656,8 @@ input PublishRecurringBatchInput {
 type Query {
   activeTrip(bookingId: ID, tripId: ID!): ActiveTripView!
   adminAccountConduct(page: Int! = 1, role: ConductAccountRole!, userId: ID!): ConductHistory!
+  adminAccountLockObligations(userId: ID!): AccountLockObligations!
+  adminAccountLocks(userId: ID!): [AccountLock!]!
   adminBookingIncidentReport(messageBefore: ID, reportId: ID!): BookingIncidentReportDetail!
   adminBookingIncidentReports(before: ID, first: Int! = 20): [AdminIncidentReport!]!
   adminBookingRevenue(page: Int!, tripId: ID!): [AdminBookingRevenue!]!
@@ -1688,6 +1730,7 @@ type Query {
 
   """Lấy thông tin tài khoản người dùng hiện tại"""
   me: User!
+  myAccountLock: MyAccountLock
   myActiveRecurringEnrollment(templateId: ID!): RecurringEnrollmentView
   myActiveTrips: [ActiveTripView!]!
   myBookingIdByRequest(clientRequestId: ID!): ID
@@ -2225,6 +2268,11 @@ type RepeatPassengerPreference {
   active: Boolean!
   discountPercent: Int!
   passengerId: ID!
+}
+
+input RequestAccountLockInput {
+  reason: String!
+  userId: ID!
 }
 
 input RequestRecurringEnrollmentInput {
