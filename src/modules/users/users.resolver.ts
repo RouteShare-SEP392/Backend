@@ -20,6 +20,7 @@ import { DriversService } from '../drivers/services/drivers.service';
 import { StorageService } from '../../core/storage/storage.service';
 import { GqlJwtGuard } from '../../common/guards/gql-jwt.guard';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
+import { AllowLockedAccount } from '../../common/decorators/allow-locked-account.decorator';
 import { VerificationStatus } from '../../common/enums/verification-status.enum';
 import { UpdateProfileInput } from './dto/update-profile.input';
 
@@ -64,6 +65,7 @@ export class UsersResolver {
   @Query(() => User, {
     description: 'Lấy thông tin tài khoản người dùng hiện tại',
   })
+  @AllowLockedAccount()
   @UseGuards(GqlJwtGuard)
   async me(@CurrentUser() user: { userId: string }): Promise<User | null> {
     return this.usersService.findById(user.userId);

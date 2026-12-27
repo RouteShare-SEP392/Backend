@@ -1,5 +1,6 @@
 import { TripBaselineService } from "../../../maps/services/trip-baseline.service";
 import { RouteProximityService } from "../../../maps/services/route-proximity.service";
+import { assertAccountOpen } from '../../../account-locks/account-lock-gate';
 import { assertConductAllowed } from '../../../conduct/conduct-gate';
 import { resolvePublicationFeePolicy } from '../../../driver-fees/driver-fee-ledger';
 import { estimatePublicationFeeVnd } from '../../../driver-fees/engines/wallet-fee.engine';
@@ -226,6 +227,7 @@ export class TripPublicationService {
     );
     let walletFeeCollectionEnabled = replacementWalletFeeEnabled;
     if (purpose === 'NEW') {
+      await assertAccountOpen(manager, driverId);
       await assertConductAllowed(manager, driverId, 'DRIVER');
       walletFeeCollectionEnabled = await resolvePublicationFeePolicy(
         manager,

@@ -11,6 +11,7 @@ import {
   DirectBankTransferService,
   RECEIVING_BANKS,
 } from "./services/direct-bank-transfer.service";
+import { AllowLockedAccount } from "../../common/decorators/allow-locked-account.decorator";
 import { CurrentUser } from "../../common/decorators/current-user.decorator";
 import { GqlJwtGuard } from "../../common/guards/gql-jwt.guard";
 import { BookingOperationService } from "./services/booking-operation.service";
@@ -33,6 +34,7 @@ export class BookingOperationsResolver {
     private readonly interruptions: TripInterruptionService,
     private readonly transfers: DirectBankTransferService,
   ) {}
+  @AllowLockedAccount()
   @Query(() => [ReceivingBankDto])
   receivingBanks() {
     return RECEIVING_BANKS;

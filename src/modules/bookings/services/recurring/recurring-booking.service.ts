@@ -1,3 +1,4 @@
+import { ACCOUNT_LOCK_REQUESTED } from '../../../account-locks/account-lock-gate';
 import { findPassengerScheduleConflict } from "../passenger-schedule";
 import { ConflictException, ForbiddenException, HttpException, Injectable, NotFoundException } from '@nestjs/common';
 import { DataSource, EntityManager, In } from 'typeorm';
@@ -182,6 +183,7 @@ export class RecurringBookingService {
       if(!(error instanceof HttpException)) throw error;
       await manager.query('ROLLBACK TO SAVEPOINT recurring_booking_write');await manager.query('RELEASE SAVEPOINT recurring_booking_write');
       if ('code' in error && error.code === 'CONDUCT_POINTS_EXHAUSTED') return this.block(manager,c,'CONDUCT_POINTS_EXHAUSTED');
+      if ('code' in error && error.code === ACCOUNT_LOCK_REQUESTED) return this.block(manager,c,'ACCOUNT_LOCK_REQUESTED');
       const [{now}]=await manager.query('SELECT clock_timestamp() AS now');
       return this.block(manager,c,new Date(now)>=right.priorityUntil?'EXPIRED':existing?'EXISTING_BOOKING':'CONSENT_REQUIRED');
     }
@@ -193,7 +195,7 @@ export class RecurringBookingService {
   private async block(manager:EntityManager,c:Context,reason:RecurringReasonCode,notify=true):Promise<{outcome:EnrollmentOutcome;notices:CreatedNotification[]}> {
     const skipped=['EXPIRED','SKIPPED','PASSENGER_SCHEDULE_CONFLICT','EXISTING_BOOKING'].includes(reason),obsolete=['STOPPED','TRIP_TERMINATED'].includes(reason);
     const state:EnrollmentOutcome['state']=obsolete?'OBSOLETE':skipped?'SKIPPED':'BLOCKED';
-    const releaseReason=reason==='CONDUCT_POINTS_EXHAUSTED'?'SKIPPED':reason==='CONSENT_REQUIRED'||reason==='STALE_VERSION'?'CONSENT_INVALIDATED':reason;
+    const releaseReason=reason==='CONDUCT_POINTS_EXHAUSTED'||reason==='ACCOUNT_LOCK_REQUESTED'?'SKIPPED':reason==='CONSENT_REQUIRED'||reason==='STALE_VERSION'?'CONSENT_INVALIDATED':reason;
     await manager.query(`UPDATE recurring_trip_enrollment_occurrences SET state=$2,reason_code=$3,released_at=clock_timestamp(),release_reason=$4,updated_at=clock_timestamp()
       WHERE id=$1 AND booking_id IS NULL AND released_at IS NULL`,[c.right.id,state,reason,releaseReason]);
     const notices:CreatedNotification[]=[];
@@ -201,6 +203,7 @@ export class RecurringBookingService {
       const text:Partial<Record<RecurringReasonCode,string>>={PASSENGER_SCHEDULE_CONFLICT:'Bạn đã có đặt chỗ xác nhận trùng giờ. Đặt chỗ hiện có được giữ nguyên.',
         SEATS_UNAVAILABLE:'Chặng này không còn đủ số chỗ đã đăng ký.',CONSENT_REQUIRED:'Thông tin chuyến nằm ngoài phạm vi đã đồng ý. Hãy xem lại lịch.',
          CONDUCT_POINTS_EXHAUSTED:'Bạn đã hết điểm tuân thủ hành khách. Xem Lịch sử vi phạm trong Tài khoản.',
+         ACCOUNT_LOCK_REQUESTED:'Chuyến này hiện không nhận đặt chỗ mới.',
          EXISTING_BOOKING:'Bạn đã có yêu cầu khác cho chuyến này. Hãy xem lại đặt chỗ hiện có.',EXPIRED:'Đã hết hạn ưu tiên cho chuyến này.'};
       notices.push(...await this.delivery.persist(manager,{eventId:lifecycleNotificationId(NOTICES.SKIPPED,c.right.id),type:NOTICES.SKIPPED,
         recurringEnrollmentId:c.enrollment.id,aggregateVersion:c.enrollment.consentVersion,messages:[{recipientId:c.enrollment.passengerId,title:'Chưa đăng ký chuyến định kỳ',

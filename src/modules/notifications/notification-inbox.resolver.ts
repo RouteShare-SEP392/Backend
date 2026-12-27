@@ -2,8 +2,10 @@ import { Args, ID, Int, Mutation, Query, Resolver } from '@nestjs/graphql';
 import { UseGuards } from '@nestjs/common';
 import { GqlJwtGuard } from '../../common/guards/gql-jwt.guard';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
+import { AllowLockedAccount } from '../../common/decorators/allow-locked-account.decorator';
 import { NotificationInbox } from './services/notification-inbox.service';
 import { InboxNotification, NotificationPage } from './dto/notification.dto';
+@AllowLockedAccount()
 @Resolver()
 @UseGuards(GqlJwtGuard)
 export class NotificationInboxResolver {

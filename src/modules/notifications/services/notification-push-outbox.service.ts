@@ -28,6 +28,7 @@ interface Notice {
   recurring_management_id?: string;
   support_case_id?: string;
   wallet_owner_id?: string;
+  account_lock_id?: string;
   recurring_enrollment_id?: string;
   bookingStatus?: string;
   tripStatus: string;
@@ -161,6 +162,9 @@ export class NotificationPushOutboxService {
             title: notice.title,
             body: notice.notification_type.startsWith('wallet.')
               ? 'Mở RouteShare để xem chi tiết giao dịch ví.'
+              // The reason must not appear on the phone's lock screen.
+              : notice.notification_type.startsWith('account.lock.')
+                ? 'Mở RouteShare để xem chi tiết.'
               : notice.body.split(' Đã giải phóng khoản giữ ')[0],
             data: {
               notificationId: outboxId,
@@ -170,7 +174,7 @@ export class NotificationPushOutboxService {
               ...notificationSubject({bookingId: notice.booking_id, tripId: notice.trip_id,
                 recurringManagementId: notice.recurring_management_id, recurringTemplateId: notice.recurring_template_id,
                 recurringEnrollmentId: notice.recurring_enrollment_id, supportCaseId: notice.support_case_id,
-                walletOwnerId: notice.wallet_owner_id}),
+                walletOwnerId: notice.wallet_owner_id, accountLockId: notice.account_lock_id}),
             },
           });
           status = result?.status ?? "transient";

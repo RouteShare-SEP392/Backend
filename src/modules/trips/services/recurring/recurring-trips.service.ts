@@ -1,5 +1,6 @@
 import { withMeetingPolicy } from '../publication/meeting-policy';
 import { IsNull } from "typeorm";
+import { ACCOUNT_LOCK_REQUESTED, assertAccountOpen } from '../../../account-locks/account-lock-gate';
 import { assertConductAllowed, CONDUCT_POINTS_EXHAUSTED } from '../../../conduct/conduct-gate';
 import { resolvePublicationFeePolicy, DRIVER_FEE_BALANCE_EXHAUSTED } from '../../../driver-fees/driver-fee-ledger';
 import { estimatePublicationFeeVnd } from '../../../driver-fees/engines/wallet-fee.engine';
@@ -605,6 +606,7 @@ export class RecurringTripsService {
   const chosen = outcomes.filter((row) => selected.has(row.localDate));
    if (chosen.length && chosen.every((row) => row.state === 'ELIGIBLE')) {
     try {
+      await assertAccountOpen(manager, ownerId);
       await assertConductAllowed(manager, ownerId, 'DRIVER');
        const feePerTrip = estimatePublicationFeeVnd(
          template.prepared.totalEstimatedFare, policy.platformFeePercent,
@@ -614,7 +616,8 @@ export class RecurringTripsService {
        );
     } catch (error) {
       if (!(error instanceof Error) || !('code' in error) ||
-        (error.code !== CONDUCT_POINTS_EXHAUSTED && error.code !== DRIVER_FEE_BALANCE_EXHAUSTED)) throw error;
+        (error.code !== CONDUCT_POINTS_EXHAUSTED && error.code !== DRIVER_FEE_BALANCE_EXHAUSTED &&
+          error.code !== ACCOUNT_LOCK_REQUESTED)) throw error;
       for (const row of chosen) {
         if (row.state === 'ELIGIBLE') {
           row.state = 'BLOCKED';

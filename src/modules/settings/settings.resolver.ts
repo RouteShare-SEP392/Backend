@@ -4,6 +4,7 @@ import { GqlJwtGuard } from "../../common/guards/gql-jwt.guard";
 import { RolesGuard } from "../../common/guards/roles.guard";
 import { Roles } from "../../common/decorators/roles.decorator";
 import { CurrentUser } from "../../common/decorators/current-user.decorator";
+import { AllowLockedAccount } from '../../common/decorators/allow-locked-account.decorator';
 import { UserRole } from "../users/enums/user-role.enum";
 import { AppSettings } from "./dto/app-settings.dto";
 import { UpdateSystemSettingsInput } from "./dto/update-system-settings.input";
@@ -12,6 +13,7 @@ import { SettingsService } from "./services/settings.service";
 export class SettingsResolver {
   constructor(private readonly settings: SettingsService) {}
   @Query(() => AppSettings)
+  @AllowLockedAccount()
   @UseGuards(GqlJwtGuard)
   appSettings() {
     return this.settings.getAppSettings();
