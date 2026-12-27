@@ -3,6 +3,8 @@ import { InjectRepository } from '@nestjs/typeorm';
 import { EntityManager, Repository } from 'typeorm';
 import { ConfigService } from '@nestjs/config';
 import { StorageService } from '../../../core/storage/storage.service';
+import { NotificationDeliveryService } from '../../notifications/services/notification-delivery.service';
+import { driverDocumentNotice } from '../document-review-notice';
 import { DriverProfile } from '../entities/driver-profile.entity';
 import { DriverVerification } from '../entities/driver-verification.entity';
 import { VerificationStatus } from '../../../common/enums/verification-status.enum';
@@ -22,6 +24,7 @@ export class DriversService {
     private readonly driverVerificationRepo: Repository<DriverVerification>,
     private readonly configService: ConfigService,
     private readonly storageService: StorageService,
+    private readonly delivery: NotificationDeliveryService,
   ) {}
 
   async getProfileByUserId(userId: string): Promise<DriverProfile | null> {
@@ -137,7 +140,7 @@ export class DriversService {
       throw new BadRequestException('Vui lòng cung cấp lý do từ chối hồ sơ.');
     }
 
-    return this.driverVerificationRepo.manager.transaction(async (manager) => {
+    const { saved, notices } = await this.driverVerificationRepo.manager.transaction(async (manager) => {
       const documents = manager.getRepository(DriverVerification);
       const verification = await documents.findOne({
         where: { id: input.verificationId },
@@ -162,12 +165,12 @@ export class DriversService {
       verification.reviewedAt = new Date();
       const saved = await documents.save(verification);
 
+      const previousStatus = driverProfile.verificationStatus;
       // A document decision must not reverse a driver-rights revocation.
-      if (driverProfile.noShowStrikeCount >= 3) return saved;
+      const rightsRevoked = driverProfile.noShowStrikeCount >= 3;
+      const profileApproved = !rightsRevoked && await this.checkAndPromoteDriverProfile(driverProfile, manager);
 
-      if (await this.checkAndPromoteDriverProfile(driverProfile, manager)) return saved;
-
-      if (input.status === VerificationStatus.REJECTED) {
+      if (!rightsRevoked && !profileApproved && input.status === VerificationStatus.REJECTED) {
         driverProfile.verificationStatus = VerificationStatus.REJECTED;
         driverProfile.rejectionReason = rejectionReason ?? null;
         await parents.update(driverProfile.id, {
@@ -175,8 +178,14 @@ export class DriversService {
           rejectionReason: driverProfile.rejectionReason,
         });
       }
-      return saved;
+      const notices = await this.delivery.persist(manager, driverDocumentNotice(driverProfile, verification.type,
+        verification.rejectReason ?? null, profileApproved && previousStatus !== VerificationStatus.APPROVED));
+      return { saved, notices };
     });
+    await this.delivery.enqueueCreated(notices).catch(() => {
+      // The persisted push outbox retries delivery independently of the decision.
+    });
+    return saved;
   }
 
   private async checkAndPromoteDriverProfile(profile: DriverProfile, manager: EntityManager): Promise<boolean> {

@@ -3,6 +3,7 @@ import { Test, TestingModule } from '@nestjs/testing';
 import { getRepositoryToken } from '@nestjs/typeorm';
 import { ConfigService } from '@nestjs/config';
 import { NotFoundException, BadRequestException } from '@nestjs/common';
+import { NotificationDeliveryService } from '../../notifications/services/notification-delivery.service';
 import { DriversService } from './drivers.service';
 import { DriverProfile } from '../entities/driver-profile.entity';
 import { DriverVerification } from '../entities/driver-verification.entity';
@@ -16,6 +17,11 @@ describe('DriversService', () => {
   let driverProfileRepo: any;
   let driverVerificationRepo: any;
   let configService: any;
+  const delivery = { persist: jest.fn(), enqueueCreated: jest.fn() };
+  const sentNotice = () => {
+    const [, batch] = delivery.persist.mock.calls[0];
+    return { type: batch.type, driverProfileId: batch.driverProfileId, ...batch.messages[0] };
+  };
 
   const mockProfile: Partial<DriverProfile> = {
     id: 'uuid-driver-1',
@@ -38,6 +44,8 @@ describe('DriversService', () => {
   };
 
   beforeEach(async () => {
+    delivery.persist.mockReset().mockResolvedValue([{ id: 'notice-1' }]);
+    delivery.enqueueCreated.mockReset().mockResolvedValue(undefined);
     driverProfileRepo = {
       findOne: jest.fn().mockResolvedValue(null),
       create: jest.fn((dto) => ({ ...dto, id: 'uuid-driver-1' })),
@@ -70,6 +78,7 @@ describe('DriversService', () => {
         { provide: getRepositoryToken(DriverProfile), useValue: driverProfileRepo },
         { provide: getRepositoryToken(DriverVerification), useValue: driverVerificationRepo },
         { provide: ConfigService, useValue: configService },
+        { provide: NotificationDeliveryService, useValue: delivery },
       ],
     }).compile();
 
@@ -230,6 +239,7 @@ describe('DriversService', () => {
         status: VerificationStatus.REJECTED,
         rejectionReason: 'Kiểm tra lại',
       })).rejects.toThrow('Hồ sơ đã được xử lý');
+      expect(delivery.persist).not.toHaveBeenCalled();
       expect(driverVerificationRepo.save).not.toHaveBeenCalled();
     });
 
@@ -270,6 +280,19 @@ describe('DriversService', () => {
         'uuid-driver-1',
         expect.objectContaining({ verificationStatus: VerificationStatus.APPROVED }),
       );
+      expect(sentNotice()).toMatchObject({ type: 'driver.document.approved', driverProfileId: 'uuid-driver-1',
+        recipientId: 'uuid-user-1', title: 'Hồ sơ tài xế đã được duyệt' });
+      expect(delivery.enqueueCreated).toHaveBeenCalledWith([{ id: 'notice-1' }]);
+    });
+
+    it('keeps the decision when the push queue is unavailable', async () => {
+      driverVerificationRepo.findOne.mockResolvedValue({ ...mockVerification });
+      delivery.enqueueCreated.mockRejectedValue(new Error('redis'));
+      const result = await service.adminReviewVerification('admin-uuid', {
+        verificationId: 'uuid-verif-1', status: VerificationStatus.APPROVED,
+      });
+      expect(result.status).toBe(VerificationStatus.APPROVED);
+      expect(sentNotice().title).toBe('Giấy phép lái xe đã được duyệt');
     });
 
     it('should mark driver profile as REJECTED with rejectionReason when admin rejects verification', async () => {
@@ -291,6 +314,8 @@ describe('DriversService', () => {
       });
       expect(result.driverProfile.verificationStatus).toBe(VerificationStatus.REJECTED);
       expect(result.driverProfile.rejectionReason).toBe('Ảnh CCCD bị lóa');
+      expect(sentNotice()).toMatchObject({ type: 'driver.document.rejected', title: 'Giấy phép lái xe bị từ chối' });
+      expect(sentNotice().body).toContain('Ảnh CCCD bị lóa');
     });
 
     it.each([VerificationStatus.APPROVED, VerificationStatus.PENDING])(
@@ -332,6 +357,7 @@ describe('DriversService', () => {
         verificationId: mockVerification.id!, status: VerificationStatus.APPROVED,
       });
 
+      expect(sentNotice().title).toBe('Giấy phép lái xe đã được duyệt');
       expect(result.status).toBe(VerificationStatus.APPROVED);
       expect(result.driverProfile.verificationStatus).toBe(VerificationStatus.REJECTED);
       expect(driverProfileRepo.update).not.toHaveBeenCalled();

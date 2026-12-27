@@ -1,3 +1,4 @@
+import { isDocumentReviewNotice } from '../../drivers/document-review-notice';
 import { notificationSubject } from "../notification-subject";
 import { recurringInvitationIsCurrent } from './recurring-invitation-query';
 import { RECURRING_ENROLLMENT_NOTICES } from '../../bookings/recurring/recurring-enrollment-notices';
@@ -29,6 +30,7 @@ interface Notice {
   support_case_id?: string;
   wallet_owner_id?: string;
   account_lock_id?: string;
+  driver_profile_id?: string;
   recurring_enrollment_id?: string;
   bookingStatus?: string;
   tripStatus: string;
@@ -163,18 +165,20 @@ export class NotificationPushOutboxService {
             body: notice.notification_type.startsWith('wallet.')
               ? 'Mở RouteShare để xem chi tiết giao dịch ví.'
               // The reason must not appear on the phone's lock screen.
-              : notice.notification_type.startsWith('account.lock.')
+              : notice.notification_type.startsWith('account.lock.') || isDocumentReviewNotice(notice.notification_type)
                 ? 'Mở RouteShare để xem chi tiết.'
               : notice.body.split(' Đã giải phóng khoản giữ ')[0],
             data: {
               notificationId: outboxId,
                ...(['conduct.passenger', 'conduct.driver'].includes(notice.notification_type) || isChatNotice(notice.notification_type)
+                || isDocumentReviewNotice(notice.notification_type)
                 ? { notificationType: notice.notification_type }
                 : {}),
               ...notificationSubject({bookingId: notice.booking_id, tripId: notice.trip_id,
                 recurringManagementId: notice.recurring_management_id, recurringTemplateId: notice.recurring_template_id,
                 recurringEnrollmentId: notice.recurring_enrollment_id, supportCaseId: notice.support_case_id,
-                walletOwnerId: notice.wallet_owner_id, accountLockId: notice.account_lock_id}),
+                walletOwnerId: notice.wallet_owner_id, accountLockId: notice.account_lock_id,
+                driverProfileId: notice.driver_profile_id}),
             },
           });
           status = result?.status ?? "transient";
