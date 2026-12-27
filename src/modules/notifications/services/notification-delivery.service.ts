@@ -46,16 +46,13 @@ export class NotificationDeliveryService {
       throw new Error("Dữ liệu thông báo không hợp lệ.");
     const subject = notificationSubject(batch);
     const created: CreatedNotification[] = [];
-    const [extraColumn, extraId] = batch.walletOwnerId ? [',wallet_owner_id', batch.walletOwnerId]
-      : batch.accountLockId ? [',account_lock_id', batch.accountLockId]
-        : batch.driverProfileId ? [',driver_profile_id', batch.driverProfileId] : ['', undefined];
     for (const message of batch.messages) {
       const id = randomUUID();
       const body = message.body;
       const rows = await manager.query(
         `WITH inserted AS (INSERT INTO notifications
-        (id,event_id,recipient_id,notification_type,booking_id,trip_id,aggregate_version,title,body,recurring_template_id,recurring_enrollment_id,recurring_management_id,support_case_id${extraColumn})
-        VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$13,$14${extraId ? ',$15' : ''})
+        (id,event_id,recipient_id,notification_type,booking_id,trip_id,aggregate_version,title,body,recurring_template_id,recurring_enrollment_id,recurring_management_id,support_case_id${batch.walletOwnerId ? ',wallet_owner_id' : batch.accountLockId ? ',account_lock_id' : ''})
+        VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$13,$14${batch.walletOwnerId || batch.accountLockId ? ',$15' : ''})
         ON CONFLICT(event_id,recipient_id,notification_type) DO NOTHING RETURNING id), reminder_expiry AS (
           INSERT INTO recurring_publication_reminder_expiries(notification_id,expires_at)
           SELECT id,$12::timestamptz FROM inserted WHERE $12::timestamptz IS NOT NULL
@@ -79,7 +76,7 @@ export class NotificationDeliveryService {
           batch.expiresAt ?? null,
           batch.recurringManagementId ?? null,
           batch.supportCaseId ?? null,
-          ...(extraId ? [extraId] : []),
+          ...(batch.walletOwnerId || batch.accountLockId ? [batch.walletOwnerId ?? batch.accountLockId] : []),
         ],
       );
       if (rows.length)

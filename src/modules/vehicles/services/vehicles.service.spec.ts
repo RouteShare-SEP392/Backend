@@ -3,7 +3,6 @@ import { Test, TestingModule } from '@nestjs/testing';
 import { getRepositoryToken } from '@nestjs/typeorm';
 import { ConfigService } from '@nestjs/config';
 import { BadRequestException, ConflictException, ForbiddenException, NotFoundException } from '@nestjs/common';
-import { NotificationDeliveryService } from '../../notifications/services/notification-delivery.service';
 import { VehiclesService } from './vehicles.service';
 import { Vehicle } from '../entities/vehicle.entity';
 import { VehicleVerification } from '../entities/vehicle-verification.entity';
@@ -19,7 +18,6 @@ describe('VehiclesService', () => {
   let driverProfileRepo: any;
   let driversService: any;
   let configService: any;
-  const delivery = { persist: jest.fn(), enqueueCreated: jest.fn() };
 
   const mockProfile: Partial<DriverProfile> = {
     id: 'uuid-driver-1',
@@ -48,8 +46,6 @@ describe('VehiclesService', () => {
   };
 
   beforeEach(async () => {
-    delivery.persist.mockReset().mockResolvedValue([]);
-    delivery.enqueueCreated.mockReset().mockResolvedValue(undefined);
     vehicleRepo = {
       findOne: jest.fn().mockResolvedValue(null),
       find: jest.fn().mockResolvedValue([]),
@@ -66,7 +62,6 @@ describe('VehiclesService', () => {
 
     driverProfileRepo = {
       findOne: jest.fn().mockResolvedValue(mockProfile),
-      findOneOrFail: jest.fn().mockResolvedValue(mockProfile),
     };
 
     driversService = {
@@ -75,8 +70,7 @@ describe('VehiclesService', () => {
 
     vehicleVerificationRepo.manager = {
       transaction: async (run: (manager: unknown) => Promise<unknown>) => run({
-        getRepository: (entity: unknown) => entity === VehicleVerification ? vehicleVerificationRepo
-          : entity === DriverProfile ? driverProfileRepo : vehicleRepo,
+        getRepository: (entity: unknown) => entity === VehicleVerification ? vehicleVerificationRepo : vehicleRepo,
       }),
     };
 
@@ -94,7 +88,6 @@ describe('VehiclesService', () => {
         { provide: getRepositoryToken(DriverProfile), useValue: driverProfileRepo },
         { provide: DriversService, useValue: driversService },
         { provide: ConfigService, useValue: configService },
-        { provide: NotificationDeliveryService, useValue: delivery },
       ],
     }).compile();
 
@@ -258,20 +251,6 @@ describe('VehiclesService', () => {
 
       expect(result.status).toBe(VerificationStatus.APPROVED);
       expect(vehicleRepo.save).toHaveBeenCalled();
-      expect(delivery.persist).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({
-        type: 'vehicle.document.approved', driverProfileId: 'uuid-driver-1',
-        messages: [expect.objectContaining({ recipientId: 'uuid-user-1', title: 'Xe 29A12345 đã được duyệt' })],
-      }));
-    });
-
-    it('tells the owner why the vehicle paper was rejected', async () => {
-      vehicleVerificationRepo.findOne.mockResolvedValue({ ...mockVerification });
-      await service.adminReviewVerification('admin-uuid', {
-        verificationId: 'uuid-vv-1', status: VerificationStatus.REJECTED, rejectionReason: 'Ảnh mờ',
-      });
-      const [, batch] = delivery.persist.mock.calls[0];
-      expect(batch.type).toBe('vehicle.document.rejected');
-      expect(batch.messages[0].body).toContain('Lý do: Ảnh mờ');
     });
   });
 

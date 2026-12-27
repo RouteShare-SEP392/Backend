@@ -13,8 +13,6 @@ import { StorageService } from '../../../core/storage/storage.service';
 import { Vehicle } from '../entities/vehicle.entity';
 import { VehicleVerification } from '../entities/vehicle-verification.entity';
 import { DriverProfile } from '../../drivers/entities/driver-profile.entity';
-import { vehicleDocumentNotice } from '../../drivers/document-review-notice';
-import { NotificationDeliveryService } from '../../notifications/services/notification-delivery.service';
 import { DriversService } from '../../drivers/services/drivers.service';
 import { VerificationStatus } from '../../../common/enums/verification-status.enum';
 import { VehicleType } from '../enums/vehicle-type.enum';
@@ -36,7 +34,6 @@ export class VehiclesService {
     private readonly driversService: DriversService,
     private readonly configService: ConfigService,
     private readonly storageService: StorageService,
-    private readonly delivery: NotificationDeliveryService,
   ) {}
 
   private cleanPlateNumber(plate: string): string {
@@ -161,7 +158,7 @@ export class VehiclesService {
       throw new BadRequestException('Vui lòng cung cấp lý do từ chối hồ sơ.');
     }
 
-    const { saved, notices } = await this.vehicleVerificationRepo.manager.transaction(async (manager) => {
+    return this.vehicleVerificationRepo.manager.transaction(async (manager) => {
       const documents = manager.getRepository(VehicleVerification);
       const verification = await documents.findOne({
         where: { id: input.verificationId },
@@ -198,15 +195,8 @@ export class VehiclesService {
       vehicle.rejectReason = input.status === VerificationStatus.REJECTED ? rejectionReason : null;
       if (input.status === VerificationStatus.APPROVED) vehicle.verifiedAt = verification.reviewedAt;
       await parents.save(vehicle);
-      const owner = await manager.getRepository(DriverProfile).findOneOrFail({ where: { id: vehicle.driverProfileId } });
-      const notices = await this.delivery.persist(manager,
-        vehicleDocumentNotice(owner, vehicle.plateNumber, verification.rejectReason ?? null));
-      return { saved, notices };
+      return saved;
     });
-    await this.delivery.enqueueCreated(notices).catch(() => {
-      // The persisted push outbox retries delivery independently of the decision.
-    });
-    return saved;
   }
 
   async validateVehicleDriverCompatibility(driverProfileId: string, vehicleId: string): Promise<Vehicle> {
