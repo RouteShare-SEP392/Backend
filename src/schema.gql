@@ -655,6 +655,20 @@ type AssistantTurnResult {
   status: String!
 }
 
+type AssistantUsagePeriod {
+  costUsd: Float!
+  date: String!
+  failures: Float!
+  inputTokens: Float!
+  latencyMs: Float!
+  model: String
+  outputTokens: Float!
+  requests: Float!
+  source: String!
+  unknownCost: Float!
+  unknownTokens: Float!
+}
+
 type AuthResponse {
   accessToken: String
   requiresOnboarding: Boolean
@@ -1658,6 +1672,7 @@ type Query {
   adminAccountConduct(page: Int! = 1, role: ConductAccountRole!, userId: ID!): ConductHistory!
   adminAccountLockObligations(userId: ID!): AccountLockObligations!
   adminAccountLocks(userId: ID!): [AccountLock!]!
+  adminAssistantUsage(days: Int!): [AssistantUsagePeriod!]!
   adminBookingIncidentReport(messageBefore: ID, reportId: ID!): BookingIncidentReportDetail!
   adminBookingIncidentReports(before: ID, first: Int! = 20): [AdminIncidentReport!]!
   adminBookingRevenue(page: Int!, tripId: ID!): [AdminBookingRevenue!]!
@@ -1700,6 +1715,7 @@ type Query {
   adminVehicleVerificationQueue(input: AdminPageInput!): AdminVehicleVerificationPage!
   adminVehicles(input: AdminVehiclesInput!): AdminVehiclePage!
   adminVerificationCounts: AdminVerificationCounts!
+  adminVilaoUsage(days: Int!): VilaoUsageOverview!
   adminWalletAudit(exceptionsOnly: Boolean! = false, page: Int! = 1, reference: String! = ""): [WalletAuditEntry!]!
   adminWalletFinanceOverview(days: Int!, weekly: Boolean!): [AdminWalletFinancePeriod!]!
   adminWalletFinanceTransactions(kind: String!, page: Int!): [AdminWalletFinanceEntry!]!
@@ -3035,6 +3051,40 @@ type VerifyOtpResponse {
   message: String
   resetToken: String
   success: Boolean!
+}
+
+type VilaoUsageDay {
+  averageLatencyMs: Float!
+  averageTtftMs: Float!
+  cacheReadTokens: Float!
+  costVnd: Float!
+  date: String!
+  failures: Float!
+  inputTokens: Float!
+  outputTokens: Float!
+  requests: Float!
+  successes: Float!
+  totalTokens: Float!
+}
+
+type VilaoUsageMetrics {
+  averageLatencyMs: Float!
+  averageTtftMs: Float!
+  cacheReadTokens: Float!
+  costVnd: Float!
+  failures: Float!
+  inputTokens: Float!
+  outputTokens: Float!
+  requests: Float!
+  successes: Float!
+  totalTokens: Float!
+}
+
+type VilaoUsageOverview {
+  daily: [VilaoUsageDay!]!
+  from: String!
+  summary: VilaoUsageMetrics!
+  to: String!
 }
 
 type WalkingRoute {
