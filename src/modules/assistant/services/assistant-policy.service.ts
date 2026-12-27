@@ -29,7 +29,7 @@ Trong **Ví → Nạp tiền**, nhập số tiền và tạo mã VietQR. Mở �
 Bạn cần có xe đã duyệt đang hoạt động và ít nhất **50.000 xu số dư khả dụng**. Mở **Đăng chuyến**, chọn xe và kiểm tra bản xem trước trước khi xác nhận.`,
   DRIVER_PUBLISHING: `**1. Kiểm tra điều kiện:** Hồ sơ tài xế và xe đã được duyệt, xe đang hoạt động, ví đã mở và có ít nhất **50.000 xu khả dụng**.
 **2. Nhập thông tin:** Chọn chuyến lẻ hoặc định kỳ, điểm đi và đến, giờ khởi hành, số ghế, mức chia sẻ theo km và cách duyệt đặt chỗ.
-**3. Xem trước và xác nhận:** Kiểm tra lộ trình, điểm nghỉ nếu có và từng ngày trong đợt định kỳ. Hệ thống kiểm tra giờ khởi hành và trùng lịch của tài xế hoặc xe.`,
+**3. Xem trước và xác nhận:** Kiểm tra lộ trình, điểm dừng nếu có và từng ngày trong đợt định kỳ. Hệ thống kiểm tra giờ khởi hành và trùng lịch của tài xế hoặc xe.`,
   DRIVER_FEE_BALANCE: `**Số dư tối thiểu để đăng chuyến: 50.000 xu khả dụng.**
 - Mở mục **Ví** để kiểm tra số dư khả dụng. Khoản đang giữ cho yêu cầu rút không tính vào số dư này.
 - Nếu thiếu, chọn **Nạp tiền**. Nếu còn phí nền tảng chưa thanh toán, phần phí đó được trừ trước khi số còn lại vào số dư khả dụng.`,

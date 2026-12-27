@@ -62,6 +62,15 @@ export class UpdateSystemSettingsInput {
   bestMatchRadiusMeters?: number;
   @Field(() => Int, { nullable: true })
   @ValidateIf((_, v) => v !== undefined)
+  @IsInt(numeric)
+  meetingStopSuggestionLimit?: number;
+  @Field(() => Int, { nullable: true })
+  @ValidateIf((_, v) => v !== undefined)
+  @IsInt(numeric)
+  searchTripLimit?: number;
+
+  @Field(() => Int, { nullable: true })
+  @ValidateIf((_, v) => v !== undefined)
   @IsNumber({}, numeric)
   minDepartureLeadMinutes?: number;
   @Field(() => Int, { nullable: true })

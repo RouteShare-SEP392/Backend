@@ -24,7 +24,10 @@
 
 - Runtime UI and services must not fabricate trips, bookings, messages, personal places/contacts, balances, fares, upload URLs or successful provider actions. Use real API/user-entered data or explicit unavailable/empty states. Approved exceptions: retain local frequent-route presets and prefilled search endpoints; these are not published trips or bookings. Unit-test doubles belong only to tests. SOS currently offers dialer assistance only; no simulated SMS, recording or admin alert. Unconfigured storage rejects upload/read requests instead of returning mock URLs.
 
-- Work inline; do not spawn subagents for normal interactive tasks. Read only the files and context relevant to the request.
+- For new features and changes to business rules, databases, APIs or architecture, use Superpowers `brainstorming` to clarify requirements and edge cases. Write the spec in `docs/superpowers/specs/` and obtain user approval. Then use `writing-plans` to write the implementation plan in `docs/superpowers/plans/` and obtain user approval before coding.
+- Execute approved plans inline with `executing-plans`. Use `test-driven-development` for business logic and regressions and `verification-before-completion` before claiming success. Do not spawn subagents or commit specs, plans or code without explicit user authorization.
+- Use `systematic-debugging` before fixing complex bugs. Minor UI tweaks, copy edits and simple fixes may proceed directly when outside the scope requiring a spec and plan.
+- Read only the files and context relevant to the request.
 - Use YAGNI, DRY, and KISS. Explain meaningful benefits, costs, alternatives, and delivery risks.
 - Preserve unrelated work. Use feat/* branches for planned features and natural English Conventional Commit messages. Split commits by verifiable feature, including its focused tests; do not bundle fare finalization, receipt collection, early dropoff and breakdown into one feature commit. Explain dependencies/merge order.
 - Prepare and test changes for user review. Design/plan approval does not authorize commits. Commit, push, merge, amend, or squash only when explicitly authorized for that work.
@@ -91,7 +94,7 @@
 - BE owns typed GraphQL configuration fields, internal setting keys, defaults, and validation. Missing rows use defaults; invalid values/database errors fail visibly. Admin writes require authorization and a transaction; new policy never rewrites posted prices/schedules.
 - Maintain `docs/system-settings-catalog.md` as the handoff checklist for implemented and planned server-owned configuration; update it when a feature introduces or consumes a setting.
 - Rest stops are optional itinerary milestones, not an exclusive pickup/dropoff list. Automatic approval applies to every otherwise-eligible booking; manual approval lets the driver preview and decide. Drivers remain responsible for safe/legal stopping.
-- Validate all rest stops against the fixed, owner-bound A-B baseline and server policy. Use the actual route through stops for ETA; preserve selected departures and reject invalid schedules instead of silently shifting times. Do not add itinerary content after publication.
+- Validate all rest stops against the fixed, owner-bound A-B baseline and server policy. A configured distance of 0 disables the corridor. Use the actual route through stops for ETA; preserve selected departures and reject invalid schedules instead of silently shifting times. Do not add itinerary content after publication.
 - Show scheduled rests affecting the passenger's segment with arrival/departure times. Saved ETA includes waits exactly once; it is an estimate, not a guaranteed real arrival. Consult the master context for limits, formulas, and the distinction between planned rests and passenger stops.
 - Booking preview segment geometry is cut from saved route legs using matched leg IDs/fractions; full published route viewing is allowed. Live vehicle tracking remains separate.
 - trip_route_legs stores travel metadata and does not replace booking_segments or reservation state. Do not claim along-route booking/matching is complete merely because rest-stop creation or display works.
@@ -226,7 +229,25 @@
 
 - Admins manage conduct rules by creating, editing, deactivating and reactivating codes. Preserve historical decisions and correct points only by a reasoned reversal. Conversation reports use a single admin claim, private handling notes and a published result in the reporter's inbox. Keep enforcement separate.
 
-- Rank eligible meeting pairs within a trip by combined Goong bike access distance. Show both paths as references, with walking time estimated at 75 m/min. Never use vehicle duration or estimated walking time to deny booking. Label straight-line fallback explicitly and preserve confirmed endpoints.
-- New trips default to along-route meeting points without intermediate stops and published stops only with intermediate stops. Drivers may override either default. Search uses the saved policy, with unchanged interval cost sharing.
+- Filter vehicle classes and offered seats in SQL before the bounded search scan. Preserve ordered, radius- and time-qualified alternatives through interval capacity and priority checks. Schedule one pair per trip per round. Choose each trip's shortest fully measured combined Goong bike access, keeping geographic order for ties or unavailable routes.
+- Rank trips by both-end proximity tier, absolute pickup-time deviation, then complete access distance before applying the admin result limit. Use geographic fallback after measured routes within the same tier and deviation. Mobile mirrors this order. Preserve confirmed endpoints, label straight-line fallback and estimate walking at 75 m/min; never deny booking based on estimated access time.
+- Only the default search radius, pickup time window, best-match radius and trip result limit are editable matching settings. Keep technical limits in Backend/src/core/route-matching.config.ts, including the 5 km ceiling.
+- Along-route search may sample neighboring projections on saved edges within the search radius. Share successful directed access routes briefly across search and preview, never availability, prices or booking decisions.
+- New trip and template submissions derive meeting policy from intermediate stops. Without stops use along-route matching. Otherwise allow both pickup and dropoff at every intermediate stop, pickup at origin and dropoff at destination. Preserve published trips. Search uses the saved policy, with unchanged interval cost sharing.
 
 - Pickup surcharge is a server-configured whole-VND amount per booking with verified boarding. Show and snapshot it at booking; credit it in full to the driver after fees and discounts.
+
+- Use “điểm dừng” consistently for planned intermediate stops in Vietnamese UI and server messages. Preserve user-entered place names.
+- Route each ordered trip with intermediate stops in one Goong Directions request. Cache complete validated legs by exact ordered coordinates and vehicle for 24 hours, independently of scheduling.
+
+- Pickup access warnings are advisory. A new passenger booking must honor the submitted whole-VND estimate or require a fresh preview. Preserve exact retries and legacy clients.
+
+- Recover uncertain passenger bookings by authenticated owner and client request UUID only. Never resubmit automatically.
+
+## Planned meeting choices and stop handling
+
+- Group published-stop options by dated trip. Show one eligible pair per distinct suggested pickup with its interval seats, fare and door-to-door time. Expand up to N for a single trip and initially show one per group for multiple trips. Rank pairs within a trip by reachability, total access distance, overall duration and pickup time deviation. Allow editing both ends in results and booking review. Show N distinct suggestions per end including the current choice, with “Xem tất cả điểm hợp lệ” beyond N. Never silently replace a choice. Zero-wait intermediate stops require one verified driver action if empty. Otherwise process alighting before boarding and close after all obligations resolve without a separate departure tap. Positive waits retain arrival and departure. Admin controls meetingStopSuggestionLimit (integer 1–6, default 3) in system_settings under trip.search_meeting_stop_suggestion_limit. It limits initial suggestions per end only.
+
+- Search map previews reuse saved driver geometry, ordered passenger segments and available access paths. Never request Directions for display.
+
+- Only the owner template list populates schedulePoints from saved stops by sequence. Never derive arrival from rounded duration.

@@ -94,6 +94,25 @@ describe("atomic recurring confirmation", () => {
     };
     return { service, manager, publication, lifecycle, input, template };
   }
+  it("returns saved times in route order only for owned templates", async () => {
+    const { service, template } = setup();
+    const names = ["A","B","C","D","E","F","G"].map(stopName => ({stopName}));
+    Object.assign(template.prepared.input, {origin:names[0],waypoints:names.slice(1,6),destination:names[6]});
+    const stops = ["30:00","38:00","49:00","54:00","59:00","08:00","15:34"].map((time,sequenceOrder)=>({
+      sequenceOrder, plannedArrivalTime:"2026-12-25T0"+(sequenceOrder < 5 ? 0 : 1)+":"+time+"Z"
+    }));
+    template.prepared.schedule = { stops: [...stops].reverse(), totalDurationMinutes:46 };
+    const find = jest.fn().mockResolvedValue([template, {...template,prepared:{...template.prepared,schedule:null}}, {...template,prepared:{...template.prepared,schedule:{stops:stops.map(()=>stops[0])}}}]);
+    const query = jest.fn().mockResolvedValue([]);
+    Object.assign(service["db"], {getRepository:()=>({find}),query});
+    const [saved, missing, invalid] = await service.list("d");
+    expect(find).toHaveBeenCalledWith(expect.objectContaining({where:expect.objectContaining({ownerId:"d"})}));
+    expect(query).toHaveBeenCalledTimes(1);
+    expect(saved.schedulePoints?.map(p=>p.stopName)).toEqual(names.map(p=>p.stopName));
+    expect(saved.schedulePoints?.[6].plannedArrivalTime).toEqual(new Date(stops[6].plannedArrivalTime));
+    expect(missing.schedulePoints).toBeUndefined();
+    expect(invalid.schedulePoints).toBeUndefined();
+  });
   it('blocks the whole batch below its estimated fee and accepts the same request after top-up', async () => {
     const { service, manager, publication, input } = setup(undefined, '19999');
     const blocked = await service.publishRecurringBatch('d', input);

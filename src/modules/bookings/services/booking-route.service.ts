@@ -25,7 +25,7 @@ export class BookingRouteService {
     pickup: RouteCandidatePosition & { stopId?: string; meetingLabel?: string };
     dropoff: RouteCandidatePosition & { stopId?: string; meetingLabel?: string }; spans: LegSpan[];
   }> {
-    const radius = Math.min((await this.settings.getAppSettings(manager)).maxSearchRadiusMeters, 5000);
+    const radius = (await this.settings.getAppSettings(manager)).maxSearchRadiusMeters;
     const pickupRequest = { key: 'pickup', legId: input.pickupTripLegId, hint: input.pickupFraction, ...input.pickup };
     const dropoffRequest = { key: 'dropoff', legId: input.dropoffTripLegId, hint: input.dropoffFraction, ...input.dropoff };
     const published = policy === BookingPointPolicy.PUBLISHED_STOPS_V1;
@@ -33,10 +33,10 @@ export class BookingRouteService {
       manager, input.tripId, [pickupRequest, dropoffRequest], radius,
     );
     const pickup = published
-      ? await resolvePublishedStop(manager, input.tripId, pickupRequest, 'pickup', 1)
+      ? await resolvePublishedStop(manager, input.tripId, pickupRequest, 'pickup', radius)
       : positions?.get('pickup');
     const dropoff = published
-      ? await resolvePublishedStop(manager, input.tripId, dropoffRequest, 'dropoff', 1)
+      ? await resolvePublishedStop(manager, input.tripId, dropoffRequest, 'dropoff', radius)
       : positions?.get('dropoff');
     if(!pickup || !dropoff) throw new BadRequestException('Điểm đón hoặc trả không còn khớp tuyến đã chọn.');
     const legs: Array<{id: string; sequence_order: number}> = await manager.query(

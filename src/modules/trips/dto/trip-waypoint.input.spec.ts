@@ -3,7 +3,7 @@ import { validate } from "class-validator";
 import { TripWaypointInput } from "./trip-waypoint.input";
 import { PreviewTripRouteInput } from "./preview-trip-route.input";
 const address = {
-  stopName: "Điểm nghỉ",
+  stopName: "Điểm dừng",
   stopAddress: "Đường A",
   latitude: 10,
   longitude: 106,

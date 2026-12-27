@@ -9,7 +9,7 @@ export class RouteProximityService {
   private validate(line: LineString, limit: number) {
     if (
       !Number.isInteger(limit) ||
-      limit < 100 ||
+      (limit !== 0 && limit < 100) ||
       limit > 5000 ||
       line?.type !== 'LineString' ||
       !Array.isArray(line.coordinates) ||
@@ -26,10 +26,11 @@ export class RouteProximityService {
         (p) => p[0] === line.coordinates[0][0] && p[1] === line.coordinates[0][1],
       )
     )
-      throw new BadRequestException('Tuyến tham chiếu hoặc giới hạn điểm nghỉ không hợp lệ.');
+      throw new BadRequestException('Tuyến tham chiếu hoặc giới hạn điểm dừng không hợp lệ.');
   }
   async buildAllowedArea(line: LineString, limitMeters: number): Promise<string> {
     this.validate(line, limitMeters);
+    if (limitMeters === 0) return '';
     try {
       // geography tính bằng mét; geometry/độ hoặc line-width pixel không biểu diễn vùng 1 km.
       const [row] = await this.db.query(
@@ -40,7 +41,7 @@ export class RouteProximityService {
         throw new Error('invalid area');
       return JSON.stringify({ type: 'Feature', properties: {}, geometry: row.geometry });
     } catch {
-      throw new ServiceUnavailableException('Không thể tải vùng chọn điểm nghỉ. Vui lòng thử lại.');
+      throw new ServiceUnavailableException('Không thể tải vùng chọn điểm dừng. Vui lòng thử lại.');
     }
   }
   async validateWaypoints(
@@ -61,8 +62,8 @@ export class RouteProximityService {
           Math.abs(p.longitude) > 180,
       )
     )
-      throw new BadRequestException('Vị trí điểm nghỉ không hợp lệ.');
-    if (!points.length) return;
+      throw new BadRequestException('Vị trí điểm dừng không hợp lệ.');
+    if (!points.length || limitMeters === 0) return;
     let rows: { index: number; distance: number; valid: boolean }[];
     try {
       // Kiểm tra cả danh sách trong một query, luôn đo tới tuyến GỐC, không tới chặng đã vòng.
@@ -75,7 +76,7 @@ export class RouteProximityService {
       );
     } catch {
       throw new ServiceUnavailableException(
-        'Không thể kiểm tra khoảng cách điểm nghỉ. Vui lòng thử lại.',
+        'Không thể kiểm tra khoảng cách điểm dừng. Vui lòng thử lại.',
       );
     }
     if (
@@ -83,7 +84,7 @@ export class RouteProximityService {
       rows.some((r) => !Number.isFinite(Number(r.distance)) || typeof r.valid !== 'boolean')
     )
       throw new ServiceUnavailableException(
-        'Không thể kiểm tra khoảng cách điểm nghỉ. Vui lòng thử lại.',
+        'Không thể kiểm tra khoảng cách điểm dừng. Vui lòng thử lại.',
       );
     const invalid = rows.find((r) => !r.valid);
     if (invalid)

@@ -1,3 +1,4 @@
+import { MATCHING } from '../../core/route-matching.config';
 import { BadRequestException } from "@nestjs/common";
 export const SETTINGS_REGISTRY = {
   recurringPassengerPriorityMinutes: {key: 'recurring.passenger_priority_minutes',defaultValue:360,min:1,max:2147483647,integer:true},
@@ -81,6 +82,8 @@ export const SETTINGS_REGISTRY = {
     max: 360,
     integer: true,
   },
+  meetingStopSuggestionLimit: { key: "trip.search_meeting_stop_suggestion_limit", defaultValue: 3, min: 1, max: 6, integer: true },
+  searchTripLimit: { key: "trip.search_trip_limit", defaultValue: 100, min: 1, max: 100, integer: true },
   bestMatchRadiusMeters: {
     key: "trip.search_best_match_radius_meters",
     defaultValue: 2000,
@@ -197,7 +200,7 @@ export function resolveSettings(
   rows: readonly { settingKey: string; settingValue: string }[],
 ): EffectiveSettings {
   const values = new Map(rows.map((row) => [row.settingKey, row.settingValue]));
-  const result = { maxSearchRadiusMeters: 5000 } as EffectiveSettings;
+  const result = { maxSearchRadiusMeters: MATCHING.maxSearchRadiusMeters } as EffectiveSettings;
   for (const field of SETTING_FIELDS) {
     if (field === 'recurringDriverCheckLocalTime') {
       const raw = values.get(SETTINGS_REGISTRY[field].key);
@@ -218,7 +221,7 @@ export function resolveSettings(
           : NaN;
     if (
       !Number.isFinite(value) ||
-      value < rule.min ||
+      (value < rule.min && !(field === "maxWaypointDistanceMeters" && value === 0)) ||
       value > rule.max ||
       (rule.integer && !Number.isInteger(value)) ||
       (field === "repeatPassengerDiscountMaxPercent" && value % 5 !== 0) ||

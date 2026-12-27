@@ -2,7 +2,17 @@ import { Field, ID, Int, ObjectType, registerEnumType } from "@nestjs/graphql";
 import { PublicationMode } from '../recurring-work.types';
 registerEnumType(PublicationMode,{name:'RecurringPublicationMode'});
 @ObjectType()
+export class RecurringSchedulePoint {
+  @Field(() => Int) sequenceOrder: number;
+  @Field() stopName: string;
+  @Field(() => String, { nullable: true }) stopAddress?: string;
+  @Field(() => Date, { nullable: true }) plannedArrivalTime?: Date;
+  @Field(() => Date, { nullable: true }) plannedDepartureTime?: Date;
+}
+
+@ObjectType()
 export class RecurringTemplateView {
+  @Field(() => [RecurringSchedulePoint], { nullable: true }) schedulePoints?: RecurringSchedulePoint[];
   @Field(() => [String], { nullable: true }) restStopNames?: string[];
   @Field(() => Int, { nullable: true }) estimatedDurationMinutes?: number;
   @Field(() => Int, { nullable: true }) approvedEnrollmentCount?: number;

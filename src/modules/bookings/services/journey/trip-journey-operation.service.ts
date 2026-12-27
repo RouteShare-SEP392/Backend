@@ -1,3 +1,4 @@
+import { passZeroWait } from './zero-wait';
 import {
   ConflictException,
   Injectable,
@@ -72,6 +73,12 @@ export class TripJourneyOperationService {
         next.routeMeters,
       );
       const [{ now }] = await m.query("SELECT clock_timestamp() AS now");
+      if (next.waitSeconds === 0) {
+        if (next.pendingPickup) throw new ConflictException("Còn yêu cầu đón khách chờ duyệt tại điểm này.");
+        if (depart && !next.restArrivedAt) throw new ConflictException("Chưa xác nhận đến điểm dừng.");
+        await passZeroWait(m, tripId, actor, next, now);
+        return;
+      }
       if (
         depart &&
         (!next.restArrivedAt ||
@@ -79,7 +86,7 @@ export class TripJourneyOperationService {
             new Date(next.restArrivedAt).getTime() +
               (next.waitSeconds ?? 0) * 1000)
       )
-        throw new ConflictException("Chưa hết thời gian nghỉ đã đăng.");
+        throw new ConflictException("Chưa hết thời gian dừng đã đăng.");
       await m.query(
         "INSERT INTO trip_operation_events(trip_id,stop_id,event_type,occurred_at,created_by) VALUES($1,$2,$3,$4,$5)",
         [tripId, stopId, type, now, actor],
@@ -109,7 +116,7 @@ export class TripJourneyOperationService {
       )[0];
       if (!next || next.type !== "DESTINATION")
         throw new ConflictException(
-          "Cần hoàn tất các điểm đón/trả/nghỉ trước.",
+          "Cần hoàn tất các điểm đón/trả/dừng trước.",
         );
       const unresolved = await m.query(
         `SELECT b.id FROM bookings b WHERE b.trip_id=$1 AND b.status='CONFIRMED' AND NOT EXISTS(SELECT 1 FROM booking_stop_events e WHERE e.booking_id=b.id AND event_type='ALIGHT')`,

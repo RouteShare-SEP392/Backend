@@ -58,3 +58,16 @@ describe('BookingQueryService', () => {
     expect(query).not.toHaveBeenCalled();
   });
 });
+
+it('returns only the authenticated passenger booking id, never a foreign request', async () => {
+  const id = 'b7ddc675-14a0-49c7-8366-1fedae486d10';
+  const query = jest.fn(async (_sql:string, [owner, request]:string[]) =>
+    owner === 'alice' && request === id ? [{id:'saved'}] : []);
+  const service = new BookingQueryService({query} as never);
+  expect(await service.myBookingIdByRequest('alice',id)).toBe('saved');
+  expect(await service.myBookingIdByRequest('bob',id)).toBeNull();
+  expect(await service.myBookingIdByRequest('alice',id.replace('10','11'))).toBeNull();
+  await expect(service.myBookingIdByRequest('alice','bad')).rejects.toThrow(BadRequestException);
+  expect(query).toHaveBeenCalledTimes(3);
+  expect(query.mock.calls[0][0]).toMatch(/passenger_id\s*=\s*\$1 AND client_request_id\s*=\s*\$2/i);
+});

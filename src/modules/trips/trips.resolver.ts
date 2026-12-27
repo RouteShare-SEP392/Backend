@@ -42,7 +42,7 @@ export class TripsResolver {
   }
 
   @Query(() => TripRoutePreview, {
-    description: 'Xem tuyến và lịch dự kiến qua các điểm dừng nghỉ',
+    description: 'Xem tuyến và lịch dự kiến qua các điểm dừng',
   })
   @UseGuards(GqlJwtGuard)
   previewTripRoute(@CurrentUser('id') userId: string, @Args('input') input: PreviewTripRouteInput) {

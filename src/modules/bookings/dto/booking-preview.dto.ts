@@ -11,6 +11,8 @@ export class BookingWalletQuoteDto {
 
 @ObjectType()
 export class BookingStopOptionDto {
+  @Field(() => Int,{nullable:true}) pickupAccessSeconds?: number;
+  @Field(() => Int,{nullable:true}) dropoffAccessSeconds?: number;
   @Field(() => ID) pickupStopId: string;
   @Field(() => ID) dropoffStopId: string;
   @Field(() => ID) pickupTripLegId: string;
@@ -26,6 +28,7 @@ export class BookingStopOptionDto {
 
 @ObjectType()
 export class BookingPreviewDto {
+  @Field(() => Int, {nullable:true}) meetingStopSuggestionLimit?: number;
   @Field(() => WalkingRoute, { nullable: true }) pickupWalk?: WalkingRoute;
   @Field(() => WalkingRoute, { nullable: true }) dropoffWalk?: WalkingRoute;
   @Field(() => [BookingStopOptionDto], { nullable: true })
@@ -66,4 +69,10 @@ export class BookingPreviewDto {
   @Field(() => String) estimatedTotalAmount: string;
   @Field(() => String) originalEstimatedTotalAmount: string;
   @Field(() => Int) repeatPassengerDiscountPercent: number;
+}
+
+@ObjectType()
+export class BookingStopChoicesDto {
+  @Field(() => Int) meetingStopSuggestionLimit: number;
+  @Field(() => [BookingStopOptionDto]) stopOptions: BookingStopOptionDto[];
 }

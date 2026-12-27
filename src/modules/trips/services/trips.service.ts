@@ -1,3 +1,4 @@
+import { withMeetingPolicy } from './publication/meeting-policy';
 import { DRIVER_RECEIPT_BOOKINGS, DRIVER_RECEIPT_TOTALS } from "../../bookings/engines/driver-receipt-totals";
 import { TripLifecycleSchedulerService } from "./lifecycle/trip-lifecycle-scheduler.service";
 import { attachRecurringTripTags } from './recurring/recurring-trip-tags';
@@ -29,7 +30,7 @@ export class TripsService {
     private readonly lifecycle?: TripLifecycleSchedulerService,
   ) {}
   async createTrip(driverId: string, input: CreateTripInput): Promise<Trip> {
-    const prepared = await this.publication.prepare(driverId, input);
+    const prepared = await this.publication.prepare(driverId, withMeetingPolicy(input));
     let trip: Trip;
     try {
       trip = await this.dataSource.transaction((manager) =>
@@ -45,7 +46,7 @@ export class TripsService {
     return trip;
   }
   async prepareTripForConfirmation(driverId: string, input: CreateTripInput) {
-    const prepared = await this.publication.prepare(driverId, input);
+    const prepared = await this.publication.prepare(driverId, withMeetingPolicy(input));
     await this.dataSource.transaction((manager) =>
       this.publication.assertReady(manager, driverId, prepared),
     );

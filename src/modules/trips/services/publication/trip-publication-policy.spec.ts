@@ -154,4 +154,13 @@ it("allows legacy templates under wider policy but requires baseline reconfirmat
   await expect(
     f.service.assertReady(f.manager as never, "d", saved),
   ).rejects.toThrow("xác nhận lại tuyến gốc");
+  f.setPolicy({ maxWaypointDistanceMeters: 0 });
+  await expect(
+    f.service.assertReady(f.manager as never, "d", saved),
+  ).resolves.toBeDefined();
+  const unrestricted = { ...saved, settings: { ...saved.settings, maxWaypointDistanceMeters: 0 } };
+  f.setPolicy({ maxWaypointDistanceMeters: 5000 });
+  await expect(
+    f.service.assertReady(f.manager as never, "d", unrestricted),
+  ).rejects.toThrow("xác nhận lại tuyến gốc");
 });

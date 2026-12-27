@@ -267,6 +267,10 @@ describe("BookingCommandService.confirm", () => {
         pending as never,
         positions as never,
       );
+      await expect(service.confirm("p1", "winner")).rejects.toThrow("Chỉ tài xế");
+      await expect(service.confirm("other", "winner")).rejects.toThrow("Không tìm thấy");
+      expect(booking.status).toBe("PENDING");
+      expect(queue.persistForBoth).not.toHaveBeenCalled();
       await service.confirm("driver", "winner");
       expect(positions.assertCanApprove).toHaveBeenCalledTimes(
         tripStatus === "IN_PROGRESS" ? 1 : 0,

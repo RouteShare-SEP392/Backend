@@ -1,4 +1,5 @@
 import { openBookingChat } from '../../chat/services/booking-chat-lifecycle';
+import { assertAccountOpen, assertTripAcceptsPassengers } from '../../account-locks/account-lock-gate';
 import { assertConductAllowed } from '../../conduct/conduct-gate';
 import { assertPassengerScheduleAvailable } from "./passenger-schedule";
 import { assertRecurringBookingAuthority, finalizeRecurringBookingAuthority, sameRecurringSpans } from './recurring/recurring-booking-authority';
@@ -63,6 +64,8 @@ export class BookingWriterService {
             booking: matchBookingRequest(committed, fingerprint),
             notices: [],
           };
+        await assertAccountOpen(manager, passengerId);
+        await assertTripAcceptsPassengers(manager, trip.driverId);
         await assertConductAllowed(manager, passengerId, 'PASSENGER');
         if (trip.driverId === passengerId)
           throw new BadRequestException(
@@ -93,7 +96,7 @@ export class BookingWriterService {
           throw new ConflictException(
             "Giờ đón đã thay đổi. Vui lòng xem lại chặng đi và xác nhận giờ đón mới.",
           );
-        if (route.pickup.plannedAt <= new Date(now))
+        if (route.pickup.plannedAt <= new Date(now) || input.acceptedPickupTime <= new Date(now))
           throw new ConflictException("Đã qua thời gian đón dự kiến.");
         const confirmed = await confirmedSegments(manager, trip.id);
         const rights=(await readRecurringPriority(manager,[trip.id])).get(trip.id)?.rights??[];
@@ -126,6 +129,9 @@ export class BookingWriterService {
         const { estimatedTotalAmount: estimate, estimatedFareDetails } = estimateFareDetails(
           originalEstimate, discountRate, trip.platformFeePercentSnapshot ?? '10', pickupSurchargeVnd,
         );
+        if (input.acceptedEstimatedTotalVnd != null && input.acceptedEstimatedTotalVnd !== Number(estimate)) {
+          throw new ConflictException('Tổng dự kiến đã thay đổi. Vui lòng xem lại và xác nhận giá mới.');
+        }
         let walletMaximum: bigint | undefined;
         if (input.walletQuoteReference) {
           const quote = authority.kind === 'ORDINARY' && await this.walletQuotes?.quote(manager, {
@@ -275,6 +281,8 @@ export class BookingWriterService {
     const [{now}]=await manager.query('SELECT clock_timestamp() AS now');
     if(!trip || trip.status!==TripStatus.PUBLISHED || booking.status!==BookingStatus.PENDING || !booking.expiresAt || booking.expiresAt<=new Date(now))
       throw new ConflictException('Yêu cầu không còn đủ điều kiện xác nhận định kỳ.');
+    await assertAccountOpen(manager, passengerId);
+    await assertTripAcceptsPassengers(manager, trip.driverId);
     const route=await this.routes.resolve({tripId:trip.id,pickup:{longitude:booking.pickupLocation.coordinates[0],latitude:booking.pickupLocation.coordinates[1]},
       dropoff:{longitude:booking.dropoffLocation.coordinates[0],latitude:booking.dropoffLocation.coordinates[1]},pickupTripLegId:booking.pickupTripLegId,
       dropoffTripLegId:booking.dropoffTripLegId,pickupFraction:booking.pickupFraction,dropoffFraction:booking.dropoffFraction},manager);

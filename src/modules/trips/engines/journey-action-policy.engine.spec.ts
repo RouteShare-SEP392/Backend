@@ -53,7 +53,7 @@ it("blocks stale, inaccurate or wrong-occurrence GPS", () => {
 
 it.each([
   ["PICKUP", "điểm đón", "ARRIVE_PICKUP"],
-  ["REST", "điểm nghỉ", "ARRIVE_REST"],
+  ["REST", "điểm dừng", "ARRIVE_REST"],
 ])(
   "requires a nearby confirmation at %s and warns if the driver passes it",
   (type, label, action) => {
@@ -99,4 +99,10 @@ it("only enables continuing after arrival and the full scheduled rest", () => {
       departure,
     ).allowedActions,
   ).toEqual(["DEPART_REST"]);
+});
+
+it("does not pass a zero-wait stop with an unresolved pickup request",()=>{
+ const rest={...next,type:"REST",pendingPickup:true,waitSeconds:0};
+ expect(journeyActionPolicy(rest,point,policy,now).allowedActions).toEqual([]);
+ expect(journeyActionPolicy({...rest,pendingPickup:false},point,policy,now).allowedActions).toEqual(["ARRIVE_REST"]);
 });

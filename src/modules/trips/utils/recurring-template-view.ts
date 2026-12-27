@@ -33,3 +33,26 @@ export function recurringTemplateRevision(
     maxWaypointDistanceMeters: prepared.settings.maxWaypointDistanceMeters,
   };
 }
+
+function savedTime(value: unknown) {
+  if (!(value instanceof Date) && typeof value !== "string") return;
+  const date = new Date(value);
+  return Number.isFinite(date.getTime()) ? date : undefined;
+}
+
+export function recurringSchedulePoints({ input, schedule }: PreparedTrip) {
+  const places = [input.origin, ...(input.waypoints ?? []), input.destination];
+  if (!Array.isArray(schedule?.stops) || schedule.stops.length !== places.length) return;
+  const byOrder = new Map(schedule.stops.map(stop => [stop?.sequenceOrder, stop]));
+  if (!places.every((_, index) => byOrder.has(index))) return;
+  return places.map(({ stopName, stopAddress }, sequenceOrder) => {
+    const stop = byOrder.get(sequenceOrder);
+    return {
+      sequenceOrder,
+      stopName,
+      stopAddress,
+      plannedArrivalTime: savedTime(stop?.plannedArrivalTime),
+      plannedDepartureTime: savedTime(stop?.plannedDepartureTime),
+    };
+  });
+}

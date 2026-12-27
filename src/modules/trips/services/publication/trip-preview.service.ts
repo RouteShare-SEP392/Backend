@@ -22,9 +22,9 @@ export class TripPreviewService {
         ? waypoints.map(() => undefined)
         : input.waypointDepartures?.map((d) => (d === null ? undefined : d));
     if (!departures || departures.length !== waypoints.length)
-      throw new BadRequestException('Số giờ rời phải khớp số điểm dừng nghỉ.');
+      throw new BadRequestException('Số giờ rời phải khớp số điểm dừng.');
     if (waypoints.length && !input.baselineRouteId)
-      throw new BadRequestException('Vui lòng xác nhận tuyến trước khi thêm điểm nghỉ.');
+      throw new BadRequestException('Vui lòng xác nhận tuyến trước khi thêm điểm dừng.');
     const reference = input.baselineRouteId
       ? await this.baseline.resolve(userId, input.baselineRouteId, input.origin, input.destination)
       : null;

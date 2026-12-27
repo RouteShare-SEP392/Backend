@@ -80,7 +80,7 @@ export class CreateTripInput {
   })
   @ValidateIf((_, v) => v !== undefined)
   @IsArray({ message: 'Danh sách điểm dừng không hợp lệ.' })
-  @ArrayMaxSize(5, { message: 'Tối đa 5 điểm dừng nghỉ.' })
+  @ArrayMaxSize(5, { message: 'Tối đa 5 điểm dừng.' })
   @ValidateNested({ each: true })
   @Type(() => TripWaypointInput)
   waypoints?: TripWaypointInput[];

@@ -53,7 +53,14 @@ const RECORD_SOURCES = {
     UNION ALL
     SELECT concat('conduct:', c.id),c.id::text,coalesce(a.full_name,''),'CONDUCT_DECISION',
     NULL::text,CASE WHEN c.reverses IS NULL THEN 'RECORDED' ELSE 'REVERSED' END,c.created_at
-    FROM conduct_decisions c LEFT JOIN users a ON a.id=c.admin_id`,
+    FROM conduct_decisions c LEFT JOIN users a ON a.id=c.admin_id
+    UNION ALL
+    SELECT concat('account-lock:',l.id,':',e.kind),l.user_id::text,coalesce(a.full_name,''),'ACCOUNT_LOCK',
+    NULL::text,concat(e.kind,' · ',e.reason),e.occurred_at
+    FROM account_locks l
+    CROSS JOIN LATERAL (VALUES ('REQUESTED',l.requested_by,l.requested_at,l.reason),
+      (CASE WHEN l.state='CANCELLED' THEN 'CANCELLED' ELSE 'UNLOCKED' END,l.ended_by,l.ended_at,l.end_reason)) e(kind,actor_id,occurred_at,reason)
+    LEFT JOIN users a ON a.id=e.actor_id WHERE e.occurred_at IS NOT NULL`,
   reviews: `SELECT r.id,b.booking_code AS reference,u.full_name AS subject,r.role::text AS status,
     NULL::text AS amount,concat(r.rating,'/5 · ',coalesce(r.comment,'')) AS detail,r.created_at AS "createdAt",b.trip_id AS "tripId"
     FROM reviews r JOIN bookings b ON b.id=r.booking_id JOIN users u ON u.id=r.reviewer_id`,

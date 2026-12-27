@@ -2,6 +2,31 @@
 # THIS FILE WAS AUTOMATICALLY GENERATED (DO NOT MODIFY)
 # ------------------------------------------------------
 
+type AccountLock {
+  endReason: String
+  endedAt: DateTime
+  endedByName: String
+  id: ID!
+  lockedAt: DateTime
+  reason: String!
+  requestedAt: DateTime!
+  requestedByName: String
+  state: AccountLockState!
+}
+
+type AccountLockObligations {
+  driverTrips: Int!
+  passengerBookings: Int!
+  unsettledPayments: Int!
+}
+
+enum AccountLockState {
+  CANCELLED
+  LOCKED
+  PENDING
+  UNLOCKED
+}
+
 type ActiveMilestone {
   appointment: DateTime
   arrivedAt: DateTime
@@ -19,6 +44,7 @@ type ActiveMilestone {
   routeMeters: Float!
   seats: Int
   type: String!
+  zeroWait: Boolean
 }
 
 type ActivePosition {
@@ -454,6 +480,7 @@ type AppSettings {
   maxSearchRadiusMeters: Int!
   maxStopWaitMinutes: Int!
   maxWaypointDistanceMeters: Int!
+  meetingStopSuggestionLimit: Int!
   minCostPerKm: Float!
   minDepartureLeadMinutes: Int!
   platformFeePercent: Float!
@@ -462,6 +489,7 @@ type AppSettings {
   recurringDriverReminderLeadMinutes: Int!
   recurringPassengerPriorityMinutes: Int!
   repeatPassengerDiscountMaxPercent: Int!
+  searchTripLimit: Int!
   tripEditCutoffMinutes: Int!
   tripScheduleChangeToleranceMinutes: Int!
   walletMinPublicationBalanceVnd: Int!
@@ -787,6 +815,7 @@ type BookingPreviewDto {
   dropoffWalk: WalkingRoute
   estimatedFareDetails: EstimatedFareDetails
   estimatedTotalAmount: String!
+  meetingStopSuggestionLimit: Int
   originalEstimatedTotalAmount: String!
   pickupFraction: String!
   pickupLabel: String!
@@ -816,8 +845,10 @@ type BookingPreviewDto {
 input BookingPreviewInput {
   dropoff: LatLngInput!
   dropoffLabel: String!
+  expandedSearch: Boolean
   pickup: LatLngInput!
   pickupLabel: String!
+  requestedAt: DateTime
   searchPassage: BookingSearchPassageInput
   seatsBooked: Int!
   tripId: ID!
@@ -861,12 +892,19 @@ enum BookingStatus {
   REJECTED
 }
 
+type BookingStopChoicesDto {
+  meetingStopSuggestionLimit: Int!
+  stopOptions: [BookingStopOptionDto!]!
+}
+
 type BookingStopOptionDto {
   availableSeatsOnSegment: Int!
+  dropoffAccessSeconds: Int
   dropoffFraction: String!
   dropoffMeetingLabel: String!
   dropoffStopId: ID!
   dropoffTripLegId: ID!
+  pickupAccessSeconds: Int
   pickupFraction: String!
   pickupMeetingLabel: String!
   pickupStopId: ID!
@@ -1032,6 +1070,7 @@ type ConductTopic {
 }
 
 input CreateBookingInput {
+  acceptedEstimatedTotalVnd: Int
   acceptedPickupSurchargeVnd: Int
   acceptedPickupTime: DateTime!
   acceptedRepeatPassengerDiscountPercent: Int
@@ -1222,6 +1261,11 @@ type EarlyDropoffQuoteDto {
   walletDriverCreditVnd: String
 }
 
+input EndAccountLockInput {
+  lockId: ID!
+  reason: String!
+}
+
 input EnrollmentMutationInput {
   clientRequestId: String!
   enrollmentId: ID!
@@ -1369,6 +1413,8 @@ type Mutation {
   adminConfirmDriverFeeTopup(bankReference: String!, id: ID!, receivedAmount: String!): ID!
   adminDeductConduct(input: DeductConductInput!): ID!
   adminDeductSupportCaseConduct(caseId: ID!, code: String!, expectedVersion: Int, reason: String!): ID!
+  adminEndAccountLock(input: EndAccountLockInput!): AccountLock!
+  adminRequestAccountLock(input: RequestAccountLockInput!): AccountLock!
   adminReverseConduct(decisionId: ID!, reason: String!): ID!
 
   """Dành cho Admin: Phê duyệt hoặc từ chối giấy tờ xác thực tài xế"""
@@ -1522,6 +1568,14 @@ type Mutation {
   verifyPhone(otp: String!, phone: String!): User!
 }
 
+type MyAccountLock {
+  id: ID!
+  lockedAt: DateTime
+  reason: String!
+  requestedAt: DateTime!
+  state: AccountLockState!
+}
+
 type NotificationPage {
   endCursor: String
   hasNextPage: Boolean!
@@ -1602,6 +1656,8 @@ input PublishRecurringBatchInput {
 type Query {
   activeTrip(bookingId: ID, tripId: ID!): ActiveTripView!
   adminAccountConduct(page: Int! = 1, role: ConductAccountRole!, userId: ID!): ConductHistory!
+  adminAccountLockObligations(userId: ID!): AccountLockObligations!
+  adminAccountLocks(userId: ID!): [AccountLock!]!
   adminBookingIncidentReport(messageBefore: ID, reportId: ID!): BookingIncidentReportDetail!
   adminBookingIncidentReports(before: ID, first: Int! = 20): [AdminIncidentReport!]!
   adminBookingRevenue(page: Int!, tripId: ID!): [AdminBookingRevenue!]!
@@ -1654,6 +1710,7 @@ type Query {
   bookingChatHistory(after: String, before: String, bookingId: ID!, first: Int! = 20): BookingChatHistory!
   bookingPreview(input: BookingPreviewInput!): BookingPreviewDto!
   bookingReviewState(bookingId: ID!): ReviewOpportunity!
+  bookingStopChoices(input: BookingPreviewInput!): BookingStopChoicesDto!
   bookingTransferStatus(bookingId: ID!): BookingTransferStatusDto!
   bookingWalletDropoffCredit(bookingId: ID!): String
 
@@ -1673,8 +1730,10 @@ type Query {
 
   """Lấy thông tin tài khoản người dùng hiện tại"""
   me: User!
+  myAccountLock: MyAccountLock
   myActiveRecurringEnrollment(templateId: ID!): RecurringEnrollmentView
   myActiveTrips: [ActiveTripView!]!
+  myBookingIdByRequest(clientRequestId: ID!): ID
   myBookingReceipt(attachment: Boolean! = false, download: Boolean! = false, id: ID!): BookingReceiptDocumentView!
   myBookings(after: String, first: Int! = 20, scope: BookingListScope! = ALL): BookingPage!
   myChatInbox(offset: Int! = 0): [ChatInboxItem!]!
@@ -1714,12 +1773,12 @@ type Query {
   placeDetail(placeId: String!): PlaceResult
   postTripSupportCatalog(bookingId: ID, tripId: ID): SupportCatalog!
 
-  """Chuẩn bị tuyến gốc để chọn điểm nghỉ"""
+  """Chuẩn bị tuyến gốc để chọn điểm dừng"""
   prepareTripBaseline(input: PrepareTripBaselineInput!): TripBaselineView!
   previewRecurringBatch(templateId: ID!): RecurringBatchPreview!
   previewTripChange(input: PreviewTripChangeInput!): TripChangePreview!
 
-  """Xem tuyến và lịch dự kiến qua các điểm dừng nghỉ"""
+  """Xem tuyến và lịch dự kiến qua các điểm dừng"""
   previewTripRoute(input: PreviewTripRouteInput!): TripRoutePreview!
   receivingBanks: [ReceivingBankDto!]!
   recurringEnrollment(enrollmentId: ID!): RecurringEnrollmentView!
@@ -1741,7 +1800,7 @@ type Query {
   searchTripsForPassenger(input: SearchTripsInput!): [TripSearchMatch!]!
   supportAssignableAdmins: [SupportAdmin!]!
 
-  """Lấy tuyến đã xác nhận và giới hạn điểm nghỉ hiện tại"""
+  """Lấy tuyến đã xác nhận và giới hạn điểm dừng hiện tại"""
   tripBaseline(baselineRouteId: ID!): TripBaselineView!
 
   """Chi tiết chuyến đi"""
@@ -2028,6 +2087,14 @@ input RecurringPublicationModeInput {
   templateId: ID!
 }
 
+type RecurringSchedulePoint {
+  plannedArrivalTime: DateTime
+  plannedDepartureTime: DateTime
+  sequenceOrder: Int!
+  stopAddress: String
+  stopName: String!
+}
+
 type RecurringScopeView {
   dropoff: RecurringPointView!
   dropoffLabel: String!
@@ -2127,6 +2194,7 @@ type RecurringTemplateView {
   pendingEnrollmentCount: Int
   publicationMode: RecurringPublicationMode
   restStopNames: [String!]
+  schedulePoints: [RecurringSchedulePoint!]
   version: Int!
   weekdays: [Int!]!
 }
@@ -2200,6 +2268,11 @@ type RepeatPassengerPreference {
   active: Boolean!
   discountPercent: Int!
   passengerId: ID!
+}
+
+input RequestAccountLockInput {
+  reason: String!
+  userId: ID!
 }
 
 input RequestRecurringEnrollmentInput {
@@ -2373,6 +2446,9 @@ input SearchTripsInput {
 
   """Lọc theo loại phương tiện (tùy chọn — v2 UI)"""
   vehicleType: VehicleType
+
+  """Match any of these vehicle types. Ignored if vehicleType is set."""
+  vehicleTypes: [VehicleType!]
 }
 
 input SignInInput {
@@ -2672,16 +2748,21 @@ type TripSearchMatch {
   dropoffFraction: String!
   dropoffLatitude: Float!
   dropoffLongitude: Float!
+  dropoffStopId: ID
   dropoffTripLegId: ID!
   dropoffWalk: WalkingRoute
   estimatedFareDetails: EstimatedFareDetails
   estimatedTotalAmount: String
+  hasMoreStopChoices: Boolean
+  hasStopChoices: Boolean
 
   """Chuyến khớp tốt nhất (gần giờ + gần điểm đón/đến)"""
   isBestMatch: Boolean!
+  meetingStopSuggestionLimit: Int
 
   """Khoảng cách (km) từ điểm đến hành khách đến vị trí trả trên tuyến"""
   nearestDropoffDistanceKm: Float!
+  nearestDropoffLabel: String
 
   """Khoảng cách (km) từ điểm đón hành khách đến vị trí đón trên tuyến"""
   nearestPickupDistanceKm: Float!
@@ -2692,15 +2773,57 @@ type TripSearchMatch {
   pickupFraction: String!
   pickupLatitude: Float!
   pickupLongitude: Float!
+  pickupStopId: ID
   pickupTripLegId: ID!
   pickupWalk: WalkingRoute
   plannedDropoffTime: DateTime!
   plannedPickupTime: DateTime!
   protectedSeatsOnSegment: Int!
   repeatPassengerDiscountPercent: Int
+  segmentPolyline: String
+  suggestedOptions: [TripSearchOption!]
 
   """Chuyến đi PUBLISHED khớp tiêu chí tìm kiếm"""
   trip: Trip!
+}
+
+type TripSearchOption {
+  """Số ghế còn trống nhỏ nhất trên toàn quãng đón–trả này"""
+  availableSeatsOnSegment: Int!
+  dropoffFraction: String!
+  dropoffLatitude: Float!
+  dropoffLongitude: Float!
+  dropoffStopId: ID
+  dropoffTripLegId: ID!
+  dropoffWalk: WalkingRoute
+  estimatedFareDetails: EstimatedFareDetails
+  estimatedTotalAmount: String
+  hasStopChoices: Boolean
+
+  """Chuyến khớp tốt nhất (gần giờ + gần điểm đón/đến)"""
+  isBestMatch: Boolean!
+
+  """Khoảng cách (km) từ điểm đến hành khách đến vị trí trả trên tuyến"""
+  nearestDropoffDistanceKm: Float!
+  nearestDropoffLabel: String
+
+  """Khoảng cách (km) từ điểm đón hành khách đến vị trí đón trên tuyến"""
+  nearestPickupDistanceKm: Float!
+
+  """Nhãn vị trí đón trên tuyến"""
+  nearestPickupLabel: String!
+  originalEstimatedTotalAmount: String
+  pickupFraction: String!
+  pickupLatitude: Float!
+  pickupLongitude: Float!
+  pickupStopId: ID
+  pickupTripLegId: ID!
+  pickupWalk: WalkingRoute
+  plannedDropoffTime: DateTime!
+  plannedPickupTime: DateTime!
+  protectedSeatsOnSegment: Int!
+  repeatPassengerDiscountPercent: Int
+  segmentPolyline: String
 }
 
 """Trạng thái chuyến đi"""
@@ -2796,6 +2919,7 @@ input UpdateSystemSettingsInput {
   maxCostPerKm: Float
   maxStopWaitMinutes: Int
   maxWaypointDistanceMeters: Int
+  meetingStopSuggestionLimit: Int
   minCostPerKm: Float
   minDepartureLeadMinutes: Int
   platformFeePercent: Float
@@ -2804,6 +2928,7 @@ input UpdateSystemSettingsInput {
   recurringDriverReminderLeadMinutes: Int
   recurringPassengerPriorityMinutes: Int
   repeatPassengerDiscountMaxPercent: Int
+  searchTripLimit: Int
   tripEditCutoffMinutes: Int
   tripScheduleChangeToleranceMinutes: Int
   walletMinPublicationBalanceVnd: Int

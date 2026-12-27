@@ -1,6 +1,6 @@
 import { Field, Float, InputType, Int } from '@nestjs/graphql';
 import { Type } from 'class-transformer';
-import { IsDate, IsEnum, IsInt, IsOptional, Max, Min, ValidateNested } from 'class-validator';
+import { ArrayMaxSize, ArrayNotEmpty, IsArray, IsDate, IsEnum, IsInt, IsOptional, Max, Min, ValidateNested } from 'class-validator';
 import { LatLngInput } from '../../maps/dto/lat-lng.input';
 import { VehicleType } from '../../vehicles/enums/vehicle-type.enum';
 
@@ -73,4 +73,15 @@ export class SearchTripsInput {
   @IsOptional()
   @IsEnum(VehicleType)
   vehicleType?: VehicleType;
+
+  @Field(() => [VehicleType], {
+    nullable: true,
+    description: 'Match any of these vehicle types. Ignored if vehicleType is set.',
+  })
+  @IsOptional()
+  @IsArray()
+  @ArrayNotEmpty()
+  @ArrayMaxSize(Object.keys(VehicleType).length)
+  @IsEnum(VehicleType, { each: true })
+  vehicleTypes?: VehicleType[];
 }

@@ -1,4 +1,6 @@
+import { withMeetingPolicy } from '../publication/meeting-policy';
 import { IsNull } from "typeorm";
+import { ACCOUNT_LOCK_REQUESTED, assertAccountOpen } from '../../../account-locks/account-lock-gate';
 import { assertConductAllowed, CONDUCT_POINTS_EXHAUSTED } from '../../../conduct/conduct-gate';
 import { resolvePublicationFeePolicy, DRIVER_FEE_BALANCE_EXHAUSTED } from '../../../driver-fees/driver-fee-ledger';
 import { estimatePublicationFeeVnd } from '../../../driver-fees/engines/wallet-fee.engine';
@@ -60,7 +62,7 @@ import {
 } from "../../entities/recurring-trip-template-change.entity";
 import { recurringTemplateFingerprint } from "../../engines/recurring-template-fingerprint";
 import { RecurringTemplateDraftView } from "../../dto/recurring-template-draft.dto";
-import { recurringTripDraft } from "../../utils/recurring-template-view";
+import { recurringSchedulePoints, recurringTripDraft } from "../../utils/recurring-template-view";
 
 @Injectable()
 export class RecurringTripsService {
@@ -123,6 +125,7 @@ export class RecurringTripsService {
     const countsByTemplate = new Map(counts.map((row) => [row.templateId, row]));
     return rows.map((row) => ({
       ...this.view(row),
+      schedulePoints: recurringSchedulePoints(row.prepared),
       pendingEnrollmentCount: countsByTemplate.get(row.id)?.pending ?? 0,
       approvedEnrollmentCount: countsByTemplate.get(row.id)?.approved ?? 0,
     }));
@@ -173,7 +176,7 @@ export class RecurringTripsService {
       : undefined;
     const prepared = await this.publication.prepare(
       ownerId,
-      input.trip,
+      withMeetingPolicy(input.trip),
       existing?.prepared,
     );
     // No driver profile/KYC/media projection is stored in the reusable template.
@@ -603,6 +606,7 @@ export class RecurringTripsService {
   const chosen = outcomes.filter((row) => selected.has(row.localDate));
    if (chosen.length && chosen.every((row) => row.state === 'ELIGIBLE')) {
     try {
+      await assertAccountOpen(manager, ownerId);
       await assertConductAllowed(manager, ownerId, 'DRIVER');
        const feePerTrip = estimatePublicationFeeVnd(
          template.prepared.totalEstimatedFare, policy.platformFeePercent,
@@ -612,7 +616,8 @@ export class RecurringTripsService {
        );
     } catch (error) {
       if (!(error instanceof Error) || !('code' in error) ||
-        (error.code !== CONDUCT_POINTS_EXHAUSTED && error.code !== DRIVER_FEE_BALANCE_EXHAUSTED)) throw error;
+        (error.code !== CONDUCT_POINTS_EXHAUSTED && error.code !== DRIVER_FEE_BALANCE_EXHAUSTED &&
+          error.code !== ACCOUNT_LOCK_REQUESTED)) throw error;
       for (const row of chosen) {
         if (row.state === 'ELIGIBLE') {
           row.state = 'BLOCKED';

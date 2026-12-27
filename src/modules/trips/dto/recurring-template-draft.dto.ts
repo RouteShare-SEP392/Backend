@@ -1,5 +1,5 @@
 import { BookingPointPolicy } from "../enums/booking-point-policy.enum";
-import { Field, Float, ID, Int, ObjectType } from "@nestjs/graphql";
+import { Field, Float, ID, Int, ObjectType, OmitType } from "@nestjs/graphql";
 import { LuggageCapacity } from "../enums/luggage-capacity.enum";
 import { RecurringTemplateView } from "./recurring-trips.dto";
 
@@ -37,7 +37,7 @@ export class RecurringTemplateDraftView {
 }
 
 @ObjectType()
-export class RecurringTemplateRevisionView extends RecurringTemplateView {
+export class RecurringTemplateRevisionView extends OmitType(RecurringTemplateView, ["schedulePoints"] as const) {
   @Field(() => RecurringTripDraftView) trip: RecurringTripDraftView;
   @Field() routePolyline: string;
   @Field(() => Int) maxStopWaitMinutes: number;
