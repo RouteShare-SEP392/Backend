@@ -2,8 +2,13 @@ import { DriverVerification } from '../drivers/entities/driver-verification.enti
 import { VehicleVerification } from '../vehicles/entities/vehicle-verification.entity';
 import { UseGuards, ParseUUIDPipe } from '@nestjs/common';
 import { Args, ID, Int, Query, Resolver } from '@nestjs/graphql';
-import { AdminConductPage } from './dto/conduct.dto';
+import { AdminConductPage, AdminConductTripMatch } from './dto/conduct.dto';
 import { AdminConductService } from './services/admin-conduct.service';
+import { CurrentUser } from '../../common/decorators/current-user.decorator';
+import { AdminWorkKind, AdminWorkQueue } from './dto/work-queue.dto';
+import { AdminOverview } from './dto/overview.dto';
+import { AdminOverviewService } from './services/admin-overview.service';
+import { AdminWorkQueueService } from './services/admin-work-queue.service';
 import { GqlJwtGuard } from '../../common/guards/gql-jwt.guard';
 import { RolesGuard } from '../../common/guards/roles.guard';
 import { Roles } from '../../common/decorators/roles.decorator';
@@ -19,9 +24,23 @@ import { AdminDashboardStats, AdminJourneyBookingPage, AdminDriverVerificationIn
 @UseGuards(GqlJwtGuard, RolesGuard)
 @Roles(UserRole.ADMIN)
 export class AdminResolver {
-  constructor(private readonly service: AdminReadService, private readonly conduct: AdminConductService) {}
+  constructor(private readonly service: AdminReadService, private readonly conduct: AdminConductService,
+    private readonly work: AdminWorkQueueService, private readonly overview: AdminOverviewService) {}
+
+  @Query(() => AdminOverview, { description: 'Chỉ số hoạt động trong kỳ so với kỳ liền trước, theo ngày Việt Nam' })
+  adminOverview(@Args('days', { type: () => Int, defaultValue: 30 }) days: number) { return this.overview.read(days); }
+
+  @Query(() => AdminWorkQueue, { description: 'Việc đang chờ quản trị viên xử lý, việc khẩn và chờ lâu xếp trước' })
+  adminWorkQueue(
+    @CurrentUser('id') actor: string,
+    @Args('kind', { type: () => AdminWorkKind, nullable: true }) kind?: AdminWorkKind,
+    @Args('page', { type: () => Int, defaultValue: 1 }) page = 1,
+  ) { return this.work.list(actor, kind, page); }
+
   @Query(() => AdminConductPage)
   adminConductHistory(@Args('page', { type: () => Int, defaultValue: 1 }) page: number) { return this.conduct.history(page); }
+  @Query(() => [AdminConductTripMatch], { description: 'Tìm chuyến theo mã đặt chỗ, tên hoặc số điện thoại của tài xế hay hành khách' })
+  adminConductTrips(@Args('search') search: string) { return this.conduct.findTrips(search); }
   @Query(() => AdminVerificationCounts)
   adminVerificationCounts() { return this.service.verificationCounts(); }
 

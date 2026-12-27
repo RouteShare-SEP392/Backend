@@ -47,6 +47,15 @@ export class ConductHistory {
   @Field() hasMore: boolean;
 }
 
+@ObjectType()
+export class ConductDeductionPreview {
+  @Field(() => Int, { description: 'Mức trừ của quy tắc.' }) standardPoints: number;
+  @Field(() => Int, { description: 'Số điểm thực trừ, không vượt điểm hiện có.' }) points: number;
+  @Field(() => Int) balance: number;
+  @Field(() => Int) balanceAfter: number;
+  @Field(() => Date, { description: 'Lúc điểm được làm mới theo tháng (giờ Việt Nam).' }) resetsAt: Date;
+}
+
 @InputType()
 export class SaveConductRuleInput {
   @Field() @Matches(/^[PDS][0-9]{2}$/) code: string;

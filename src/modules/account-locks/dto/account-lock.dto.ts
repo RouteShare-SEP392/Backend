@@ -31,6 +31,7 @@ export class AccountLock extends MyAccountLock {
 @ObjectType()
 export class AccountLockObligations {
   @Field(() => Int) driverTrips: number;
+  @Field(() => Int, { description: 'Lượt đặt đã xác nhận trên các chuyến đó.' }) driverTripBookings: number;
   @Field(() => Int) passengerBookings: number;
   @Field(() => Int) unsettledPayments: number;
 }

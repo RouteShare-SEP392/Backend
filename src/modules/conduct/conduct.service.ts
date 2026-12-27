@@ -1,12 +1,14 @@
 import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
 import { DataSource, EntityManager } from 'typeorm';
-import { ConductAccountRole, ConductDecision, ConductHistory, DeductConductInput } from './conduct.dto';
+import { ConductAccountRole, ConductDecision, ConductDeductionPreview, ConductHistory, DeductConductInput } from './conduct.dto';
 import { CONDUCT_TOPICS } from './conduct-policy';
 import { SaveConductRuleInput } from './conduct.dto';
 import { catalog, saveRule } from './services/rules';
 import { lockConduct, readMonthlyConductBalance } from './conduct-gate';
 import { NotificationDeliveryService } from '../notifications/services/notification-delivery.service';
+
+const ALREADY_DECIDED = 'Tài khoản và vai trò này đã có quyết định cho chuyến.';
 
 @Injectable()
 export class ConductService {
@@ -41,28 +43,57 @@ export class ConductService {
   }
 
   async deductFromCase(adminId: string, caseId: string, code: string, reason: string, expectedVersion?: number): Promise<string> {
-    const result = await this.db.transaction(async (m) => {
-      const [subject] = await m.query(`SELECT c.reporter_id, c.booking_id AS "bookingId", b.trip_id AS "tripId",
-        b.passenger_id, t.driver_id FROM support_cases c
-        JOIN bookings b ON b.id = c.booking_id JOIN trips t ON t.id = b.trip_id
-        WHERE c.id = $1 AND c.assigned_admin_id = $2 AND c.status = 'ASSIGNED'
-        AND c.reporter_id IN (b.passenger_id, t.driver_id) FOR UPDATE OF c`, [caseId, adminId]);
-      if (!subject) throw new ConflictException('Hồ sơ phải có lượt đặt và đang được giao cho bạn xử lý.');
-      const targetIsDriver = subject.reporter_id === subject.passenger_id;
-      return this.recordDeduction(m, adminId, {
-        userId: targetIsDriver ? subject.driver_id : subject.passenger_id,
-        role: targetIsDriver ? ConductAccountRole.DRIVER : ConductAccountRole.PASSENGER,
-        tripId: subject.tripId, bookingId: subject.bookingId, code, reason, expectedVersion,
-      }, caseId);
-    });
+    const result = await this.db.transaction(async (m) =>
+      this.recordDeduction(m, adminId, await this.caseSubject(m, adminId, caseId, code, reason, expectedVersion), caseId));
     await this.delivery.enqueueCreated(result.notices).catch(() => {
       // The persisted push outbox retries delivery independently of the decision.
     });
     return result.id;
   }
 
+  /** Runs every check of a real deduction and reports its effect without recording anything. */
+  previewCaseDeduction(adminId: string, caseId: string, code: string, expectedVersion?: number): Promise<ConductDeductionPreview> {
+    return this.db.transaction(async (m) => {
+      const input = await this.caseSubject(m, adminId, caseId, code, '', expectedVersion);
+      const { rule, points, balance, decidedAt } = await this.assessDeduction(m, adminId, input);
+      const [{ taken, resetsAt }] = await m.query(`SELECT EXISTS (SELECT 1 FROM conduct_decisions
+          WHERE support_case_id=$4 OR (user_id=$1 AND role=$2 AND trip_id=$3 AND delta<0)) AS taken,
+        (date_trunc('month', $5::timestamptz AT TIME ZONE 'Asia/Ho_Chi_Minh') + interval '1 month') AT TIME ZONE 'Asia/Ho_Chi_Minh' AS "resetsAt"`,
+      [input.userId, input.role, input.tripId, caseId, decidedAt]);
+      if (taken) throw new ConflictException(ALREADY_DECIDED);
+      return { standardPoints: rule.points, points, balance, balanceAfter: balance - points, resetsAt };
+    });
+  }
+
+  private async caseSubject(m: EntityManager, adminId: string, caseId: string, code: string, reason: string, expectedVersion?: number) {
+    const [subject] = await m.query(`SELECT c.reporter_id, c.booking_id AS "bookingId", b.trip_id AS "tripId",
+      b.passenger_id, t.driver_id FROM support_cases c
+      JOIN bookings b ON b.id = c.booking_id JOIN trips t ON t.id = b.trip_id
+      WHERE c.id = $1 AND c.assigned_admin_id = $2 AND c.status = 'ASSIGNED'
+      AND c.reporter_id IN (b.passenger_id, t.driver_id) FOR UPDATE OF c`, [caseId, adminId]);
+    if (!subject) throw new ConflictException('Hồ sơ phải có lượt đặt và đang được giao cho bạn xử lý.');
+    const targetIsDriver = subject.reporter_id === subject.passenger_id;
+    return {
+      userId: targetIsDriver ? subject.driver_id : subject.passenger_id,
+      role: targetIsDriver ? ConductAccountRole.DRIVER : ConductAccountRole.PASSENGER,
+      tripId: subject.tripId, bookingId: subject.bookingId, code, reason, expectedVersion,
+    };
+  }
+
   private async recordDeduction(m: EntityManager, adminId: string, input: DeductConductInput, caseId?: string) {
     const reason = this.reason(input.reason);
+    const { rule, points, decidedAt } = await this.assessDeduction(m, adminId, input);
+    const id = randomUUID();
+    const rows = await m.query(`INSERT INTO conduct_decisions(id,user_id,admin_id,role,trip_id,booking_id,code,title,delta,reason,occurred_at,created_at,support_case_id,rule_version)
+      VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14) ON CONFLICT DO NOTHING RETURNING id`,
+      [id,input.userId,adminId,input.role,input.tripId,input.bookingId ?? null,input.code,rule.title,-points,reason,input.occurredAt ?? null,decidedAt,caseId ?? null,rule.version]);
+    if (!rows.length) throw new ConflictException(ALREADY_DECIDED);
+    const notices = await this.notice(m, id, input.userId, input.role, input.tripId, -points);
+    return { id, notices };
+  }
+
+  /** Validates the decision under the same locks as the write, so a preview cannot drift from the real rule. */
+  private async assessDeduction(m: EntityManager, adminId: string, input: DeductConductInput) {
     const [rule] = await m.query("SELECT * FROM conduct_rules WHERE code=$1 AND active AND role IN ('BOTH',$2) FOR SHARE", [input.code,input.role]);
     if (rule && rule.version !== (input.expectedVersion ?? 1))
       throw new ConflictException('Quy tắc đã thay đổi. Vui lòng tải lại trước khi xác nhận.');
@@ -82,15 +113,10 @@ export class ConductService {
       throw new ConflictException('Chuyến đã có xử lý theo cơ chế tài xế cũ.');
     // Use the same instant for the monthly balance and the recorded decision.
     const [{ decidedAt }] = await m.query('SELECT clock_timestamp()::text AS "decidedAt"');
-    const points = Math.min(rule.points, await readMonthlyConductBalance(m, input.userId, input.role, decidedAt));
+    const balance = await readMonthlyConductBalance(m, input.userId, input.role, decidedAt);
+    const points = Math.min(rule.points, balance);
     if (!points) throw new ConflictException('Tài khoản đã hết điểm ở vai trò này.');
-    const id = randomUUID();
-    const rows = await m.query(`INSERT INTO conduct_decisions(id,user_id,admin_id,role,trip_id,booking_id,code,title,delta,reason,occurred_at,created_at,support_case_id,rule_version)
-      VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14) ON CONFLICT DO NOTHING RETURNING id`,
-      [id,input.userId,adminId,input.role,input.tripId,input.bookingId ?? null,input.code,rule.title,-points,reason,input.occurredAt ?? null,decidedAt,caseId ?? null,rule.version]);
-    if (!rows.length) throw new ConflictException('Tài khoản và vai trò này đã có quyết định cho chuyến.');
-    const notices = await this.notice(m, id, input.userId, input.role, input.tripId, -points);
-    return { id, notices };
+    return { rule, points, balance, decidedAt };
   }
 
   async reverse(adminId: string, decisionId: string, message: string): Promise<string> {

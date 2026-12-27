@@ -5,7 +5,7 @@ import { Roles } from '../../common/decorators/roles.decorator';
 import { GqlJwtGuard } from '../../common/guards/gql-jwt.guard';
 import { RolesGuard } from '../../common/guards/roles.guard';
 import { UserRole } from '../users/enums/user-role.enum';
-import { ConductAccountRole, ConductHistory, ConductTopic, DeductConductInput } from './conduct.dto';
+import { ConductAccountRole, ConductDeductionPreview, ConductHistory, ConductTopic, DeductConductInput } from './conduct.dto';
 import { ConductRule, SaveConductRuleInput } from './conduct.dto';
 import { ConductService } from './conduct.service';
 
@@ -44,6 +44,14 @@ export class ConductResolver {
   @Roles(UserRole.ADMIN)
   adminDeductConduct(@CurrentUser('id') admin: string, @Args('input') input: DeductConductInput) {
     return this.conduct.deduct(admin, input);
+  }
+
+  @Query(() => ConductDeductionPreview)
+  @Roles(UserRole.ADMIN)
+  adminPreviewSupportCaseDeduction(@CurrentUser('id') admin: string,
+    @Args('caseId', { type: () => ID }, ParseUUIDPipe) caseId: string,
+    @Args('code') code: string, @Args('expectedVersion', { type: () => Int }) expectedVersion: number) {
+    return this.conduct.previewCaseDeduction(admin, caseId, code, expectedVersion);
   }
 
   @Mutation(() => ID)

@@ -110,6 +110,8 @@ export class AccountLockService {
     const [row] = await manager.query(`SELECT
       (SELECT count(*)::int FROM trips WHERE driver_id = $1 AND status IN ('PUBLISHED','IN_PROGRESS')) AS "driverTrips",
       (SELECT count(*)::int FROM bookings b JOIN trips t ON t.id = b.trip_id
+        WHERE t.driver_id = $1 AND t.status IN ('PUBLISHED','IN_PROGRESS') AND b.status = 'CONFIRMED') AS "driverTripBookings",
+      (SELECT count(*)::int FROM bookings b JOIN trips t ON t.id = b.trip_id
         WHERE b.passenger_id = $1 AND b.status IN ('PENDING','CONFIRMED')
           AND t.status IN ('PUBLISHED','IN_PROGRESS')) AS "passengerBookings",
       (SELECT count(*)::int FROM bookings b JOIN trips t ON t.id = b.trip_id

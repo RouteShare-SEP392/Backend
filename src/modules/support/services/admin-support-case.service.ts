@@ -10,6 +10,7 @@ import { DataSource } from "typeorm";
 import { ChatReportEvidenceReader } from "../../chat/services/chat-report-evidence.reader";
 import { NotificationDeliveryService } from "../../notifications/services/notification-delivery.service";
 import { AdminSupportCase } from "../dto/support-case.dto";
+import { readCaseTimeline } from "./case-timeline";
 import { CASE_FIELDS, SupportCaseService } from "./support-case.service";
 import { catalog } from "../../conduct/services/rules";
 import { conductReportGuidance } from "../../conduct/conduct-report-guidance";
@@ -89,7 +90,8 @@ export class AdminSupportCaseService {
         ? await manager.query(
             `SELECT b.trip_id AS "subjectTripId", b.status AS "bookingStatus", b.booking_code AS "bookingCode",
           CASE WHEN b.fare_status = 'FINALIZED' THEN b.total_amount::text END AS "finalizedFare",
-          b.receipt_confirmed_at AS "receiptConfirmedAt", u.full_name AS "conductSubjectName"
+          b.receipt_confirmed_at AS "receiptConfirmedAt", u.full_name AS "conductSubjectName",
+          u.id AS "conductSubjectId", u.status AS "conductSubjectStatus"
           FROM bookings b JOIN trips t ON t.id = b.trip_id
           JOIN users u ON u.id = CASE WHEN b.passenger_id = $2 THEN t.driver_id ELSE b.passenger_id END
           WHERE b.id = $1`,
@@ -142,13 +144,16 @@ export class AdminSupportCaseService {
       return {
         ...found,
         conductDecision: conductDecision ?? null,
+        conductSubjectId: fare?.conductSubjectId ?? null,
         conductSubjectName: fare?.conductSubjectName ?? null,
+        conductSubjectStatus: fare?.conductSubjectStatus ?? null,
         conductGuidance: conductReportGuidance(found.handlingIssueKey, found.subject.role, found.bookingId, (await catalog(manager)).flatMap(t => t.rules)),
         ...(found.assignedAdminId === actor
           ? await this.cases.photoLinks(manager, id, actor, true)
           : { photoUrls: [], photoLinksUnavailable: false }),
         history,
         journeyEvents,
+        timeline: await readCaseTimeline(manager, found),
         messages,
         savedEvidence,
         callbackPhone: contact?.phone ?? null,
