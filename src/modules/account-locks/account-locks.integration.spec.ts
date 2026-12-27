@@ -124,6 +124,13 @@ const port = Number(process.env.ROUTESHARE_ACCOUNT_LOCK_TEST_PORT);
     expect(await status(driver)).toBe('SUSPENDED');
   });
 
+  it('counts the confirmed bookings a locked driver still has to carry', async () => {
+    const driver = await person(), open = await trip(driver, 'PUBLISHED'), done = await trip(driver, 'COMPLETED');
+    for (const [id, state] of [[open, 'CONFIRMED'], [open, 'CONFIRMED'], [open, 'PENDING'], [done, 'CONFIRMED']])
+      await booking(id, await person(), state);
+    expect(await service.obligations(driver)).toMatchObject({ driverTrips: 1, driverTripBookings: 2, passengerBookings: 0 });
+  });
+
   it.each(['PENDING', 'CONFIRMED'])('waits for a passenger booking in %s', async (state) => {
     const passenger = await person(), id = await booking(await trip(await person(), 'PUBLISHED'), passenger, state);
     expect(await service.request(admin, { userId: passenger, reason })).toMatchObject({ state: 'PENDING' });

@@ -15,6 +15,8 @@ type AccountLock {
 }
 
 type AccountLockObligations {
+  """Lượt đặt đã xác nhận trên các chuyến đó."""
+  driverTripBookings: Int!
   driverTrips: Int!
   passengerBookings: Int!
   unsettledPayments: Int!
@@ -128,6 +130,20 @@ type AdminConductRecord {
   violationType: String!
 }
 
+type AdminConductTripMatch {
+  bookingCode: String
+
+  """Lượt đặt khớp từ khóa; trống khi khớp theo tài xế."""
+  bookingId: ID
+  departureTime: DateTime!
+  destination: String
+  driverName: String!
+  origin: String
+  passengerName: String
+  status: TripStatus!
+  tripId: ID!
+}
+
 type AdminDailyCount {
   count: Int!
   date: String!
@@ -238,6 +254,53 @@ type AdminOperationalRecord {
   tripId: ID
 }
 
+type AdminOverview {
+  current: AdminOverviewPeriod!
+  daily: [AdminOverviewDay!]!
+  openSupportCases: Int!
+
+  """Kỳ liền trước, tính tới cùng thời điểm"""
+  previous: AdminOverviewPeriod!
+}
+
+type AdminOverviewDay {
+  bookings: Int!
+  completedTrips: Int!
+  date: String!
+  newUsers: Int!
+  passengerPaid: Float!
+}
+
+type AdminOverviewPeriod {
+  """Lượt đặt gửi trong kỳ đã được nhận"""
+  acceptedBookings: Int!
+
+  """Tài xế có chuyến hoàn thành trong kỳ"""
+  activeDrivers: Int!
+  averageRating: Float
+
+  """Lượt đặt được gửi trong kỳ"""
+  bookings: Int!
+
+  """Lượt đặt gửi trong kỳ đã bị hủy"""
+  cancelledBookings: Int!
+
+  """Chuyến bị hủy trong số chuyến đã tới giờ"""
+  cancelledTrips: Int!
+
+  """Chuyến hoàn thành trong số chuyến đã tới giờ"""
+  completedTrips: Int!
+  newUsers: Int!
+
+  """Tiền chuyến đã được xác nhận thu trong kỳ (VND)"""
+  passengerPaid: Float!
+  reviews: Int!
+  supportCases: Int!
+
+  """Chuyến đã tới giờ khởi hành trong kỳ, không tính bản nháp"""
+  trips: Int!
+}
+
 input AdminPageInput {
   page: Int! = 1
   pageSize: Int! = 10
@@ -283,7 +346,9 @@ type AdminSupportCaseDetail {
   callbackPhone: String
   conductDecision: SupportConductDecision
   conductGuidance: SupportConductGuidance!
+  conductSubjectId: ID
   conductSubjectName: String
+  conductSubjectStatus: UserStatus
   createdAt: DateTime!
   finalizedFare: String
   handlingIssueKey: String!
@@ -306,6 +371,7 @@ type AdminSupportCaseDetail {
   status: String!
   subject: SupportSubjectSummary!
   subjectTripId: ID
+  timeline: [SupportTimelineEntry!]!
   tripId: ID
 }
 
@@ -458,6 +524,66 @@ type AdminWalletFinancePeriod {
   outstanding: String!
   passengerPaid: String!
   withdrawals: String!
+}
+
+type AdminWorkCount {
+  kind: AdminWorkKind!
+  total: Int!
+  urgent: Int!
+}
+
+type AdminWorkItem {
+  amount: String
+  id: ID!
+  kind: AdminWorkKind!
+  level: AdminWorkLevel!
+  reason: AdminWorkReason!
+  since: DateTime!
+  subject: String
+  title: String
+  tripId: ID
+}
+
+"""Nhóm việc cần quản trị viên xử lý"""
+enum AdminWorkKind {
+  CONVERSATION_REPORT
+  DRIVER_DOCUMENT
+  SUPPORT_CASE
+  TRIP
+  UNPAID_BOOKING
+  VEHICLE_DOCUMENT
+  WALLET
+}
+
+"""Mức khẩn của việc cần xử lý"""
+enum AdminWorkLevel {
+  HIGH
+  NORMAL
+  URGENT
+}
+
+type AdminWorkQueue {
+  counts: [AdminWorkCount!]!
+  items: [AdminWorkItem!]!
+  page: Int!
+  pageSize: Int!
+  total: Int!
+}
+
+"""Lý do bản ghi nằm trong danh sách việc"""
+enum AdminWorkReason {
+  ASSIGNED_TO_ME
+  CHECKOUT_UNAVAILABLE
+  DOCUMENT_PENDING
+  DRIVER_REPORTED_UNPAID
+  PRIORITY_CASE
+  RECEIPT_UNCONFIRMED
+  TRANSFER_MISMATCH
+  TRIP_NOT_FINISHED
+  TRIP_NOT_STARTED
+  UNASSIGNED
+  WITHDRAWAL_NOT_REFUNDED
+  WITHDRAWAL_STALLED
 }
 
 type AppSettings {
@@ -1044,6 +1170,20 @@ type ConductDecision {
   title: String!
   topicLabel: String
   tripId: ID!
+}
+
+type ConductDeductionPreview {
+  balance: Int!
+  balanceAfter: Int!
+
+  """Số điểm thực trừ, không vượt điểm hiện có."""
+  points: Int!
+
+  """Lúc điểm được làm mới theo tháng (giờ Việt Nam)."""
+  resetsAt: DateTime!
+
+  """Mức trừ của quy tắc."""
+  standardPoints: Int!
 }
 
 type ConductHistory {
@@ -1663,6 +1803,11 @@ type Query {
   adminBookingRevenue(page: Int!, tripId: ID!): [AdminBookingRevenue!]!
   adminConductCatalog(includeInactive: Boolean! = false): [ConductTopic!]!
   adminConductHistory(page: Int! = 1): AdminConductPage!
+
+  """
+  Tìm chuyến theo mã đặt chỗ, tên hoặc số điện thoại của tài xế hay hành khách
+  """
+  adminConductTrips(search: String!): [AdminConductTripMatch!]!
   adminDashboardStats: AdminDashboardStats!
   adminDriverFeeReport(date: DateTime!, driverId: ID, period: FeePeriod!): FeeReport!
   adminDriverFeeWallet(driverId: ID!, page: Int! = 1): FeeWallet!
@@ -1670,6 +1815,9 @@ type Query {
   adminDriverVerificationQueue(input: AdminDriverVerificationInput!): AdminDriverVerificationPage!
   adminJourneyBookings(input: AdminPageInput!, tripId: ID!): AdminJourneyBookingPage!
   adminOperationalRecords(filter: AdminOperationalFilter, input: AdminPageInput, section: String!): AdminOperationalPage!
+
+  """Chỉ số hoạt động trong kỳ so với kỳ liền trước, theo ngày Việt Nam"""
+  adminOverview(days: Int! = 30): AdminOverview!
   adminPendingDriverFeeTopups(page: Int! = 1): [FeeTopup!]!
 
   """Dành cho Admin: Lấy danh sách giấy tờ tài xế đang chờ duyệt"""
@@ -1677,6 +1825,7 @@ type Query {
 
   """Dành cho Admin: Lấy danh sách giấy tờ xe đang chờ duyệt"""
   adminPendingVehicleVerifications: [VehicleVerification!]!
+  adminPreviewSupportCaseDeduction(caseId: ID!, code: String!, expectedVersion: Int!): ConductDeductionPreview!
   adminRecurringBatchAttempts(filter: TripAuditFilter): RecurringBatchAuditPage!
   adminRecurringEnrollmentChanges(filter: TripAuditFilter): RecurringEnrollmentActionAuditPage!
   adminRecurringTemplateChanges(filter: TripAuditFilter): RecurringTemplateChangeAuditPage!
@@ -1703,6 +1852,9 @@ type Query {
   adminWalletAudit(exceptionsOnly: Boolean! = false, page: Int! = 1, reference: String! = ""): [WalletAuditEntry!]!
   adminWalletFinanceOverview(days: Int!, weekly: Boolean!): [AdminWalletFinancePeriod!]!
   adminWalletFinanceTransactions(kind: String!, page: Int!): [AdminWalletFinanceEntry!]!
+
+  """Việc đang chờ quản trị viên xử lý, việc khẩn và chờ lâu xếp trước"""
+  adminWorkQueue(kind: AdminWorkKind, page: Int! = 1): AdminWorkQueue!
   appSettings: AppSettings!
   assistantConversation(id: ID!): AssistantConversation!
   boardingCode(bookingId: ID!): String!
@@ -2601,6 +2753,16 @@ type SupportSubjectSummary {
   dropoff: String
   pickup: String
   role: String!
+}
+
+type SupportTimelineEntry {
+  actorRole: String
+  kind: String!
+  note: String
+  occurredAt: DateTime!
+
+  """Mốc theo kế hoạch, chưa phải việc đã xảy ra."""
+  planned: Boolean!
 }
 
 type Trip {

@@ -23,6 +23,7 @@ import { NotificationDeliveryService } from "../../notifications/services/notifi
 import { NotificationInbox } from "../../notifications/services/notification-inbox.service";
 import { AdminSupportCaseService } from "./admin-support-case.service";
 import { AdminSupportCatalogService } from "./admin-support-catalog.service";
+import { readCaseTimeline } from "./case-timeline";
 import { SupportCaseService } from "./support-case.service";
 import { SupportCatalogService } from "./support-catalog.service";
 
@@ -86,7 +87,11 @@ local("post-trip support PostgreSQL flow", () => {
       CREATE TABLE bookings (id uuid PRIMARY KEY, trip_id uuid, passenger_id uuid, status text,
         confirmed_at timestamptz, planned_pickup_time timestamptz, pickup_label text, dropoff_label text,
         cancellation_reason_code text, fare_status text, total_amount numeric, receipt_confirmed_at timestamptz,
-        booking_code text DEFAULT 'RS-TEST');
+        booking_code text DEFAULT 'RS-TEST', requested_at timestamptz, arrived_at timestamptz, cancelled_at timestamptz,
+        cancelled_by uuid, cancellation_reason text, cancellation_explanation text, planned_dropoff_time timestamptz,
+        receipt_confirmed_by uuid, unpaid_reported_at timestamptz, unpaid_reported_by uuid, unpaid_report_note text);
+      CREATE TABLE account_locks (id uuid, user_id uuid, state text, reason text, requested_by uuid, requested_at timestamptz,
+        ended_by uuid, ended_at timestamptz, end_reason text);
       CREATE TABLE trip_stops (trip_id uuid, stop_type text, stop_address text, sequence_order int);
       CREATE TABLE booking_stop_events (booking_id uuid, event_type text, occurred_at timestamptz);
       CREATE TABLE booking_chat_conversations (id uuid PRIMARY KEY, booking_id uuid, enrollment_id uuid);
@@ -131,6 +136,34 @@ local("post-trip support PostgreSQL flow", () => {
         await db.destroy();
       }
     }
+  });
+
+  it("orders recorded and planned milestones and names who cancelled", async () => {
+    const [trip, booking] = [randomUUID(), randomUUID()];
+    const at = (minutes: number) => new Date(Date.UTC(2026, 0, 5, 1, minutes));
+    await db.query("INSERT INTO trips VALUES ($1,$2,'COMPLETED',$3,$3,$4)", [trip, driver, at(10), at(60)]);
+    await db.query(
+      `INSERT INTO bookings(id,trip_id,passenger_id,status,requested_at,confirmed_at,planned_pickup_time,arrived_at,
+        cancelled_at,cancelled_by,cancellation_explanation,planned_dropoff_time,pickup_label,dropoff_label)
+       VALUES ($1,$2,$3,'CANCELLED',$4,$5,$6,$7,$8,$9,'Khách không có mặt',$10,'Điểm đón','Điểm trả')`,
+      [booking, trip, passenger, at(0), at(5), at(20), at(32), at(45), driver, at(50)],
+    );
+    const steps = await readCaseTimeline(db.manager, { bookingId: booking, tripId: null });
+    expect(steps.map(({ kind, planned, actorRole }) => [kind, planned, actorRole])).toEqual([
+      ["BOOKING_REQUESTED", false, "PASSENGER"],
+      ["BOOKING_CONFIRMED", false, null],
+      ["TRIP_STARTED", false, "DRIVER"],
+      ["PICKUP_PLANNED", true, null],
+      ["DRIVER_ARRIVED", false, "DRIVER"],
+      ["BOOKING_CANCELLED", false, "DRIVER"],
+      ["DROPOFF_PLANNED", true, null],
+      ["TRIP_COMPLETED", false, null],
+    ]);
+    expect(steps[5].note).toBe("Khách không có mặt");
+    expect((await readCaseTimeline(db.manager, { bookingId: null, tripId: trip })).map(({ kind }) => kind))
+      .toEqual(["DEPARTURE_PLANNED", "TRIP_STARTED", "TRIP_COMPLETED"]);
+    await db.query("DELETE FROM bookings WHERE id=$1", [booking]);
+    await db.query("DELETE FROM trips WHERE id=$1", [trip]);
   });
 
   it("limits catalog by owner, role, subject and boarding evidence", async () => {
@@ -187,6 +220,15 @@ local("post-trip support PostgreSQL flow", () => {
     await adminCases.claim(admin, report.id);
     await expect(conduct.deductFromCase(secondAdmin, report.id, "D04", reason)).rejects.toThrow("giao cho bạn");
     await expect(conduct.deductFromCase(admin, report.id, "P04", reason)).rejects.toThrow("Quy tắc");
+    await expect(conduct.previewCaseDeduction(secondAdmin, report.id, "D04", 1)).rejects.toThrow("giao cho bạn");
+    await expect(conduct.previewCaseDeduction(admin, report.id, "P04", 1)).rejects.toThrow("Quy tắc");
+    await expect(conduct.previewCaseDeduction(admin, report.id, "D04", 9)).rejects.toThrow("đã thay đổi");
+    const preview = await conduct.previewCaseDeduction(admin, report.id, "D04", 1);
+    expect(preview).toMatchObject({ standardPoints: 1, points: 1, balance: 12, balanceAfter: 11 });
+    // Vietnam month start is 17:00 UTC on the last day of the previous month.
+    expect(preview.resetsAt.getTime()).toBeGreaterThan(Date.now());
+    expect(preview.resetsAt.toISOString()).toMatch(/T17:00:00\.000Z$/);
+    expect(await conduct.history(driver, ConductAccountRole.DRIVER, 1)).toMatchObject({ balance: 12, items: [] });
     const attempts = await Promise.allSettled([
       conduct.deductFromCase(admin, report.id, "D04", reason),
       conduct.deductFromCase(admin, report.id, "D04", reason),
@@ -196,7 +238,9 @@ local("post-trip support PostgreSQL flow", () => {
     if (!decision) throw new Error("Missing linked decision");
     expect(await adminCases.detail(admin, report.id)).toMatchObject({
       status: "ASSIGNED", conductDecision: { id: decision.value, code: "D04", delta: -1, reversed: false },
+      conductSubjectId: driver, conductSubjectStatus: "ACTIVE",
     });
+    await expect(conduct.previewCaseDeduction(admin, report.id, "D04", 1)).rejects.toThrow("đã có quyết định");
     expect(await conduct.history(driver, ConductAccountRole.DRIVER, 1)).toMatchObject({ balance: 11, items: [{ id: decision.value, reason }] });
     expect(await conduct.history(passenger, ConductAccountRole.PASSENGER, 1)).toMatchObject({ balance: 12, items: [] });
     expect(await cases.detail(passenger, report.id)).not.toHaveProperty("conductDecision");

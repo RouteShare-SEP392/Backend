@@ -16,6 +16,7 @@ import {
   MaxLength,
 } from "class-validator";
 import { ConductRule } from "../../conduct/conduct.dto";
+import { UserStatus } from "../../users/enums/user-status.enum";
 
 @InputType()
 export class SubmitSupportCaseInput {
@@ -103,7 +104,9 @@ export class SupportConductDecision {
 @ObjectType()
 export class AdminSupportCaseDetail extends AdminSupportCase {
   @Field(() => SupportConductDecision, { nullable: true }) conductDecision: SupportConductDecision | null;
+  @Field(() => ID, { nullable: true }) conductSubjectId: string | null;
   @Field(() => String, { nullable: true }) conductSubjectName: string | null;
+  @Field(() => UserStatus, { nullable: true }) conductSubjectStatus: UserStatus | null;
   @Field(() => SupportConductGuidance) conductGuidance: SupportConductGuidance;
   @Field(() => Boolean, { nullable: true }) photoLinksUnavailable?: boolean;
   @Field(() => ID, { nullable: true }) subjectTripId: string | null;
@@ -113,6 +116,7 @@ export class AdminSupportCaseDetail extends AdminSupportCase {
   @Field(() => String, { nullable: true }) callbackPhone: string | null;
   @Field(() => [SupportHandlingEvent]) history: SupportHandlingEvent[];
   @Field(() => [SupportJourneyEvent]) journeyEvents: SupportJourneyEvent[];
+  @Field(() => [SupportTimelineEntry]) timeline: SupportTimelineEntry[];
   @Field(() => [SupportEvidenceMessage]) messages: SupportEvidenceMessage[];
   @Field(() => [SupportEvidenceMessage])
   savedEvidence: SupportEvidenceMessage[];
@@ -143,6 +147,15 @@ export class SupportAdmin {
 export class SupportJourneyEvent {
   @Field() kind: string;
   @Field(() => GraphQLISODateTime) occurredAt: Date;
+}
+
+@ObjectType()
+export class SupportTimelineEntry {
+  @Field() kind: string;
+  @Field(() => GraphQLISODateTime) occurredAt: Date;
+  @Field({ description: "Mốc theo kế hoạch, chưa phải việc đã xảy ra." }) planned: boolean;
+  @Field(() => String, { nullable: true }) actorRole: string | null;
+  @Field(() => String, { nullable: true }) note: string | null;
 }
 
 @ObjectType()
