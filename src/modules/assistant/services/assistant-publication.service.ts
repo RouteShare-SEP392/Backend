@@ -1,3 +1,5 @@
+import { BookingPointPolicy } from '../../trips/enums/booking-point-policy.enum';
+import { withMeetingPolicy } from '../../trips/services/publication/meeting-policy';
 import { HttpException, Injectable, NotFoundException, ServiceUnavailableException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { createHash, randomUUID } from 'node:crypto';
@@ -17,7 +19,7 @@ import type { TripStopInput } from '../../trips/dto/trip-stop.input';
 
 const fields = {
   'diem di': 'Điểm đi', 'diem den': 'Điểm đến', gio: 'Giờ', xe: 'Xe',
-  ghe: 'Ghế', gia: 'Giá', duyet: 'Duyệt', 'ghi chu': 'Ghi chú', 'hanh ly': 'Hành lý',
+  policy: 'Hình thức đón trả', ghe: 'Ghế', gia: 'Giá', duyet: 'Duyệt', 'ghi chu': 'Ghi chú', 'hanh ly': 'Hành lý',
 } as const;
 const luggageChoices = new Map([
   ['khong', LuggageCapacity.NO_LUGGAGE], ['nho', LuggageCapacity.SMALL],
@@ -50,6 +52,7 @@ export class AssistantPublicationService {
       'diem di': interpreted.origin, 'diem den': interpreted.destination,
       gio: interpreted.departure, xe: interpreted.vehicle,
       ghe: interpreted.seats?.toString(), gia: interpreted.rate?.toString(),
+      policy: interpreted.meetingPolicy,
       duyet: interpreted.approval === 'MANUAL' ? 'thu cong' : interpreted.approval === 'AUTOMATIC' ? 'tu dong' : undefined,
       'hanh ly': interpreted.luggage && { NONE: 'khong', SMALL: 'nho', MEDIUM: 'vua', LARGE: 'lon' }[interpreted.luggage],
       'ghi chu': interpreted.notes,
@@ -122,6 +125,7 @@ export class AssistantPublicationService {
         destination: { latitude: destination.latitude, longitude: destination.longitude },
       })).baselineRouteId;
       const preview = await this.preview(owner, {
+        bookingPointPolicy: values.policy === 'ENDPOINTS_ONLY_V1' ? BookingPointPolicy.ENDPOINTS_ONLY_V1 : BookingPointPolicy.ALONG_ROUTE_V1,
         origin, destination, vehicleId: vehicle.id, departureTime: departure,
         totalSeatsOffered: seats, costPerKm: rate, isInstantBooking: mode === 'tu dong',
         driverNotes: values['ghi chu'], luggageAllowed: luggage, baselineRouteId, waypoints,
@@ -148,6 +152,7 @@ export class AssistantPublicationService {
     const prepared = await this.trips.prepareTripForConfirmation(owner, input);
     await this.redis.setJsonStrict(key, prepared, 600);
     return {
+      bookingPointPolicy: withMeetingPolicy(input).bookingPointPolicy,
       id, route: prepared.route, departureTime: prepared.departureDate,
       estimatedArrivalTime: prepared.arrivalDate, stops: prepared.schedule.stops,
       origin: input.origin.stopName, destination: input.destination.stopName,

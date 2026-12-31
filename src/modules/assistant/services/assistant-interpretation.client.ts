@@ -39,6 +39,7 @@ export interface PublicationPatch {
   vehicle?: string;
   seats?: number;
   rate?: number;
+  meetingPolicy?: 'ENDPOINTS_ONLY_V1' | 'ALONG_ROUTE_V1';
   approval?: 'MANUAL' | 'AUTOMATIC';
   luggage?: 'NONE' | 'SMALL' | 'MEDIUM' | 'LARGE';
   notes?: string;
@@ -83,6 +84,7 @@ function readResult(value: unknown): InterpretationResult {
       vehicle: field => boundedText(field, 120),
       seats: field => integer(field, 1, 8),
       rate: field => integer(field, 1, 1000000),
+      meetingPolicy: field => field === 'ENDPOINTS_ONLY_V1' || field === 'ALONG_ROUTE_V1',
       approval: field => field === 'MANUAL' || field === 'AUTOMATIC',
       luggage: field => ['NONE', 'SMALL', 'MEDIUM', 'LARGE'].some(choice => field === choice),
       notes: field => boundedText(field, 500),

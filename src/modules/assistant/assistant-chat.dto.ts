@@ -1,3 +1,4 @@
+import { BookingPointPolicy } from '../trips/enums/booking-point-policy.enum';
 import { Field, Float, ID, InputType, Int, ObjectType } from '@nestjs/graphql';
 import { IsIn, IsOptional, IsString, IsUUID, MaxLength, ValidateNested } from 'class-validator';
 import { Type } from 'class-transformer';
@@ -147,6 +148,7 @@ export class AssistantPublicationPreview {
   @Field(() => ID, { nullable: true }) vehicleId?: string;
   @Field(() => Int) seats!: number;
   @Field(() => Float) costPerKm!: number;
+  @Field(() => BookingPointPolicy) bookingPointPolicy!: BookingPointPolicy;
   @Field(() => Boolean) instantBooking!: boolean;
 }
 

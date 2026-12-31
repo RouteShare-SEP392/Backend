@@ -684,6 +684,7 @@ type AssistantDriverTripCardView {
 }
 
 type AssistantPublicationPreview {
+  bookingPointPolicy: BookingPointPolicy!
   costPerKm: Float!
   departureTime: DateTime!
   destination: String!
