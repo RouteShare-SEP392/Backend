@@ -926,6 +926,7 @@ type BookingPage {
 
 enum BookingPointPolicy {
   ALONG_ROUTE_V1
+  ENDPOINTS_ONLY_V1
   PUBLISHED_STOPS_V1
 }
 

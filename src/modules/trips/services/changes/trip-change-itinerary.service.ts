@@ -1,5 +1,6 @@
 import { BadRequestException, Injectable } from "@nestjs/common";
 import { DataSource } from "typeorm";
+import { BookingPointPolicy } from '../../enums/booking-point-policy.enum';
 import { Trip } from "../../entities/trip.entity";
 import { TripRouteLeg } from "../../entities/trip-route-leg.entity";
 import { TripStop } from "../../entities/trip-stop.entity";
@@ -105,6 +106,9 @@ export class TripChangeItineraryService {
   }
   routeChanged(trip: Trip, input?: PreviewTripChangeInput["route"]): boolean {
     if (!input) return false;
+    if (trip.bookingPointPolicy && Boolean(input.waypoints?.length) !==
+        (trip.bookingPointPolicy === BookingPointPolicy.PUBLISHED_STOPS_V1))
+      throw new BadRequestException('Không thể đổi hình thức đón trả của chuyến đã đăng.');
     const stops = [...trip.stops].sort(
       (a, b) => a.sequenceOrder - b.sequenceOrder,
     );

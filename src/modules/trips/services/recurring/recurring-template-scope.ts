@@ -1,4 +1,4 @@
-import { BookingPointPolicy } from '../../enums/booking-point-policy.enum';
+import { usesFixedStops } from '../../enums/booking-point-policy.enum';
 import { BadRequestException } from '@nestjs/common';
 import { EntityManager } from 'typeorm';
 import type { RecurringScope, TemplatePositions } from '../../../bookings/recurring/recurring-enrollment.types';
@@ -6,7 +6,7 @@ import type { RecurringTripTemplate } from '../../entities/recurring-trip-templa
 
 export async function projectTemplateScope(manager: EntityManager, template: RecurringTripTemplate, scope: RecurringScope, radius: number): Promise<TemplatePositions> {
   const input = template.prepared.input;
-  if (input?.bookingPointPolicy === BookingPointPolicy.PUBLISHED_STOPS_V1) {
+  if (usesFixedStops(input?.bookingPointPolicy)) {
     const stops = [input.origin, ...(input.waypoints ?? []), input.destination];
     // Match the confirmed stop, even when the routing provider snapped the road away from its pin.
     const matches = (stop: typeof input.origin, point: RecurringScope['pickup']) =>
