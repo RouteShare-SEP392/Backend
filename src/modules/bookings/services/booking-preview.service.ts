@@ -2,7 +2,7 @@ import { compareStops } from '../../trips/engines/meeting-stop-options';
 import { MATCHING } from '../../../core/route-matching.config';
 import { WalkingService } from '../../maps/services/walking.service';
 import { rankWalkingPairs } from '../../trips/services/search/walking-pairs';
-import { BookingPointPolicy } from '../../trips/enums/booking-point-policy.enum';
+import { BookingPointPolicy, usesFixedStops } from '../../trips/enums/booking-point-policy.enum';
 import { BookingMeetingLabelsService } from './booking-meeting-labels.service';
 import { assertPassengerScheduleAvailable } from "./passenger-schedule";
 import { availableWithPriority } from '../../trips/engines/recurring-priority.engine';
@@ -48,28 +48,31 @@ export class BookingPreviewService {
     if (!trip || trip.status !== TripStatus.PUBLISHED) throw new NotFoundException('Không tìm thấy chuyến đi đang mở đặt chỗ.');
     if (trip.driverId === passengerId) throw new BadRequestException('Bạn không thể đặt chỗ trên chuyến của mình.');
     const settings = await this.settings.getAppSettings();
-    const published = trip.bookingPointPolicy === BookingPointPolicy.PUBLISHED_STOPS_V1;
+    const published = usesFixedStops(trip.bookingPointPolicy);
+    const endpointsOnly = trip.bookingPointPolicy === BookingPointPolicy.ENDPOINTS_ONLY_V1;
     const requested = input.requestedAt?.getTime();
     const radius = published && requested && !input.expandedSearch ? settings.defaultSearchRadiusMeters : settings.maxSearchRadiusMeters;
     const windowMs = (input.expandedSearch ? MATCHING.maxSearchTimeWindowMinutes : settings.defaultSearchTimeWindowMinutes)*60000;
     const outsideWindow=(at:Date)=>published && requested!==undefined && Math.abs(at.getTime()-requested)>windowMs;
-    if (choicesOnly && !published) throw new BadRequestException('Chuyến này không đón theo điểm dừng.');
+    if (choicesOnly && (!published || endpointsOnly)) throw new BadRequestException('Chuyến này không đón theo điểm dừng.');
     const passage = choicesOnly ? undefined : input.searchPassage;
+    if ((input.selectedPickup || input.selectedDropoff) && (published || !passage))
+      throw new BadRequestException('Không thể đổi điểm trên bản đồ cho chặng này.');
     let pairs: RouteCandidatePair[];
     if (passage) {
-      const pickupRequest = { ...input.pickup, key: 'pickup', legId: passage.pickupTripLegId, hint: passage.pickupFraction };
-      const dropoffRequest = { ...input.dropoff, key: 'dropoff', legId: passage.dropoffTripLegId, hint: passage.dropoffFraction };
+      const pickupRequest = { ...input.pickup, selected: input.selectedPickup, key: 'pickup', legId: passage.pickupTripLegId, hint: passage.pickupFraction };
+      const dropoffRequest = { ...input.dropoff, selected: input.selectedDropoff, key: 'dropoff', legId: passage.dropoffTripLegId, hint: passage.dropoffFraction };
       const positions = published ? null : await projectSavedPositions(
         this.db.manager, trip.id, [pickupRequest, dropoffRequest], radius,
       );
       const pickup = published
-        ? await resolvePublishedStop(this.db.manager, trip.id, pickupRequest, 'pickup', radius)
+        ? await resolvePublishedStop(this.db.manager, trip.id, pickupRequest, 'pickup', radius, endpointsOnly)
         : positions?.get('pickup');
       const dropoff = published
-        ? await resolvePublishedStop(this.db.manager, trip.id, dropoffRequest, 'dropoff', radius)
+        ? await resolvePublishedStop(this.db.manager, trip.id, dropoffRequest, 'dropoff', radius, endpointsOnly)
         : positions?.get('dropoff');
-      if (!pickup || !dropoff || Number(pickup.fraction) !== Number(passage.pickupFraction) ||
-          Number(dropoff.fraction) !== Number(passage.dropoffFraction) || pickup.plannedAt >= dropoff.plannedAt ||
+      if (!pickup || !dropoff || (!input.selectedPickup && Number(pickup.fraction) !== Number(passage.pickupFraction)) ||
+          (!input.selectedDropoff && Number(dropoff.fraction) !== Number(passage.dropoffFraction)) || pickup.plannedAt >= dropoff.plannedAt ||
           pickup.sequenceOrder > dropoff.sequenceOrder ||
           (pickup.sequenceOrder === dropoff.sequenceOrder && Number(pickup.fraction) >= Number(dropoff.fraction))) {
         throw new ConflictException('Chặng đã chọn không còn khớp. Vui lòng tìm lại chuyến.');
@@ -181,7 +184,7 @@ export class BookingPreviewService {
     const meetingLabels = published
       ? { pickupMeetingLabel: pair.pickup.meetingLabel, dropoffMeetingLabel: pair.dropoff.meetingLabel }
       : await this.meetingLabels?.resolve(pair.pickup, pair.dropoff);
-    const stopOptions = published ? toOptions(ranked) : undefined;
+    const stopOptions = published && !endpointsOnly ? toOptions(ranked) : undefined;
     return {meetingStopSuggestionLimit:settings.meetingStopSuggestionLimit,...meetingLabels, pickupWalk:best?.pickupWalk, dropoffWalk:best?.dropoffWalk, stopOptions, pickupStopId: pair.pickup.stopId,
       dropoffStopId: pair.dropoff.stopId, pickupStopArrivalTime: pair.pickup.arrivalAt, walletQuote, segmentPolyline, segmentDistanceMeters, tripId: trip.id, pickupLabel: input.pickupLabel.trim(), dropoffLabel: input.dropoffLabel.trim(),
       requestedPickupLatitude: input.pickup.latitude, requestedPickupLongitude: input.pickup.longitude,

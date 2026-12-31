@@ -57,6 +57,12 @@ describe('BookingPreviewService', () => {
       pickupTripLegId: 'ab', dropoffTripLegId: 'bc', seatsBooked: 2, estimatedTotalAmount: '1250.00',
     });
     positions[0].fraction = '0.51';
+    const moved = { ...input, searchPassage, selectedPickup: { latitude: 10.001, longitude: 106 } };
+    await expect(service.preview('passenger', moved)).resolves.toMatchObject({
+      pickupFraction: '0.510000000', requestedPickupLatitude: input.pickup.latitude,
+    });
+    await expect(service.preview('passenger', {...input, selectedPickup: moved.selectedPickup})).rejects.toThrow();
+    await expect(service.preview('passenger', {...input, searchPassage, selectedDropoff: input.dropoff})).rejects.toThrow();
     await expect(service.preview('passenger', { ...input, searchPassage })).rejects.toBeInstanceOf(ConflictException);
     expect(candidates.findForTripCandidates).not.toHaveBeenCalled();
   });

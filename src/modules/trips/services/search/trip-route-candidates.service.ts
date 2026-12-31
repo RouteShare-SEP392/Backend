@@ -65,7 +65,7 @@ export class TripRouteCandidatesService {
       ), edges AS (
         SELECT l.*, n AS edge_index, ST_MakeLine(ST_PointN(l.geometry,n),ST_PointN(l.geometry,n+1)) AS edge
         FROM eligible_legs l CROSS JOIN LATERAL generate_series(1,ST_NPoints(l.geometry)-1) n
-        WHERE l.booking_point_policy IS DISTINCT FROM 'PUBLISHED_STOPS_V1'
+        WHERE (l.booking_point_policy IS NULL OR l.booking_point_policy='ALONG_ROUTE_V1')
       ), measures AS (
         SELECT e.*, ST_Length(e.edge) AS edge_length,
                COALESCE(SUM(ST_Length(e.edge)) OVER (PARTITION BY e.trip_leg_id ORDER BY e.edge_index ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING),0) AS prefix_length,
@@ -133,7 +133,9 @@ export class TripRouteCandidatesService {
         JOIN trip_stops stop ON stop.trip_id=l.trip_id
           AND stop.sequence_order=l.sequence_order + CASE WHEN q.kind='pickup' THEN 0 ELSE 1 END
         CROSS JOIN LATERAL (SELECT ST_SetSRID(ST_Point(stop.longitude, stop.latitude),4326) AS point) endpoint
-        WHERE l.booking_point_policy='PUBLISHED_STOPS_V1'
+        WHERE (l.booking_point_policy='PUBLISHED_STOPS_V1' OR
+          (l.booking_point_policy='ENDPOINTS_ONLY_V1' AND l.sequence_order=0 AND NOT EXISTS (
+            SELECT 1 FROM trip_legs extra WHERE extra.trip_id=l.trip_id AND extra.sequence_order>0)))
           AND CASE WHEN q.kind='pickup' THEN stop.allows_pickup ELSE stop.allows_dropoff END
           AND ST_DWithin(q.point::geography,endpoint.point::geography,q.radius)
       )
@@ -154,7 +156,7 @@ export class TripRouteCandidatesService {
         -- Broad radii can pair unrelated passes. Require forward displacement,
         -- and reject when both local edges face strongly away from the request.
         AND ($13::uuid IS NOT NULL OR EXISTS (SELECT 1 FROM eligible_legs eligible
-          WHERE eligible.trip_id=p.trip_id AND eligible.booking_point_policy='PUBLISHED_STOPS_V1') OR (
+          WHERE eligible.trip_id=p.trip_id AND eligible.booking_point_policy IN ('PUBLISHED_STOPS_V1','ENDPOINTS_ONLY_V1')) OR (
           cos(ST_Azimuth(p.snapped::geography,d.snapped::geography) - heading.azimuth) > 1e-9
           AND (cos(p.edge_heading - heading.azimuth) >= cos(radians($21::float8)) - 1e-12
             OR cos(d.edge_heading - heading.azimuth) >= cos(radians($21::float8)) - 1e-12)

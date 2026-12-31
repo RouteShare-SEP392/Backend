@@ -285,7 +285,7 @@ export class BookingWriterService {
     await assertTripAcceptsPassengers(manager, trip.driverId);
     const route=await this.routes.resolve({tripId:trip.id,pickup:{longitude:booking.pickupLocation.coordinates[0],latitude:booking.pickupLocation.coordinates[1]},
       dropoff:{longitude:booking.dropoffLocation.coordinates[0],latitude:booking.dropoffLocation.coordinates[1]},pickupTripLegId:booking.pickupTripLegId,
-      dropoffTripLegId:booking.dropoffTripLegId,pickupFraction:booking.pickupFraction,dropoffFraction:booking.dropoffFraction},manager);
+      dropoffTripLegId:booking.dropoffTripLegId,pickupFraction:booking.pickupFraction,dropoffFraction:booking.dropoffFraction},manager,trip.bookingPointPolicy);
     const saved=await manager.find(BookingSegment,{where:{bookingId}});
     if(!sameRecurringSpans(saved,route.spans) || Math.abs(route.pickup.plannedAt.getTime()-booking.plannedPickupTime.getTime())>1)
       throw new ConflictException('Chặng hoặc giờ hẹn đã đổi; cần xem lại đặt chỗ.');

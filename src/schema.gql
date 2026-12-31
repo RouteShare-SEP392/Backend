@@ -978,6 +978,8 @@ input BookingPreviewInput {
   requestedAt: DateTime
   searchPassage: BookingSearchPassageInput
   seatsBooked: Int!
+  selectedDropoff: LatLngInput
+  selectedPickup: LatLngInput
   tripId: ID!
 }
 
