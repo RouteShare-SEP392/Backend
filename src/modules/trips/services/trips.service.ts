@@ -19,7 +19,7 @@ import { TripStatus } from "../enums/trip-status.enum";
 
 import { PreparedTrip, TripPublicationService } from "./publication/trip-publication.service";
 import { TripScheduleService } from "./publication/trip-schedule.service";
-export { SCHEDULE_CONFLICT_BUFFER_MINUTES } from "./publication/trip-schedule.service";
+
 @Injectable()
 export class TripsService {
   constructor(
@@ -90,6 +90,7 @@ export class TripsService {
     manager: EntityManager | DataSource = this.dataSource,
   ): Promise<void> {
     return this.schedule.assertNoConflict(manager, {
+      bufferMinutes: (await this.publication.getPolicy(manager === this.dataSource ? undefined : manager as EntityManager)).scheduleConflictBufferMinutes,
       driverId,
       vehicleId,
       departureTime,

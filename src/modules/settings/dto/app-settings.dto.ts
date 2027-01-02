@@ -1,6 +1,8 @@
 import { Field, Float, Int, ObjectType } from "@nestjs/graphql";
 @ObjectType()
 export class AppSettings {
+  @Field(() => Int) scheduleConflictBufferMinutes: number;
+  @Field(() => Int) maxRecurringTimeSlotsPerDay: number;
   @Field(() => Int) recurringPassengerPriorityMinutes: number;
   @Field() recurringDriverCheckLocalTime: string;
   @Field(() => Int) recurringDriverReminderLeadMinutes: number;

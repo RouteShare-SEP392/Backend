@@ -1,4 +1,4 @@
-import { BookingPointPolicy } from '../../trips/enums/booking-point-policy.enum';
+import { BookingPointPolicy, usesFixedStops } from '../../trips/enums/booking-point-policy.enum';
 import { projectSavedPositions, resolvePublishedStop } from "../../trips/services/search/trip-route-position-query";
 import { BadRequestException, Injectable } from '@nestjs/common';
 import { EntityManager } from 'typeorm';
@@ -28,15 +28,16 @@ export class BookingRouteService {
     const radius = (await this.settings.getAppSettings(manager)).maxSearchRadiusMeters;
     const pickupRequest = { key: 'pickup', legId: input.pickupTripLegId, hint: input.pickupFraction, ...input.pickup };
     const dropoffRequest = { key: 'dropoff', legId: input.dropoffTripLegId, hint: input.dropoffFraction, ...input.dropoff };
-    const published = policy === BookingPointPolicy.PUBLISHED_STOPS_V1;
+    const published = usesFixedStops(policy);
+    const endpointsOnly = policy === BookingPointPolicy.ENDPOINTS_ONLY_V1;
     const positions = published ? null : await projectSavedPositions(
       manager, input.tripId, [pickupRequest, dropoffRequest], radius,
     );
     const pickup = published
-      ? await resolvePublishedStop(manager, input.tripId, pickupRequest, 'pickup', radius)
+      ? await resolvePublishedStop(manager, input.tripId, pickupRequest, 'pickup', radius, endpointsOnly)
       : positions?.get('pickup');
     const dropoff = published
-      ? await resolvePublishedStop(manager, input.tripId, dropoffRequest, 'dropoff', radius)
+      ? await resolvePublishedStop(manager, input.tripId, dropoffRequest, 'dropoff', radius, endpointsOnly)
       : positions?.get('dropoff');
     if(!pickup || !dropoff) throw new BadRequestException('Điểm đón hoặc trả không còn khớp tuyến đã chọn.');
     const legs: Array<{id: string; sequence_order: number}> = await manager.query(

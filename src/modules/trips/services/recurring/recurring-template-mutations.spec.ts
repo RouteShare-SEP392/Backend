@@ -4,7 +4,6 @@ jest.mock("../publication/trip-publication.service", () => ({
 jest.mock('@nestjs/bullmq',()=>({InjectQueue:()=>()=>{}}));
 jest.mock("../publication/trip-schedule.service", () => ({
   TripScheduleService: class {},
-  SCHEDULE_CONFLICT_BUFFER_MINUTES: 30,
 }));
 jest.mock("../lifecycle/trip-lifecycle-scheduler.service", () => ({
   TripLifecycleSchedulerService: class {},

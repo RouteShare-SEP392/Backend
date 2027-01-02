@@ -25,3 +25,12 @@ it('preserves legacy consent and detects changes to published permissions',()=>{
  published.prepared.input.waypoints[0].allowsDropoff=true;
  expect(hash(published)).not.toBe(before);
 });
+
+it('requires renewed consent and exact endpoints for full-route trips', async () => {
+  const fixed=template(BookingPointPolicy.ENDPOINTS_ONLY_V1);
+  fixed.prepared.input.waypoints=[];
+  expect(templateRouteFingerprint(fixed as never)).not.toBe(templateRouteFingerprint(template() as never));
+  const project=(pickup:typeof origin)=>projectTemplateScope({} as never,fixed as never,{pickup,dropoff:destination} as never,1000);
+  await expect(project(origin)).resolves.toMatchObject({pickup:{fraction:'0.000000000'},dropoff:{fraction:'1.000000000'}});
+  await expect(project(mid)).rejects.toThrow();
+});

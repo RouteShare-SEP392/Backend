@@ -3,6 +3,10 @@ import { IsInt, IsNumber, IsString, Matches, ValidateIf } from "class-validator"
 const numeric = { message: "Giá trị cấu hình phải là số hợp lệ." };
 @InputType()
 export class UpdateSystemSettingsInput {
+  @Field(() => Int, {nullable:true}) @ValidateIf((_,v)=>v!==undefined) @IsInt()
+  maxRecurringTimeSlotsPerDay?: number;
+  @Field(() => Int, {nullable:true}) @ValidateIf((_,v)=>v!==undefined) @IsInt()
+  scheduleConflictBufferMinutes?: number;
   @Field(() => Int, {nullable:true}) @ValidateIf((_,v)=>v!==undefined) @IsNumber({},numeric)
   recurringPassengerPriorityMinutes?: number;
   @Field({nullable:true}) @ValidateIf((_,v)=>v!==undefined) @IsString({message:'Giờ kiểm tra lịch không hợp lệ.'})

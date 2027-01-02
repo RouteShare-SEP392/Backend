@@ -61,7 +61,7 @@ it('collects a single-trip draft in one message and requires selection of both r
   const draft: PublicationDraft = { values: {} };
   const first = await service.collect('owner', draft, {
     origin: 'FPT', destination: 'Biên Hòa', departure: '30/11/2026 07:00',
-    vehicle: 'Xe A', seats: 2, rate: 1000, approval: 'MANUAL', luggage: 'SMALL',
+    vehicle: 'Xe A', seats: 2, rate: 1000, approval: 'MANUAL', meetingPolicy: 'ENDPOINTS_ONLY_V1', luggage: 'SMALL',
     notes: 'Nhờ khách đến điểm hẹn trước 10 phút nhé',
   });
   expect(first.reply).toContain('chọn điểm đi');
@@ -74,7 +74,7 @@ it('collects a single-trip draft in one message and requires selection of both r
   expect((await service.collect('owner', draft, {})).preview.id).toBeDefined();
   expect(prepareTripForConfirmation).toHaveBeenCalledWith('owner', expect.objectContaining({
     vehicleId: 'owned-vehicle', totalSeatsOffered: 2, departureTime: new Date('2026-11-30T00:00:00Z'),
-    costPerKm: 1000, isInstantBooking: false, luggageAllowed: 'SMALL',
+    costPerKm: 1000, isInstantBooking: false, bookingPointPolicy: 'ENDPOINTS_ONLY_V1', luggageAllowed: 'SMALL',
     driverNotes: 'Nhờ khách đến điểm hẹn trước 10 phút nhé',
     origin: expect.objectContaining({ stopName: 'FPT' }),
     destination: expect.objectContaining({ stopName: 'Biên Hòa' }),

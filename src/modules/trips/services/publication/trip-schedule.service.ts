@@ -3,8 +3,8 @@ import { DataSource, EntityManager } from "typeorm";
 import { Trip } from "../../entities/trip.entity";
 import { TripStatus } from "../../enums/trip-status.enum";
 import { scheduleBusyReason } from "../../utils/trip-schedule-conflict";
-export const SCHEDULE_CONFLICT_BUFFER_MINUTES = 30;
 export interface TripScheduleWindow {
+  bufferMinutes: number;
   driverId: string;
   vehicleId: string;
   departureTime: Date;
@@ -38,7 +38,7 @@ export class TripScheduleService {
   ): Promise<void> {
     const { driverId, vehicleId, departureTime, estimatedArrivalTime } =
       schedule;
-    const buffer = SCHEDULE_CONFLICT_BUFFER_MINUTES * 60000;
+    const buffer = schedule.bufferMinutes * 60000;
     const query = manager
       .getRepository(Trip)
       .createQueryBuilder("trip")
@@ -49,10 +49,10 @@ export class TripScheduleService {
       .andWhere("trip.status IN (:...activeStatuses)", {
         activeStatuses: [TripStatus.PUBLISHED, TripStatus.IN_PROGRESS],
       })
-      .andWhere("trip.departureTime <= :windowEnd", {
+      .andWhere("trip.departureTime < :windowEnd", {
         windowEnd: new Date(estimatedArrivalTime.getTime() + buffer),
       })
-      .andWhere("trip.estimatedArrivalTime >= :windowStart", {
+      .andWhere("trip.estimatedArrivalTime > :windowStart", {
         windowStart: new Date(departureTime.getTime() - buffer),
       });
     if (excludeTripId)
@@ -63,6 +63,7 @@ export class TripScheduleService {
         scheduleBusyReason(
           conflict.departureTime,
           conflict.estimatedArrivalTime,
+          schedule.bufferMinutes,
         ),
       );
   }

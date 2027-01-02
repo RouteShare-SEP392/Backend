@@ -603,6 +603,7 @@ type AppSettings {
   defaultSearchRadiusMeters: Int!
   defaultSearchTimeWindowMinutes: Int!
   maxCostPerKm: Float!
+  maxRecurringTimeSlotsPerDay: Int!
   maxSearchRadiusMeters: Int!
   maxStopWaitMinutes: Int!
   maxWaypointDistanceMeters: Int!
@@ -615,6 +616,7 @@ type AppSettings {
   recurringDriverReminderLeadMinutes: Int!
   recurringPassengerPriorityMinutes: Int!
   repeatPassengerDiscountMaxPercent: Int!
+  scheduleConflictBufferMinutes: Int!
   searchTripLimit: Int!
   tripEditCutoffMinutes: Int!
   tripScheduleChangeToleranceMinutes: Int!
@@ -684,6 +686,7 @@ type AssistantDriverTripCardView {
 }
 
 type AssistantPublicationPreview {
+  bookingPointPolicy: BookingPointPolicy!
   costPerKm: Float!
   departureTime: DateTime!
   destination: String!
@@ -926,6 +929,7 @@ type BookingPage {
 
 enum BookingPointPolicy {
   ALONG_ROUTE_V1
+  ENDPOINTS_ONLY_V1
   PUBLISHED_STOPS_V1
 }
 
@@ -977,6 +981,8 @@ input BookingPreviewInput {
   requestedAt: DateTime
   searchPassage: BookingSearchPassageInput
   seatsBooked: Int!
+  selectedDropoff: LatLngInput
+  selectedPickup: LatLngInput
   tripId: ID!
 }
 
@@ -3080,6 +3086,7 @@ input UpdateSystemSettingsInput {
   defaultSearchRadiusMeters: Int
   defaultSearchTimeWindowMinutes: Int
   maxCostPerKm: Float
+  maxRecurringTimeSlotsPerDay: Int
   maxStopWaitMinutes: Int
   maxWaypointDistanceMeters: Int
   meetingStopSuggestionLimit: Int
@@ -3091,6 +3098,7 @@ input UpdateSystemSettingsInput {
   recurringDriverReminderLeadMinutes: Int
   recurringPassengerPriorityMinutes: Int
   repeatPassengerDiscountMaxPercent: Int
+  scheduleConflictBufferMinutes: Int
   searchTripLimit: Int
   tripEditCutoffMinutes: Int
   tripScheduleChangeToleranceMinutes: Int

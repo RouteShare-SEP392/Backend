@@ -55,3 +55,17 @@ describe('BookingRouteService', () => {
     expect(radii).toEqual([5000, 5000]);
   });
 });
+
+it('rejects interior fractions on endpoint-only trips before querying route geometry', async () => {
+  const service = new BookingRouteService({
+    getAppSettings: async () => ({ maxSearchRadiusMeters: 5000 }),
+  } as never);
+  const manager = { query: jest.fn() };
+  await expect(service.resolve({
+    tripId: 'trip', pickup: { latitude: 10, longitude: 106 },
+    dropoff: { latitude: 10.1, longitude: 106.1 },
+    pickupTripLegId: 'leg', pickupFraction: '0.15',
+    dropoffTripLegId: 'leg', dropoffFraction: '0.85',
+  }, manager as never, 'ENDPOINTS_ONLY_V1' as never)).rejects.toBeInstanceOf(BadRequestException);
+  expect(manager.query).not.toHaveBeenCalled();
+});

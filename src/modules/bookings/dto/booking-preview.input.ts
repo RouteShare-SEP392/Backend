@@ -13,6 +13,10 @@ export class BookingSearchPassageInput {
 
 @InputType()
 export class BookingPreviewInput {
+  @Field(() => LatLngInput, { nullable: true }) @IsOptional() @ValidateNested() @Type(() => LatLngInput)
+  selectedPickup?: LatLngInput;
+  @Field(() => LatLngInput, { nullable: true }) @IsOptional() @ValidateNested() @Type(() => LatLngInput)
+  selectedDropoff?: LatLngInput;
   @Field(() => Date,{nullable:true}) @IsOptional() @IsDate() requestedAt?: Date;
   @Field(() => Boolean,{nullable:true}) @IsOptional() @IsBoolean() expandedSearch?: boolean;
   @Field(() => BookingSearchPassageInput, { nullable: true })

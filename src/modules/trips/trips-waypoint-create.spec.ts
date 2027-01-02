@@ -130,7 +130,7 @@ it('validates conflict inside the transaction using end time including rest', as
   expect(manager.findOne).toHaveBeenCalled();
   expect(manager.save).not.toHaveBeenCalled();
   expect(conflict.andWhere).toHaveBeenCalledWith(
-    'trip.departureTime <= :windowEnd',
+    'trip.departureTime < :windowEnd',
     expect.objectContaining({
       windowEnd: new Date(departureTime.getTime() + 95 * 60000),
     }),

@@ -518,6 +518,7 @@ export class TripPublicationService {
       {
         driverId,
         vehicleId: input.vehicleId,
+        bufferMinutes: settings.scheduleConflictBufferMinutes,
         departureTime: departureDate,
         estimatedArrivalTime: arrivalDate,
       },

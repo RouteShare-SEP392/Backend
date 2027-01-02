@@ -3,7 +3,6 @@ jest.mock("../publication/trip-publication.service", () => ({
 }));
 jest.mock("../publication/trip-schedule.service", () => ({
   TripScheduleService: class {},
-  SCHEDULE_CONFLICT_BUFFER_MINUTES: 30,
 }));
 jest.mock("../lifecycle/trip-lifecycle-scheduler.service", () => ({
   TripLifecycleSchedulerService: class {},
@@ -65,6 +64,7 @@ describe("atomic recurring confirmation", () => {
     const publication: any = {
       getPolicy: jest.fn().mockResolvedValue({
         minDepartureLeadMinutes: 15,
+        scheduleConflictBufferMinutes: 30,
         recurringDriverCheckLocalTime: '18:00',
         platformFeePercent: 10,
         walletMinPublicationBalanceVnd: 10000,

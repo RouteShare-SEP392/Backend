@@ -1,3 +1,4 @@
+import { AddEndpointsOnlyPolicy1798675200000 } from '../../../../core/database/migrations/1798675200000-AddEndpointsOnlyPolicy';
 import { AddBookingPointModes1795161639000 } from '../../../../core/database/migrations/1795161639000-AddBookingPointModes';
 import { SeedRouteMatching1795161643000 } from '../../../../core/database/migrations/1795161643000-SeedRouteMatching';
 import { resolveSettings } from '../../../settings/settings.registry';
@@ -44,6 +45,7 @@ describeLocal('booking foundation on disposable local PostGIS', () => {
     try {
       await new CreateBookingFoundation1792454400000().up(runner);
       await new AddBookingPointModes1795161639000().up(runner);
+      await new AddEndpointsOnlyPolicy1798675200000().up(runner);
     }
     finally { await runner.release(); }
   });
@@ -104,8 +106,18 @@ describeLocal('booking foundation on disposable local PostGIS', () => {
     }
   });
 
-  it('matches only eligible ordered stops and uses pickup departure and dropoff arrival', async () => {
-    await db.query("UPDATE trips SET booking_point_policy='PUBLISHED_STOPS_V1' WHERE id=$1", [tripId]);
+  it('projects a map edit beyond the initial search radius while measuring access from the original address', async () => {
+    const [{id}] = await db.query('SELECT id FROM trip_legs WHERE trip_id=$1', [tripId]);
+    const points = await projectSavedPositions(db.manager, tripId, [{
+      key: 'pickup', legId:id, hint:'0.010000000', latitude:0, longitude:0,
+      selected:{latitude:0.75, longitude:0.25},
+    }], 50);
+    expect(points.get('pickup')).toMatchObject({latitude:0.75,longitude:0.25});
+    expect(points.get('pickup')!.distanceMeters).toBeGreaterThan(5000);
+  });
+
+  it.each(['PUBLISHED_STOPS_V1', 'ENDPOINTS_ONLY_V1'])('matches ordered boundaries and scheduled times for %s', async (mode) => {
+    await db.query("UPDATE trips SET booking_point_policy=$2 WHERE id=$1", [tripId,mode]);
     await db.query(`UPDATE trip_stops SET latitude=0,
       longitude=CASE WHEN id=$1 THEN 0 ELSE 1 END,
       allows_pickup=(id=$1),allows_dropoff=(id=$2),
