@@ -1,6 +1,8 @@
 import { MATCHING } from '../../core/route-matching.config';
 import { BadRequestException } from "@nestjs/common";
 export const SETTINGS_REGISTRY = {
+  scheduleConflictBufferMinutes: {key:'trip.schedule_conflict_buffer_minutes',defaultValue:30,min:0,max:2147483647,integer:true},
+  maxRecurringTimeSlotsPerDay: {key:'recurring.max_time_slots_per_day',defaultValue:6,min:1,max:2147483647,integer:true},
   recurringPassengerPriorityMinutes: {key: 'recurring.passenger_priority_minutes',defaultValue:360,min:1,max:2147483647,integer:true},
   recurringDriverCheckLocalTime: {key:'recurring.driver_check_local_time',defaultValue:'18:00'},
   recurringDriverReminderLeadMinutes: {key:'recurring.driver_reminder_lead_minutes',defaultValue:2880,min:1,max:10080,integer:true},

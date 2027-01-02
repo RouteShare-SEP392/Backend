@@ -140,3 +140,6 @@ Admin Web exposes the three search controls above (default radius, pickup window
 | `meetingStopSuggestionLimit` | `trip.search_meeting_stop_suggestion_limit` | 3 | 1–6 |
 
 The initial suggestions include the selected stop at each end. Expansion retains all eligible choices.
+
+- trip.schedule_conflict_buffer_minutes — Thời gian nghỉ tối thiểu giữa hai chuyến của cùng tài xế hoặc xe, tính bằng phút, cho phép 0.
+- recurring.max_time_slots_per_day — Số khung giờ tối đa mỗi ngày trên một mẫu, tối thiểu 1.

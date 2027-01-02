@@ -4,6 +4,8 @@ it('provides recurring defaults and keeps a configured Vietnam clock as a string
   expect(resolveSettings([{settingKey:'recurring.driver_check_local_time',settingValue:'00:05'}])).toMatchObject({recurringDriverCheckLocalTime: '00:05'});
 });
 it.each([
+  ['trip.schedule_conflict_buffer_minutes','-1'], ['trip.schedule_conflict_buffer_minutes','0.5'],
+  ['recurring.max_time_slots_per_day','0'], ['recurring.max_time_slots_per_day','1.5'],
   ['recurring.driver_check_local_time','24:00'], ['recurring.driver_check_local_time','8:00'],
   ['recurring.driver_check_local_time','18:60'], ['recurring.passenger_priority_minutes','0'],
   ['recurring.passenger_priority_minutes','1.5'], ['recurring.driver_reminder_lead_minutes','10081'],
@@ -186,4 +188,10 @@ it('limits initial suggestions per endpoint',()=>{
  expect(resolveSettings([])).toMatchObject({meetingStopSuggestionLimit:3});
  for(const v of ['1','6']) expect(read(v)).toMatchObject({meetingStopSuggestionLimit:Number(v)});
  for(const v of ['0','7','2.5']) expect(()=>read(v)).toThrow();
+});
+it("loads configurable trip scheduling limits", () => {
+  expect(resolveSettings([
+    {settingKey:"trip.schedule_conflict_buffer_minutes",settingValue:"0"},
+    {settingKey:"recurring.max_time_slots_per_day",settingValue:"8"},
+  ])).toMatchObject({scheduleConflictBufferMinutes:0,maxRecurringTimeSlotsPerDay:8});
 });

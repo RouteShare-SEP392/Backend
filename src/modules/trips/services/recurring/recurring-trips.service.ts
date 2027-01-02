@@ -47,7 +47,6 @@ import {
 } from "../publication/trip-publication.service";
 import {
   TripScheduleService,
-  SCHEDULE_CONFLICT_BUFFER_MINUTES,
 } from "../publication/trip-schedule.service";
 import { TripLifecycleSchedulerService } from "../lifecycle/trip-lifecycle-scheduler.service";
 import { tripHorizon } from "../../utils/trip-horizon";
@@ -425,7 +424,7 @@ export class RecurringTripsService {
           start + duration,
           prior.departureTime.getTime(),
           prior.departureTime.getTime() + duration,
-          SCHEDULE_CONFLICT_BUFFER_MINUTES * 60000,
+          appliedPolicy.scheduleConflictBufferMinutes * 60000,
         ),
       );
       if (conflict) {
@@ -433,6 +432,7 @@ export class RecurringTripsService {
         row.reason = scheduleBusyReason(
           conflict.departureTime,
           new Date(conflict.departureTime.getTime() + duration),
+          appliedPolicy.scheduleConflictBufferMinutes,
         );
       } else accepted.push(row);
     }

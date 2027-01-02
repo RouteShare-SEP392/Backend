@@ -603,6 +603,7 @@ type AppSettings {
   defaultSearchRadiusMeters: Int!
   defaultSearchTimeWindowMinutes: Int!
   maxCostPerKm: Float!
+  maxRecurringTimeSlotsPerDay: Int!
   maxSearchRadiusMeters: Int!
   maxStopWaitMinutes: Int!
   maxWaypointDistanceMeters: Int!
@@ -615,6 +616,7 @@ type AppSettings {
   recurringDriverReminderLeadMinutes: Int!
   recurringPassengerPriorityMinutes: Int!
   repeatPassengerDiscountMaxPercent: Int!
+  scheduleConflictBufferMinutes: Int!
   searchTripLimit: Int!
   tripEditCutoffMinutes: Int!
   tripScheduleChangeToleranceMinutes: Int!
@@ -3084,6 +3086,7 @@ input UpdateSystemSettingsInput {
   defaultSearchRadiusMeters: Int
   defaultSearchTimeWindowMinutes: Int
   maxCostPerKm: Float
+  maxRecurringTimeSlotsPerDay: Int
   maxStopWaitMinutes: Int
   maxWaypointDistanceMeters: Int
   meetingStopSuggestionLimit: Int
@@ -3095,6 +3098,7 @@ input UpdateSystemSettingsInput {
   recurringDriverReminderLeadMinutes: Int
   recurringPassengerPriorityMinutes: Int
   repeatPassengerDiscountMaxPercent: Int
+  scheduleConflictBufferMinutes: Int
   searchTripLimit: Int
   tripEditCutoffMinutes: Int
   tripScheduleChangeToleranceMinutes: Int

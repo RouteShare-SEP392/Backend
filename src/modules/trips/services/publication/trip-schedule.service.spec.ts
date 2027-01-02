@@ -37,6 +37,7 @@ describe("TripScheduleService", () => {
     const manager = { getRepository: () => ({ createQueryBuilder: () => qb }) };
     try {
       await new TripScheduleService().assertNoConflict(manager as never, {
+        bufferMinutes: 17,
         driverId: "d",
         vehicleId: "v",
         departureTime: new Date("2026-11-05T02:00:00Z"),
@@ -44,6 +45,7 @@ describe("TripScheduleService", () => {
       });
       throw new Error("Expected a schedule conflict");
     } catch (error) {
+      expect(error.message).toContain("17 phút");
       expect(error.message).toContain("08:00");
       expect(error.message).toContain("10:00");
       expect(error.message).toContain("05/11/2026");
@@ -52,7 +54,7 @@ describe("TripScheduleService", () => {
     }
   });
 
-  it("checks both resources, active states and inclusive 30 minute buffer; excludes edited trip", async () => {
+  it("checks both resources, active states and exclusive 30 minute buffer; excludes edited trip", async () => {
     const qb: any = {
       where: jest.fn().mockReturnThis(),
       andWhere: jest.fn().mockReturnThis(),
@@ -63,6 +65,7 @@ describe("TripScheduleService", () => {
       new TripScheduleService().assertNoConflict(
         manager as never,
         {
+          bufferMinutes: 30,
           driverId: "d",
           vehicleId: "v",
           departureTime: new Date("2026-11-05T03:00:00Z"),
@@ -75,11 +78,11 @@ describe("TripScheduleService", () => {
       excludeTripId: "old",
     });
     expect(qb.andWhere).toHaveBeenCalledWith(
-      "trip.departureTime <= :windowEnd",
+      "trip.departureTime < :windowEnd",
       { windowEnd: new Date("2026-11-05T04:30:00Z") },
     );
     expect(qb.andWhere).toHaveBeenCalledWith(
-      "trip.estimatedArrivalTime >= :windowStart",
+      "trip.estimatedArrivalTime > :windowStart",
       { windowStart: new Date("2026-11-05T02:30:00Z") },
     );
   });
